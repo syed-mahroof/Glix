@@ -94,6 +94,7 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
   let pendingName: string | null = null;
   let pendingValue: StorageValue<unknown> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let interactionTask: ReturnType<typeof InteractionManager.runAfterInteractions> | null = null;
   let hydrated = false;
 
   function writeNow(): void {
@@ -102,10 +103,8 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
     pendingName = null;
     pendingValue = null;
     if (name == null || value == null) return;
-    InteractionManager.runAfterInteractions(() => {
-      AsyncStorage.setItem(name, JSON.stringify(value)).catch((error) => {
-        console.warn('Failed to persist store', error);
-      });
+    AsyncStorage.setItem(name, JSON.stringify(value)).catch((error) => {
+      console.warn('Failed to persist store', error);
     });
   }
 
@@ -114,6 +113,10 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
       clearTimeout(timer);
       timer = null;
     }
+    // A background flush must not wait for an interaction that may never
+    // finish before suspension. Also release any queued stale snapshot.
+    interactionTask?.cancel();
+    interactionTask = null;
     writeNow();
   }
   pendingFlushes.add(flushThisInstance);
@@ -147,7 +150,15 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
       if (timer != null) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        writeNow();
+        // Keep one job that reads the latest pending value when it runs.
+        // Capturing each snapshot here retained multiple large libraries
+        // throughout long scrolls, even after newer writes superseded them.
+        if (interactionTask == null) {
+          interactionTask = InteractionManager.runAfterInteractions(() => {
+            interactionTask = null;
+            writeNow();
+          });
+        }
       }, DEBOUNCE_MS);
     },
     removeItem: (name) => {
@@ -159,6 +170,8 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
       }
       pendingName = null;
       pendingValue = null;
+      interactionTask?.cancel();
+      interactionTask = null;
       AsyncStorage.removeItem(name).catch(() => {});
     },
   };

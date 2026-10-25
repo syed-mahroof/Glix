@@ -44,6 +44,7 @@ import {
 } from '../../lib/dateFormat';
 import { clearFlashListLayoutCacheOnChange } from '../../lib/flashListLayout';
 import { useScreenActive } from '../../lib/useScreenActive';
+import { useCardHighlight } from '../../lib/useCardHighlight';
 import { useAppTheme } from '../../lib/theme';
 import {
   buildUpcomingItems,
@@ -281,17 +282,21 @@ function ZombieRow({
   showId,
   showTitle,
   posterPath,
+  highlightEnabled = false,
 }: {
   showId: number;
   showTitle: string;
   posterPath: string | null;
+  highlightEnabled?: boolean;
 }) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
+  const { highlighted, highlightProps } = useCardHighlight('show', showId, highlightEnabled);
   return (
     <PressableScale
-      style={[styles.zombieRow, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+      {...highlightProps}
+      style={[styles.zombieRow, { backgroundColor: highlighted ? c.accentFill : c.glassFill, borderColor: highlighted ? c.accentFill : c.hairline }]}
       onPress={() => router.push(`/show/${showId}`)}
       accessibilityRole="button"
       accessibilityLabel={`${showTitle} — episode data unavailable, tap to retry`}
@@ -305,14 +310,14 @@ function ZombieRow({
         cachePolicy="memory-disk"
       />
       <View style={styles.zombieTextCol}>
-        <Text style={[styles.zombieShowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+        <Text style={[styles.zombieShowTitle, { color: highlighted ? c.onAccent : c.textPrimary }]} numberOfLines={1}>
           {showTitle}
         </Text>
-        <Text style={[styles.zombieSubtitle, { color: c.textTertiary }]}>
+        <Text style={[styles.zombieSubtitle, { color: highlighted ? c.onAccent : c.textTertiary }]}>
           Episode data unavailable — tap to retry
         </Text>
       </View>
-      <RefreshCw color={c.textTertiary} size={18} />
+      <RefreshCw color={highlighted ? c.onAccent : c.textTertiary} size={18} />
     </PressableScale>
   );
 }
@@ -774,11 +779,12 @@ export default function ShowsScreen() {
   const renderRow = useCallback(
     ({ item }: { item: ShowEpisodeRow }): React.ReactElement => {
       if (!item.episode) {
-        return <ZombieRow showId={item.showId} showTitle={item.showTitle} posterPath={item.posterPath} />;
+        return <ZombieRow showId={item.showId} showTitle={item.showTitle} posterPath={item.posterPath} highlightEnabled={filter === 'NOT_STARTED' || filter === 'ATTENTION'} />;
       }
       const episode = item.episode;
       return (
         <ShowRow
+          highlightEnabled={filter === 'NOT_STARTED' || filter === 'ATTENTION'}
           showId={item.showId}
           showTitle={item.showTitle}
           posterPath={item.posterPath}
@@ -799,7 +805,7 @@ export default function ShowsScreen() {
         />
       );
     },
-    [handleCheckPress]
+    [handleCheckPress, filter]
   );
 
   const renderGridRow = useCallback(
@@ -808,6 +814,7 @@ export default function ShowsScreen() {
       if (!item.episode) {
         return (
           <ShowPosterCard
+            highlightEnabled={filter === 'NOT_STARTED' || filter === 'ATTENTION'}
             showId={item.showId}
             title={item.showTitle}
             posterPath={item.posterPath}
@@ -819,6 +826,7 @@ export default function ShowsScreen() {
       const episode = item.episode;
       return (
         <ShowPosterCard
+          highlightEnabled={filter === 'NOT_STARTED' || filter === 'ATTENTION'}
           showId={item.showId}
           title={item.showTitle}
           posterPath={item.posterPath}
@@ -842,7 +850,7 @@ export default function ShowsScreen() {
         />
       );
     },
-    [handleGridCheckPress]
+    [handleGridCheckPress, filter]
   );
 
   const renderUpcomingEntry = useCallback(

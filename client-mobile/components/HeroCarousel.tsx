@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useWindowDimensions, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Extrapolation,
@@ -14,7 +14,6 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import PressableScale from './PressableScale';
-import { Pause, Play } from 'lucide-react-native';
 import { usePrefersReducedMotion } from '../lib/motion';
 import { useScreenActive } from '../lib/useScreenActive';
 import { useAppTheme } from '../lib/theme';
@@ -183,9 +182,8 @@ function HeroCarousel({ items }: Props) {
   const reducedMotion = usePrefersReducedMotion();
   const { width, fontScale } = useWindowDimensions();
   const height = HEIGHT + Math.max(0, fontScale - 1) * 120;
-  const [paused, setPaused] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const setCurrentIndex = useAutoPlay(scrollRef, items.length, width, screenActive && !reducedMotion && !paused && !dragging);
+  const setCurrentIndex = useAutoPlay(scrollRef, items.length, width, screenActive && !reducedMotion && !dragging);
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -196,7 +194,7 @@ function HeroCarousel({ items }: Props) {
     },
   });
 
-  const handlePress = (item: HeroMedia) => {
+  const handlePress = useCallback((item: HeroMedia) => {
     const params = {
       title: item.title,
       backdrop_path: item.backdrop_path || '',
@@ -209,7 +207,7 @@ function HeroCarousel({ items }: Props) {
     } else {
       router.push({ pathname: `/show/${item.tmdb_id}` as any, params });
     }
-  };
+  }, [router]);
 
   if (!items || items.length === 0) return null;
 
@@ -239,9 +237,6 @@ function HeroCarousel({ items }: Props) {
         ))}
       </Animated.ScrollView>
 
-      {!reducedMotion && items.length > 1 && <PressableScale accessibilityRole="button" accessibilityLabel={paused ? 'Resume featured titles' : 'Pause featured titles'} onPress={() => setPaused((value) => !value)} style={styles.playback}>
-        {paused ? <Play size={16} color="#fff" /> : <Pause size={16} color="#fff" />}
-      </PressableScale>}
       {/* Pagination dots */}
       <View style={styles.pagination}>
         {items.map((_, i) => (
@@ -255,7 +250,6 @@ function HeroCarousel({ items }: Props) {
 export default React.memo(HeroCarousel);
 
 const styles = StyleSheet.create({
-  playback: { position: 'absolute', right: 12, bottom: 0, width: 48, height: 48, alignItems: 'center', justifyContent: 'center', zIndex: 2 },
   container: {
     height: HEIGHT,
   },

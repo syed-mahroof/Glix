@@ -22,10 +22,11 @@ import Animated, {
   withSpring,
   Easing,
   runOnJS,
-  useReducedMotion,
+  cancelAnimation,
   SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
+import { usePrefersReducedMotion } from '../lib/motion';
 
 const BG = '#000000';
 const ACCENT = '#E4FA1A'; // Cinema Neon Yellow
@@ -56,7 +57,7 @@ type Props = {
 };
 
 export default function AnimatedSplash({ ready, onExitComplete, statusText }: Props) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const mountedAt = useMemo(() => Date.now(), []);
 
   const discOpacity = useSharedValue(0);
@@ -77,8 +78,12 @@ export default function AnimatedSplash({ ready, onExitComplete, statusText }: Pr
   const containerOpacity = useSharedValue(1);
   const containerScale = useSharedValue(1);
 
+  useEffect(() => () => cancelAnimation(glowPulse), [glowPulse]);
+
   useEffect(() => {
     if (reducedMotion) {
+      cancelAnimation(glowPulse);
+      glowPulse.value = 1;
       discOpacity.value = withTiming(1, { duration: 200 });
       discScale.value = 1;
       ringOpacity.value = withTiming(1, { duration: 200 });

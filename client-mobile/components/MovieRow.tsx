@@ -2,10 +2,8 @@
 // Dense movie row for the Movies Hub (movies.tsx).
 // Layout: Poster | Movie Title / Runtime • Genres | Giant Animated Checkmark
 //
-// Checkmark micro-interaction is identical to ShowRow V2.5:
-//   1. On tap: haptic → border contract/overshoot spring → neon fill floods in → tick pops in
-//   2. 420ms delay → row collapses (height/opacity/margin → 0)
-//   3. onAnimationComplete fires so parent can flush Zustand update
+// Confirm the checkmark, then fade before moving between library buckets.
+// Animate transforms only so FlashList does not remeasure every frame.
 
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
@@ -16,7 +14,6 @@ import Animated, {
   Easing,
   interpolate,
   interpolateColor,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -26,10 +23,12 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useAppTheme } from '../lib/theme';
+import { isReduceMotionEnabled } from '../lib/motion';
+import { useCardHighlight } from '../lib/useCardHighlight';
+import { useDeferredCommit } from '../lib/useDeferredCommit';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
 
-const ROW_HEIGHT = 108; // poster 80 + padding 20 + margin 8
 
 export interface MovieRowProps {
   movieId: number;
@@ -45,6 +44,7 @@ export interface MovieRowProps {
   isReleased?: boolean;
   onCheckPress: (movieId: number) => void;
   onAnimationComplete?: (movieId: number) => void;
+  highlightEnabled?: boolean;
 }
 
 function formatRuntime(minutes: number): string {
@@ -69,19 +69,21 @@ function MovieRowComponent({
   isReleased = true,
   onCheckPress,
   onAnimationComplete,
+  highlightEnabled = false,
 }: MovieRowProps) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
+  const { highlighted, highlightProps } = useCardHighlight('movie', movieId, highlightEnabled);
+  const deferCommit = useDeferredCommit(movieId);
   const isAnimating = useRef(false);
 
   // ── Shared animation values ───────────────────────────────────────────
   const fillProgress = useSharedValue(isWatched ? 1 : 0);
   const tickScale = useSharedValue(isWatched ? 1 : 0);
   const checkBounce = useSharedValue(1);
-  const rowHeight = useSharedValue(ROW_HEIGHT);
+  const rowScale = useSharedValue(1);
   const rowOpacity = useSharedValue(1);
-  const rowMargin = useSharedValue(8);
 
   // Reset animation state when FlashList recycles this row for a different
   // movie / watched state. Without this, switching WATCH NEXT → WATCHED
@@ -90,28 +92,12 @@ function MovieRowComponent({
   // ShowRow's recycling-reset effect.
   React.useEffect(() => {
     isAnimating.current = false;
-    rowHeight.value = ROW_HEIGHT;
+    rowScale.value = 1;
     rowOpacity.value = 1;
-    rowMargin.value = 8;
     fillProgress.value = isWatched ? 1 : 0;
     tickScale.value = isWatched ? 1 : 0;
     checkBounce.value = 1;
-  }, [movieId, isWatched, rowHeight, rowOpacity, rowMargin, fillProgress, tickScale, checkBounce]);
-
-  // ── Callbacks ─────────────────────────────────────────────────────────
-  const triggerHaptic = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  }, []);
-
-  const notifyParent = useCallback(
-    (id: number) => onCheckPress(id),
-    [onCheckPress]
-  );
-
-  const notifyComplete = useCallback(
-    (id: number) => onAnimationComplete?.(id),
-    [onAnimationComplete]
-  );
+  }, [movieId, isWatched, rowScale, rowOpacity, fillProgress, tickScale, checkBounce]);
 
   const handleCheckPress = useCallback(() => {
     if (isAnimating.current) return;
@@ -119,8 +105,12 @@ function MovieRowComponent({
     // here anyway since an unreleased movie can't already be watched.)
     if (!isReleased && !isWatched) return;
 
-    runOnJS(triggerHaptic)();
-    runOnJS(notifyParent)(movieId);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    onCheckPress(movieId);
+    if (isReduceMotionEnabled()) {
+      if (!isWatched) onAnimationComplete?.(movieId);
+      return;
+    }
 
     if (!isWatched) {
       isAnimating.current = true;
@@ -141,7 +131,7 @@ function MovieRowComponent({
         withSpring(1, { damping: 9, stiffness: 320 })
       );
 
-      // Row collapse after 420ms
+      // Fade and shrink after the checkmark confirmation.
       const COLLAPSE_DELAY = 420;
       const COLLAPSE_DURATION = 340;
 
@@ -149,25 +139,13 @@ function MovieRowComponent({
         COLLAPSE_DELAY,
         withTiming(0, { duration: COLLAPSE_DURATION, easing: Easing.out(Easing.ease) })
       );
-      rowHeight.value = withDelay(
+      rowScale.value = withDelay(
         COLLAPSE_DELAY,
-        withTiming(0, { duration: COLLAPSE_DURATION, easing: Easing.out(Easing.cubic) })
+        withTiming(0.96, { duration: COLLAPSE_DURATION, easing: Easing.out(Easing.cubic) })
       );
-      rowMargin.value = withDelay(
-        COLLAPSE_DELAY,
-        withTiming(0, { duration: COLLAPSE_DURATION, easing: Easing.out(Easing.ease) })
-      );
-      // Bug fix (2026-08-07): see ShowRow.tsx's identical fix for the full
-      // writeup. Gating the commit on this withTiming's own `finished`
-      // meant a recycle mid-collapse (the reset effect above assigns
-      // rowMargin.value directly, cancelling this animation) silently
-      // dropped the tap — the mark never reached the store even though the
-      // checkmark had already visibly filled. A plain timer commits
-      // unconditionally; movieId was captured at tap time, so it's always
-      // correct to deliver it regardless of what this row instance ends up
-      // showing by the time the timer fires.
-      setTimeout(() => {
-        notifyComplete(movieId);
+      // Cleanup also commits the captured movie if this cell leaves early.
+      deferCommit(() => {
+        onAnimationComplete?.(movieId);
       }, COLLAPSE_DELAY + COLLAPSE_DURATION);
     } else {
       // Un-watching: reverse fill
@@ -185,21 +163,19 @@ function MovieRowComponent({
     fillProgress,
     tickScale,
     checkBounce,
-    rowHeight,
+    rowScale,
     rowOpacity,
-    rowMargin,
-    notifyParent,
-    notifyComplete,
-    triggerHaptic,
+    deferCommit,
+    onCheckPress,
+    onAnimationComplete,
   ]);
 
   // ── Animated styles ───────────────────────────────────────────────────
 
   const rowWrapperStyle = useAnimatedStyle(() => ({
-    height: isWatched ? 'auto' : rowHeight.value,
     opacity: rowOpacity.value,
-    marginBottom: rowMargin.value,
-    overflow: 'hidden',
+    marginBottom: 8,
+    transform: [{ scale: rowScale.value }],
   }));
 
   const checkBounceStyle = useAnimatedStyle(() => ({
@@ -215,7 +191,7 @@ function MovieRowComponent({
     const borderColor = interpolateColor(
       fillProgress.value,
       [0, 0.3, 1],
-      [c.hairline, c.accentDim, c.accentFill]
+      [highlighted ? c.onAccent : c.hairline, c.accentDim, highlighted ? c.onAccent : c.accentFill]
     );
     return { backgroundColor: bg, borderColor };
   });
@@ -234,7 +210,8 @@ function MovieRowComponent({
   return (
     <Animated.View style={rowWrapperStyle}>
       <Pressable
-        style={[styles.row, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+        {...highlightProps}
+        style={[styles.row, { backgroundColor: highlighted ? c.accentFill : c.glassFill, borderColor: highlighted ? c.accentFill : c.hairline }]}
         onPress={() => router.push(`/movie/${movieId}`)}
         accessibilityRole="button"
         accessibilityLabel={title}
@@ -251,11 +228,11 @@ function MovieRowComponent({
 
         {/* Text column */}
         <View style={styles.textCol}>
-          <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={2}>
+          <Text style={[styles.title, { color: highlighted ? c.onAccent : c.textPrimary }]} numberOfLines={2}>
             {title}
           </Text>
           {meta ? (
-            <Text style={[styles.meta, { color: c.textSecondary }]} numberOfLines={1}>
+            <Text style={[styles.meta, { color: highlighted ? c.onAccent : c.textSecondary }]} numberOfLines={1}>
               {meta}
             </Text>
           ) : null}
@@ -264,7 +241,8 @@ function MovieRowComponent({
         {/* Animated Checkmark */}
         <Animated.View style={[checkBounceStyle, !isReleased && !isWatched && styles.checkDisabled]}>
           <Pressable
-            onPress={handleCheckPress}
+            onPress={(event) => { event.stopPropagation(); handleCheckPress(); }}
+            onLongPress={highlightProps.onLongPress}
             disabled={!isReleased && !isWatched}
             hitSlop={12}
             accessibilityRole="checkbox"

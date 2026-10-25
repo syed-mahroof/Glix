@@ -26,7 +26,7 @@ function notify() {
 AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
   reduceMotionEnabled = enabled;
   notify();
-});
+}).catch(() => {});
 AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
   reduceMotionEnabled = enabled;
   notify();

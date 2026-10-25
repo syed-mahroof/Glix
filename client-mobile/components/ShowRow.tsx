@@ -14,6 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { isReduceMotionEnabled } from '../lib/motion';
+import { useCardHighlight } from '../lib/useCardHighlight';
 import { useAppTheme } from '../lib/theme';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
@@ -33,6 +34,7 @@ export interface ShowRowProps {
    *  so callers that don't pass it keep the old behaviour. */
   isAired?: boolean;
   onCheckPress: (episodeId: number) => void;
+  highlightEnabled?: boolean;
 }
 
 // ─── Air date badge helper ────────────────────────────────────────────────────
@@ -75,10 +77,12 @@ function ShowRowComponent({
   isWatched,
   isAired = true,
   onCheckPress,
+  highlightEnabled = false,
 }: ShowRowProps) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
+  const { highlighted, highlightProps } = useCardHighlight('show', showId, highlightEnabled);
   const fillProgress = useSharedValue(isWatched ? 1 : 0);
   const tickScale = useSharedValue(isWatched ? 1 : 0);
   const checkBounce = useSharedValue(1);
@@ -118,7 +122,7 @@ function ShowRowComponent({
     const borderColor = interpolateColor(
       fillProgress.value,
       [0, 0.3, 1],
-      [c.hairline, c.accentDim, c.accentFill]
+      [highlighted ? c.onAccent : c.hairline, c.accentDim, highlighted ? c.onAccent : c.accentFill]
     );
     return {
       backgroundColor: bg,
@@ -142,7 +146,8 @@ function ShowRowComponent({
   return (
     <View style={{ marginBottom: 8 }}>
       <Pressable
-        style={[styles.row, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+        {...highlightProps}
+        style={[styles.row, { backgroundColor: highlighted ? c.accentFill : c.glassFill, borderColor: highlighted ? c.accentFill : c.hairline }]}
         onPress={() => router.push(`/show/${showId}`)}
         accessibilityRole="button"
         accessibilityLabel={`${showTitle} — Season ${seasonNumber} Episode ${episodeNumber}`}
@@ -159,13 +164,13 @@ function ShowRowComponent({
 
         {/* Text column */}
         <View style={styles.textCol}>
-          <Text style={[styles.showTitle, { color: c.textPrimary }]} numberOfLines={1}>
+          <Text style={[styles.showTitle, { color: highlighted ? c.onAccent : c.textPrimary }]} numberOfLines={1}>
             {showTitle}
           </Text>
-          <Text style={[styles.episodeLabel, { color: c.accentInk }]} numberOfLines={1}>
+          <Text style={[styles.episodeLabel, { color: highlighted ? c.onAccent : c.accentInk }]} numberOfLines={1}>
             S{pad(seasonNumber)} · E{pad(episodeNumber)}
           </Text>
-          <Text style={[styles.episodeTitle, { color: c.textSecondary }]} numberOfLines={1}>
+          <Text style={[styles.episodeTitle, { color: highlighted ? c.onAccent : c.textSecondary }]} numberOfLines={1}>
             {episodeTitle}
           </Text>
           {badge && (
@@ -174,6 +179,7 @@ function ShowRowComponent({
                 styles.badge,
                 { backgroundColor: c.glassFill, borderColor: c.hairline },
                 badge.style === 'imminent' && { backgroundColor: c.accentDim, borderColor: c.accentInk },
+                highlighted && { backgroundColor: 'transparent', borderColor: c.onAccent },
 
               ]}
             >
@@ -182,6 +188,7 @@ function ShowRowComponent({
                   styles.badgeText,
                   { color: c.textSecondary },
                   badge.style === 'imminent' && { color: c.accentInk },
+                  highlighted && { color: c.onAccent },
                 ]}
               >
                 {badge.label}
@@ -194,6 +201,7 @@ function ShowRowComponent({
         <Animated.View style={[checkBounceStyle, !isAired && !isWatched && styles.checkDisabled]}>
           <Pressable
             onPress={(event) => { event.stopPropagation(); handleCheckPress(); }}
+            onLongPress={highlightProps.onLongPress}
             disabled={!isAired && !isWatched}
             hitSlop={12}
             accessibilityRole="checkbox"

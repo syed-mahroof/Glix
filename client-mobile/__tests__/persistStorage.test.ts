@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { InteractionManager } from 'react-native';
 
 import { createDebouncedStorage, flushPersist, markStorageHydrated } from '../lib/persistStorage';
 
@@ -9,6 +10,7 @@ describe('persistStorage', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
   });
 
@@ -116,5 +118,52 @@ describe('persistStorage', () => {
     await jest.runOnlyPendingTimersAsync();
 
     expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps one deferred job and writes the latest snapshot after a long interaction', () => {
+    let job: () => void = () => {};
+    const schedule = jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((callback) => {
+      job = callback as () => void;
+      return { cancel: jest.fn() } as any;
+    });
+    const storage = createDebouncedStorage<{ count: number }>();
+    markStorageHydrated(storage);
+    for (let count = 0; count < 5; count++) {
+      storage.setItem('large-store', { state: { count }, version: 1 });
+      jest.advanceTimersByTime(600);
+    }
+    expect(schedule).toHaveBeenCalledTimes(1);
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    job();
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('large-store', JSON.stringify({ state: { count: 4 }, version: 1 }));
+  });
+
+  it('cancels a queued interaction write on clearStorage without resurrecting data', () => {
+    let job: () => void = () => {};
+    const cancel = jest.fn();
+    jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((callback) => {
+      job = callback as () => void;
+      return { cancel } as any;
+    });
+    const storage = createDebouncedStorage<{ count: number }>();
+    markStorageHydrated(storage);
+    storage.setItem('large-store', { state: { count: 1 }, version: 1 });
+    jest.advanceTimersByTime(600);
+    storage.removeItem('large-store');
+    expect(cancel).toHaveBeenCalledTimes(1);
+    job();
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('flushes before background suspension without waiting for an interaction', () => {
+    const cancel = jest.fn();
+    jest.spyOn(InteractionManager, 'runAfterInteractions').mockReturnValue({ cancel } as any);
+    const storage = createDebouncedStorage<{ count: number }>();
+    markStorageHydrated(storage);
+    storage.setItem('large-store', { state: { count: 3 }, version: 1 });
+    jest.advanceTimersByTime(600);
+    flushPersist();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('large-store', JSON.stringify({ state: { count: 3 }, version: 1 }));
   });
 });

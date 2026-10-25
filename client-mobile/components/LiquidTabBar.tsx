@@ -3,13 +3,29 @@ import React, { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  Easing, ReduceMotion, runOnJS, type SharedValue, useAnimatedStyle, useSharedValue, withTiming,
+  cancelAnimation, Easing, ReduceMotion, runOnJS, type SharedValue, useAnimatedStyle, useSharedValue, withSequence, withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { elevation, useAppTheme } from '../lib/theme';
 import GlassBlur from './GlassBlur';
 
 const SLIDE = { duration: 200, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System };
+
+// One short compass movement on selection. No loop, timer, or new assets.
+function DiscoverIconMotion({ focused, children }: { focused: boolean; children: React.ReactNode }) {
+  const rotation = useSharedValue(0);
+  useEffect(() => {
+    rotation.value = focused
+      ? withSequence(
+          withTiming(-18, { duration: 100, reduceMotion: ReduceMotion.System }),
+          withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System })
+        )
+      : 0;
+    return () => cancelAnimation(rotation);
+  }, [focused, rotation]);
+  const motion = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
+  return <Animated.View style={motion}>{children}</Animated.View>;
+}
 
 function TabButton({ index, target, position, tabWidth, focused, label, onPress, onLongPress, children }: {
   index: number;
@@ -99,7 +115,9 @@ function LiquidTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             <TabButton key={route.key} index={index} target={target} position={position} tabWidth={tabWidth}
               focused={focused} label={options.tabBarAccessibilityLabel ?? options.title ?? route.name}
               onPress={onPress} onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}>
-              {options.tabBarIcon?.({ color: focused ? c.onAccent : c.tabInactive, focused, size: 24 })}
+              {route.name === 'discover'
+                ? <DiscoverIconMotion focused={focused}>{options.tabBarIcon?.({ color: focused ? c.onAccent : c.tabInactive, focused, size: 24 })}</DiscoverIconMotion>
+                : options.tabBarIcon?.({ color: focused ? c.onAccent : c.tabInactive, focused, size: 24 })}
             </TabButton>
           );
         })}

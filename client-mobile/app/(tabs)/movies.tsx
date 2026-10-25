@@ -2,7 +2,7 @@
 // Glix V2 — Movies Hub
 // Dense FlashList of movie rows with horizontal pill filters,
 // animated checkmarks identical to Phase 2.5 ShowRow, and
-// the same deferred-Zustand-update anti-jump pattern.
+// deferred commits that survive cell recycling.
 
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Film, ListChecks } from 'lucide-react-native';
@@ -139,9 +139,7 @@ export default function MoviesScreen() {
     [toggleMovieWatchState]
   );
 
-  /** Fires after the row's collapse animation finishes.
-   *  This is when we flush the Zustand update so the row is truly
-   *  gone before the list re-renders — prevents layout jumps. */
+  /** Move the movie between buckets after its confirmation feedback. */
   const handleAnimationComplete = useCallback(
     (movieId: number) => {
       toggleMovieWatchState(movieId);
@@ -152,6 +150,7 @@ export default function MoviesScreen() {
   const renderItem = useCallback(
     ({ item }: { item: MovieWatchlistItem }) => (
       <MovieRow
+        highlightEnabled={filter === 'WATCH_NEXT'}
         movieId={item.movie.tmdb_id}
         title={item.movie.title}
         posterPath={item.movie.poster_path}
@@ -163,7 +162,7 @@ export default function MoviesScreen() {
         onAnimationComplete={handleAnimationComplete}
       />
     ),
-    [handleCheckPress, handleAnimationComplete]
+    [handleCheckPress, handleAnimationComplete, filter]
   );
 
   const renderGridItem = useCallback(
@@ -172,6 +171,7 @@ export default function MoviesScreen() {
       const subtitle = [runtime, item.movie.genres_string].filter(Boolean).join(' · ');
       return (
         <MoviePosterCard
+          highlightEnabled={filter === 'WATCH_NEXT'}
           movieId={item.movie.tmdb_id}
           title={item.movie.title}
           posterPath={item.movie.poster_path}
@@ -185,7 +185,7 @@ export default function MoviesScreen() {
         />
       );
     },
-    [toggleMovieWatchState]
+    [toggleMovieWatchState, filter]
   );
 
   const isEmpty = rows.length === 0 && !isLoadingMovies;

@@ -1,10 +1,11 @@
 import { BlurView } from 'expo-blur';
 import { X, Award } from 'lucide-react-native';
 import React, { useEffect } from 'react';
-import { Dimensions, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import PressableScale from './PressableScale';
 import Animated, {
   Easing,
+  cancelAnimation,
   FadeIn,
   FadeOut,
   SlideInDown,
@@ -17,8 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useAppTheme } from '../lib/theme';
-
-const { width } = Dimensions.get('window');
+import { usePrefersReducedMotion } from '../lib/motion';
 
 interface BadgeUnlockModalProps {
   visible: boolean;
@@ -35,10 +35,12 @@ export function BadgeUnlockModal({
 }: BadgeUnlockModalProps) {
   const { theme } = useAppTheme();
   const c = theme.colors;
+  const { width } = useWindowDimensions();
+  const reducedMotion = usePrefersReducedMotion();
   const glowOpacity = useSharedValue(0.5);
 
   useEffect(() => {
-    if (visible) {
+    if (visible && !reducedMotion) {
       glowOpacity.value = withRepeat(
         withSequence(
           withTiming(1, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
@@ -48,7 +50,8 @@ export function BadgeUnlockModal({
         true
       );
     }
-  }, [visible, glowOpacity]);
+    return () => cancelAnimation(glowOpacity);
+  }, [visible, reducedMotion, glowOpacity]);
 
   const glowStyle = useAnimatedStyle(() => ({
     opacity: glowOpacity.value,
@@ -58,19 +61,19 @@ export function BadgeUnlockModal({
 
   return (
     <Animated.View
-      entering={FadeIn.duration(300)}
-      exiting={FadeOut.duration(200)}
+      entering={reducedMotion ? undefined : FadeIn.duration(300)}
+      exiting={reducedMotion ? undefined : FadeOut.duration(200)}
       style={StyleSheet.absoluteFill}
     >
       <BlurView intensity={80} tint={theme.blurTint} style={StyleSheet.absoluteFill}>
         <View style={styles.overlay}>
           <Animated.View
-            entering={SlideInDown.springify().damping(15)}
-            exiting={SlideOutDown.duration(200)}
-            style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+            entering={reducedMotion ? undefined : SlideInDown.springify().damping(15)}
+            exiting={reducedMotion ? undefined : SlideOutDown.duration(200)}
+            style={[styles.card, { width: Math.min(width - 40, 400), backgroundColor: c.glassFill, borderColor: c.hairline }]}
           >
             <Animated.View style={[styles.glowBackground, { backgroundColor: c.ambient }, glowStyle]} />
-            <PressableScale onPress={onClose} style={styles.closeButton}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Close achievement" hitSlop={12} onPress={onClose} style={styles.closeButton}>
               <X color={c.textPrimary} size={24} />
             </PressableScale>
 
@@ -101,7 +104,6 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   card: {
-    width: Math.min(width - 40, 400),
     borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 30,
