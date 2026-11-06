@@ -20,6 +20,7 @@ import { staggerEntering, usePrefersReducedMotion } from '../lib/motion';
 import { useScreenActive } from '../lib/useScreenActive';
 import { useAppTheme } from '../lib/theme';
 import { useWatchStore, type YearReviewTitle } from '../store/watchStore';
+import HaloGlow from '../components/HaloGlow';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p/w185';
@@ -101,6 +102,7 @@ export default function YearReviewScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={isLoading && !!review} onRefresh={() => { lastFetch.current = { year, at: Date.now() }; void fetchYearReview(year); }} tintColor={c.accentInk} />}>
         <View style={styles.header}>

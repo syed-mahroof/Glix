@@ -18,6 +18,7 @@ import PressableScale from '../../components/PressableScale';
 import { useAppTheme } from '../../lib/theme';
 import { monoLabelStyle, monoValueStyle } from '../../lib/typography';
 import { useSocialStore } from '../../store/socialStore';
+import HaloGlow from '../../components/HaloGlow';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
 
@@ -48,6 +49,7 @@ export default function PublicProfileScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <View style={styles.header}>
         <PressableScale onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
           <ArrowLeft color={c.textPrimary} size={22} />

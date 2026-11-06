@@ -25,6 +25,7 @@ import StarRatingDisplay from '../../components/StarRatingDisplay';
 import { api } from '../../lib/api';
 import { extractErrorMessage } from '../../lib/errors';
 import { useAppTheme } from '../../lib/theme';
+import HaloGlow from '../../components/HaloGlow';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
 
@@ -165,6 +166,7 @@ export default function MyReviewsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <View style={styles.header}>
         <PressableScale onPress={() => router.back()} hitSlop={8} style={[styles.backBtn, { backgroundColor: c.glassFill }]}>
           <ArrowLeft color={c.textPrimary} size={20} />

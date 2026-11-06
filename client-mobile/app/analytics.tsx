@@ -44,6 +44,7 @@ import { useAppTheme } from '../lib/theme';
 import { monoLabelStyle } from '../lib/typography';
 import { useScreenActive } from '../lib/useScreenActive';
 import { useWatchStore } from '../store/watchStore';
+import HaloGlow from '../components/HaloGlow';
 
 function NavRow({ label, onPress }: { label: string; onPress: () => void }) {
   const { theme } = useAppTheme();
@@ -186,6 +187,7 @@ export default function AnalyticsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.headerRow}>

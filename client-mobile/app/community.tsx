@@ -26,6 +26,7 @@ import { extractErrorMessage } from '../lib/errors';
 import { useAppTheme } from '../lib/theme';
 import { useColdStartHint } from '../lib/warmup';
 import { useSocialStore } from '../store/socialStore';
+import HaloGlow from '../components/HaloGlow';
 
 interface PaginatedComments {
   results: CommentItem[];
@@ -284,6 +285,7 @@ export default function CommunityScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <View style={styles.header}>
         <PressableScale onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
           <ArrowLeft color={c.textPrimary} size={22} />

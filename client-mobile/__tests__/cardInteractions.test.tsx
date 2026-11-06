@@ -132,3 +132,31 @@ it('commits movie row immediately with reduced motion', async () => {
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Mark as watched' }), { stopPropagation: jest.fn() });
   expect(complete).toHaveBeenCalledWith(42);
 });
+
+it('show row commits every tap instantly so a run of episodes can be marked back to back', async () => {
+  const check = jest.fn();
+  const row = (ep: number) => (
+    <ShowRow showId={42} showTitle="Title" posterPath={null} seasonNumber={1} episodeNumber={ep} episodeTitle={`Ep ${ep}`} episodeId={ep} airDate={null} isWatched={false} onCheckPress={check} />
+  );
+  const { rerender } = await render(row(1));
+  for (const ep of [1, 2, 3]) {
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Mark as watched' }), { stopPropagation: jest.fn() });
+    expect(check).toHaveBeenLastCalledWith(ep); // no wait for the tick flash
+    await rerender(row(ep + 1)); // row advances mid-flash
+  }
+  expect(check).toHaveBeenCalledTimes(3);
+});
+
+it('history tick unticks without opening the show, and stays inert when it cannot', async () => {
+  const HistoryRow = require('../components/HistoryRow').default;
+  const item = { id: 'h1', show_id: 42, show_title: 'Title', show_poster_path: null, watched_at: '2026-11-06T10:00:00Z',
+    episode: { tmdb_id: 7, season_number: 8, episode_number: 2, title: 'Trash', air_date: '2013-01-01', runtime_minutes: 22, is_watched: true } };
+  const untick = jest.fn();
+  const { rerender } = await render(<HistoryRow item={item} onUntick={untick} />);
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Mark as unwatched' }), { stopPropagation: jest.fn() });
+  expect(untick).toHaveBeenCalledWith(item);
+  expect(mockPush).not.toHaveBeenCalled();
+
+  await rerender(<HistoryRow item={item} />);
+  expect(screen.getByRole('checkbox', { name: 'Mark as unwatched' })).toBeDisabled();
+});

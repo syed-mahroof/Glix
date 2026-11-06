@@ -26,6 +26,7 @@ import PressableScale from '../components/PressableScale';
 import { staggerEntering, usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 import { useWatchStore } from '../store/watchStore';
+import HaloGlow from '../components/HaloGlow';
 
 const CATEGORY_TABS = ['All', 'Earned', 'milestone', 'streak', 'binge', 'genre', 'time'] as const;
 type CategoryTab = typeof CATEGORY_TABS[number];
@@ -68,6 +69,7 @@ export default function AchievementsScreen() {
   if (analyticsError && achievements.length === 0 && !isLoading) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+        <HaloGlow variant="subtle" />
         <View style={styles.headerRow}>
           <PressableScale onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft color={c.textPrimary} size={22} />
@@ -94,6 +96,7 @@ export default function AchievementsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <FlatList
         data={badges}
         keyExtractor={(item) => item.slug}

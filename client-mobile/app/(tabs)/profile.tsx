@@ -65,6 +65,7 @@ import { useAppTheme } from '../../lib/theme';
 import { monoLabelStyle, monoValueStyle } from '../../lib/typography';
 import { useListsStore } from '../../store/listsStore';
 import { useWatchStore } from '../../store/watchStore';
+import HaloGlow from '../../components/HaloGlow';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -370,6 +371,7 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
 
         {/* ── Top Header Row ──────────────────────────────────────────────── */}

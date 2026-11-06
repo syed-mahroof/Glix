@@ -24,6 +24,7 @@ import { useSocialStore } from '../store/socialStore';
 import type { ThemePreference } from '../store/themeStore';
 import { useWatchStore } from '../store/watchStore';
 import { LayoutMode, usePreferencesStore } from '../store/preferencesStore';
+import HaloGlow from '../components/HaloGlow';
 
 function SwitchRow({
   label,
@@ -173,6 +174,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <View style={styles.header}>
         <PressableScale
           onPress={() => router.back()}

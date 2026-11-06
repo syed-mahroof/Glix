@@ -28,6 +28,7 @@ import { useWatchStore, type MovieWatchlistItem, type WatchlistEntry } from '../
 import { useLayoutFor } from '../../store/preferencesStore';
 import { MovieGridCard, MovieListRow } from './movies';
 import { ShowGridCard, ShowListRow } from './shows';
+import HaloGlow from '../../components/HaloGlow';
 
 type AnimeSegment = 'shows' | 'movies';
 
@@ -203,6 +204,7 @@ export default function ProfileAnimeScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       {/* Header */}
       <View style={styles.header}>
         <PressableScale

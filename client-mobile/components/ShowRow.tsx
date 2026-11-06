@@ -1,13 +1,15 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import React, { memo, useCallback } from 'react';
+import React, { memo, useCallback, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
+  Easing,
   interpolate,
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withSequence,
   withSpring,
   withTiming,
@@ -18,6 +20,17 @@ import { useCardHighlight } from '../lib/useCardHighlight';
 import { useAppTheme } from '../lib/theme';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
+
+// Watch-tick flash. The row advances to the next episode the instant you tap
+// (commit at tap time), so the tick can't sit on the row the way the movie
+// row's does (~0.4 s confirm + collapse). Instead it flashes over the advancing
+// row: fill floods in, tick snaps in with a small overshoot, both clear.
+// ~0.33 s end to end and never blocks the next tap, so marking a run of
+// episodes stays as fast as you can tap.
+const TICK_IN_MS = 80;
+const TICK_HOLD_MS = 120;
+const TICK_OUT_MS = 130;
+const TICK_TOTAL_MS = TICK_IN_MS + TICK_HOLD_MS + TICK_OUT_MS;
 
 export interface ShowRowProps {
   showId: number;
@@ -86,12 +99,27 @@ function ShowRowComponent({
   const fillProgress = useSharedValue(isWatched ? 1 : 0);
   const tickScale = useSharedValue(isWatched ? 1 : 0);
   const checkBounce = useSharedValue(1);
+  // While a tick flash is running, the props change underneath it (next
+  // episode arrives); the reset below must not cut the flash short.
+  const flashUntil = useRef(0);
+  const flashShowId = useRef<number | null>(null);
 
   React.useEffect(() => {
+    // Only for the show the flash started on: if FlashList recycles this cell
+    // for a different show mid-flash, reset normally instead of ghosting.
+    if (Date.now() < flashUntil.current && flashShowId.current === showId) {
+      // Same row stayed on the now-watched episode (e.g. a filtered view):
+      // settle filled instead of letting the flash clear it.
+      if (isWatched) {
+        fillProgress.value = withTiming(1, { duration: TICK_IN_MS });
+        tickScale.value = withTiming(1, { duration: TICK_IN_MS });
+      }
+      return;
+    }
     fillProgress.value = isWatched ? 1 : 0;
     tickScale.value = isWatched ? 1 : 0;
     checkBounce.value = 1;
-  }, [episodeId, isWatched, fillProgress, tickScale, checkBounce]);
+  }, [showId, episodeId, isWatched, fillProgress, tickScale, checkBounce]);
 
   const handleCheckPress = useCallback(() => {
     if (!isAired && !isWatched) return;
@@ -101,11 +129,23 @@ function ShowRowComponent({
         withTiming(0.94, { duration: 80 }),
         withSpring(1, { damping: 20, stiffness: 350 })
       );
+      if (!isWatched) {
+        flashUntil.current = Date.now() + TICK_TOTAL_MS;
+        flashShowId.current = showId;
+        fillProgress.value = withSequence(
+          withTiming(1, { duration: TICK_IN_MS, easing: Easing.out(Easing.quad) }),
+          withDelay(TICK_HOLD_MS, withTiming(0, { duration: TICK_OUT_MS, easing: Easing.in(Easing.quad) }))
+        );
+        tickScale.value = withSequence(
+          withTiming(1, { duration: TICK_IN_MS + 40, easing: Easing.out(Easing.back(2.2)) }),
+          withDelay(TICK_HOLD_MS - 40, withTiming(0, { duration: TICK_OUT_MS, easing: Easing.in(Easing.quad) }))
+        );
+      }
     }
     // Commit at tap time. Keep the show's cell and height while its episode
     // advances; delayed collapse made the next action move off-screen.
     onCheckPress(episodeId);
-  }, [episodeId, isAired, isWatched, onCheckPress, checkBounce]);
+  }, [showId, episodeId, isAired, isWatched, onCheckPress, checkBounce, fillProgress, tickScale]);
 
   // Outer bounce wrapper for the checkmark button
   const checkBounceStyle = useAnimatedStyle(() => ({

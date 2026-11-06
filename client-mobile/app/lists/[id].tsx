@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import PressableScale from '../../components/PressableScale';
 import { useAppTheme } from '../../lib/theme';
 import { type CustomListItem, useListsStore } from '../../store/listsStore';
+import HaloGlow from '../../components/HaloGlow';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
 const NUM_COLUMNS = 3;
@@ -105,6 +106,7 @@ export default function ListDetailScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <View style={styles.header}>
         <PressableScale onPress={() => router.back()} hitSlop={8} style={[styles.iconBtn, { backgroundColor: c.glassFill }]}>
           <ArrowLeft color={c.textPrimary} size={20} />

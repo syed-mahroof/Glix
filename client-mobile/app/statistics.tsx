@@ -16,6 +16,7 @@ import MonthlySummaryCard from '../components/MonthlySummaryCard';
 import PressableScale from '../components/PressableScale';
 import { useAppTheme, type ThemeColors } from '../lib/theme';
 import { useWatchStore } from '../store/watchStore';
+import HaloGlow from '../components/HaloGlow';
 
 const TABS = ['Daily', 'Weekly', 'Monthly', 'Yearly'] as const;
 type TabType = typeof TABS[number];
@@ -114,6 +115,7 @@ export default function StatisticsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.headerRow}>

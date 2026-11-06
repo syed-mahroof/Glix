@@ -28,6 +28,7 @@ import { useAppTheme, type ThemeColors } from '../../lib/theme';
 import { WatchlistEntry } from '../../store/watchStore';
 import { useWatchStore } from '../../store/watchStore';
 import { useLayoutFor } from '../../store/preferencesStore';
+import HaloGlow from '../../components/HaloGlow';
 
 const POSTER_BASE = 'https://image.tmdb.org/t/p/w185';
 
@@ -240,6 +241,7 @@ export default function ProfileShowsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       {/* Header */}
       <View style={styles.header}>
         <PressableScale

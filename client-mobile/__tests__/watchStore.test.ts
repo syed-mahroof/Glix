@@ -94,6 +94,26 @@ describe('optimistic episode mutations', () => {
     expect(useWatchStore.getState().history.count).toBe(99);
   });
 
+  it('unticking a watched episode from history returns the show to Watch Next at that episode', async () => {
+    const buckets = fixture();
+    const entry = buckets.to_watch.results[0];
+    entry.show.episodes.forEach((ep) => { ep.is_watched = true; });
+    entry.watched_episode_count = 2;
+    entry.progress_percentage = 100;
+    const caughtUp = { ...buckets, to_watch: { ...buckets.to_watch, count: 0, results: [] }, up_to_date: { ...buckets.to_watch, results: [entry] } };
+    const watched = (id: number) => ({ id: `h${id}`, episode: entry.show.episodes[id - 1], show_id: 100, show_title: 'Show', show_poster_path: null, watched_at: '2026-11-01T00:00:00Z' });
+    useWatchStore.setState({ watchlist: caughtUp, history: { ...history, count: 2, results: [watched(2), watched(1)] } });
+    (api.post as jest.Mock).mockResolvedValue({ data: { watched: false, total_time_watched: 30 } });
+
+    await useWatchStore.getState().toggleWatchState(1);
+
+    const state = useWatchStore.getState();
+    expect(state.watchlist.up_to_date.results).toHaveLength(0);
+    expect(pickNextEpisode(state.watchlist.to_watch.results[0])?.tmdb_id).toBe(1);
+    expect(state.history.results.map((h) => h.id)).toEqual(['h2']);
+    expect(state.error).toBeNull();
+  });
+
   it('celebrates series completion only after the server accepts the final episode', async () => {
     const buckets = fixture();
     buckets.to_watch.results[0].show.status = 'ENDED';

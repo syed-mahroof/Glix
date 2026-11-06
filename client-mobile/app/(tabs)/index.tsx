@@ -24,6 +24,7 @@ import CalendarGrid from '../../components/CalendarGrid';
 import CascadeModal from '../../components/CascadeModal';
 import FilterPill from '../../components/FilterPill';
 import GlassSurface from '../../components/GlassSurface';
+import HaloGlow from '../../components/HaloGlow';
 import HistoryRow from '../../components/HistoryRow';
 import HubHeadingSwitch, { HubKind } from '../../components/HubHeadingSwitch';
 import LayoutToggle from '../../components/LayoutToggle';
@@ -54,7 +55,7 @@ import {
   UpcomingListEntry,
 } from '../../lib/upcoming';
 import { useCatchupCascade } from '../../lib/useCatchupCascade';
-import { Episode, isShowFullyCovered, useWatchStore, WatchlistBuckets, WatchlistEntry } from '../../store/watchStore';
+import { Episode, HistoryEntry, isShowFullyCovered, useWatchStore, WatchlistBuckets, WatchlistEntry } from '../../store/watchStore';
 import { useLayoutFor, usePreferencesStore } from '../../store/preferencesStore';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
@@ -626,6 +627,53 @@ export default function ShowsScreen() {
     setIsRefreshing(false);
   }, [fetchWatchlist, fetchHistory]);
 
+  // ── Watch History untick ──
+  // Deferred on purpose: the toggle endpoint DELETES the WatchState row, so
+  // an untick-then-undo would re-mark the episode with today's date and skew
+  // stats/Year in Review. The row hides at once; the real toggle is sent only
+  // when the undo snackbar times out, another untick starts, or the user
+  // leaves Watch History — then the show is back in Watch Next at that
+  // episode (pickNextEpisode = earliest aired unwatched). Undo sends nothing.
+  const [pendingUntick, setPendingUntick] = useState<HistoryEntry | null>(null);
+  const pendingUntickRef = useRef<HistoryEntry | null>(null);
+  const commitPendingUntick = useCallback(() => {
+    const entry = pendingUntickRef.current;
+    if (!entry) return;
+    pendingUntickRef.current = null;
+    setPendingUntick(null);
+    void toggleWatchState(entry.episode.tmdb_id);
+  }, [toggleWatchState]);
+  const handleHistoryUntick = useCallback(
+    (entry: HistoryEntry) => {
+      commitPendingUntick();
+      pendingUntickRef.current = entry;
+      setPendingUntick(entry);
+    },
+    [commitPendingUntick]
+  );
+  const undoHistoryUntick = useCallback(() => {
+    pendingUntickRef.current = null;
+    setPendingUntick(null);
+  }, []);
+  useEffect(() => {
+    if (filter !== 'HISTORY' || activeTab !== 'watchlist') commitPendingUntick();
+  }, [filter, activeTab, commitPendingUntick]);
+  useEffect(() => () => commitPendingUntick(), [commitPendingUntick]);
+  // toggleWatchState can only flip episodes of shows still on the watchlist;
+  // older history rows keep a plain (non-tappable) tick.
+  const untickableEpisodeIds = useMemo(() => {
+    if (filter !== 'HISTORY') return null;
+    const ids = new Set<number>();
+    for (const entry of getAllEntries(watchlist)) {
+      for (const ep of entry.show.episodes) ids.add(ep.tmdb_id);
+    }
+    return ids;
+  }, [filter, watchlist]);
+  const historyRows = useMemo(
+    () => (pendingUntick ? history.results.filter((h) => h.id !== pendingUntick.id) : history.results),
+    [history.results, pendingUntick]
+  );
+
   const allEntries = useMemo(() => getAllEntries(watchlist), [watchlist]);
   // WATCH LIST rows are split by the Shows/Anime heading; UPCOMING (below)
   // is built from the unfiltered watchlist on purpose — see hubKind's note.
@@ -923,6 +971,7 @@ export default function ShowsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow />
       {/* ── Header ── */}
       <View style={styles.header}>
         <HubHeadingSwitch value={hubKind} onChange={setHubKind} />
@@ -990,11 +1039,11 @@ export default function ShowsScreen() {
 
           {/* ── List ── */}
           {filter === 'HISTORY' ? (
-             isLoadingHistory && history.results.length === 0 ? (
+             isLoadingHistory && historyRows.length === 0 ? (
                <View style={styles.centered}>
                  <ActivityIndicator color={c.accentInk} size="large" />
                </View>
-             ) : history.results.length === 0 ? (
+             ) : historyRows.length === 0 ? (
                <View style={styles.centered}>
                  <GlassSurface radius={20} style={styles.emptyCard}>
                    <Tv color={c.textTertiary} size={48} strokeWidth={1.5} />
@@ -1004,9 +1053,14 @@ export default function ShowsScreen() {
                </View>
              ) : (
                <FlashList
-                 data={history.results}
+                 data={historyRows}
                  keyExtractor={(item) => item.id}
-                 renderItem={({ item }) => <HistoryRow item={item} />}
+                 renderItem={({ item }) => (
+                   <HistoryRow
+                     item={item}
+                     onUntick={untickableEpisodeIds?.has(item.episode.tmdb_id) ? handleHistoryUntick : undefined}
+                   />
+                 )}
                  contentContainerStyle={styles.listContent}
                  refreshControl={
                    <RefreshControl
@@ -1228,6 +1282,20 @@ export default function ShowsScreen() {
         actionLabel="UNDO"
         onAction={catchup.performUndo}
         onDismiss={catchup.dismissUndo}
+        bottomOffset={100}
+      />
+      <Snackbar
+        // keyed per episode so each untick gets its own full undo window
+        key={pendingUntick?.id ?? 'no-untick'}
+        visible={pendingUntick !== null}
+        message={
+          pendingUntick
+            ? `Unmarked S${pad(pendingUntick.episode.season_number)} · E${pad(pendingUntick.episode.episode_number)}`
+            : ''
+        }
+        actionLabel="UNDO"
+        onAction={undoHistoryUntick}
+        onDismiss={commitPendingUntick}
         bottomOffset={100}
       />
     </SafeAreaView>

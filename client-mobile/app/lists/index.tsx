@@ -24,6 +24,7 @@ import PressableScale from '../../components/PressableScale';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useAppTheme } from '../../lib/theme';
 import { type CustomListSummary, useListsStore } from '../../store/listsStore';
+import HaloGlow from '../../components/HaloGlow';
 
 type MediaFilter = 'all' | 'tv' | 'movie';
 
@@ -138,6 +139,7 @@ export default function ListsHubScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow variant="subtle" />
       <View style={styles.header}>
         <PressableScale onPress={() => router.back()} hitSlop={8} style={[styles.backBtn, { backgroundColor: c.glassFill }]}>
           <ArrowLeft color={c.textPrimary} size={20} />

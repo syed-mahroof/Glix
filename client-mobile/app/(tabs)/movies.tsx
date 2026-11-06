@@ -20,6 +20,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import FilterPill from '../../components/FilterPill';
 import GlassSurface from '../../components/GlassSurface';
+import HaloGlow from '../../components/HaloGlow';
 import LayoutToggle from '../../components/LayoutToggle';
 import MoviePosterCard from '../../components/MoviePosterCard';
 import MovieRow from '../../components/MovieRow';
@@ -192,6 +193,7 @@ export default function MoviesScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      <HaloGlow />
       {/* ── Header ── */}
       <View style={styles.header}>
         <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Movies</Text>

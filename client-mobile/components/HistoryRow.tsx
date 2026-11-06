@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import PressableScale from './PressableScale';
 import { useAppTheme } from '../lib/theme';
@@ -13,7 +13,15 @@ function pad(n: number) {
   return String(n).padStart(2, '0');
 }
 
-export default function HistoryRow({ item }: { item: HistoryEntry }) {
+export default function HistoryRow({
+  item,
+  onUntick,
+}: {
+  item: HistoryEntry;
+  /** Absent when the episode can't be toggled from here (its show is no
+   *  longer on the watchlist) — the tick then stays a plain badge. */
+  onUntick?: (item: HistoryEntry) => void;
+}) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -51,9 +59,18 @@ export default function HistoryRow({ item }: { item: HistoryEntry }) {
         </Text>
       </View>
       
-      <View style={[styles.checkCircle, { backgroundColor: c.accentFill, borderColor: c.accentFill }]}>
-        <Text style={[styles.checkMark, { color: c.onAccent }]}>✓</Text>
-      </View>
+      <Pressable
+        onPress={(event) => { event.stopPropagation(); onUntick?.(item); }}
+        disabled={!onUntick}
+        hitSlop={12}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: true, disabled: !onUntick }}
+        accessibilityLabel="Mark as unwatched"
+      >
+        <View style={[styles.checkCircle, { backgroundColor: c.accentFill, borderColor: c.accentFill }]}>
+          <Text style={[styles.checkMark, { color: c.onAccent }]}>✓</Text>
+        </View>
+      </Pressable>
     </PressableScale>
   );
 }
