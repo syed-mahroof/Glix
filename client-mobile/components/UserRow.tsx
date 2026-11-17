@@ -4,7 +4,7 @@
 
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useAppTheme } from '../lib/theme';
@@ -23,7 +23,7 @@ interface UserRowProps {
   isSelf?: boolean;
 }
 
-export default function UserRow({ username, profilePicture, isFollowing, subtitle, isSelf }: UserRowProps) {
+function UserRow({ username, profilePicture, isFollowing, subtitle, isSelf }: UserRowProps) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -94,3 +94,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
 });
+
+// Memoised: rendered per FlashList cell with primitive/stable props, so a
+// parent re-render (store or refresh state) skips unchanged rows.
+export default memo(UserRow);

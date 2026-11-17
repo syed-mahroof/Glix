@@ -6,30 +6,54 @@
 // two side tints are hue-shifted cousins of the brand accent used only inside
 // this glow, never as UI colors.
 //
+// "Living light" motion: the core breathes (7s) while the side tints drift in
+// opposite directions (11s / 13s). The loops are out of phase, so the combined
+// pattern never visibly repeats. Only transform + opacity of each static SVG
+// are animated, on the UI thread via Reanimated — those are compositor
+// properties, so the SVG never re-renders per frame and no extra offscreen
+// texture is needed (renderToHardwareTexture / shouldRasterize would only
+// duplicate the bitmap in memory). Each bloom is drawn at 1/4 resolution and
+// magnified (invisible on a soft glow, ~16x less bitmap). Loops pause while the
+// screen is unfocused or the app is backgrounded, and are skipped entirely
+// under the OS "reduce motion" setting. The layer is overscanned past the
+// screen edges so drifting never exposes a hard edge.
+//
 // Visibility guardrails:
 //   • a dark band behind the status bar keeps clock/battery icons legible
 //     (dark theme only — light theme uses dark status-bar icons already);
-//   • every bloom reaches 0 opacity well before the list content starts.
+//   • every bloom reaches 0 opacity well before the list content starts,
+//     including at the extremes of its drift.
 //
 // Two strengths keep the hierarchy honest across the app:
 //   • 'hero'   — the large-title tab roots (Shows, Movies, Profile);
 //   • 'subtle' — pushed screens with a back-arrow header (Settings, Lists,
-//                Statistics, …): same light, smaller and quieter.
+//                Statistics, …): same light, smaller, quieter, less motion.
 // Screens whose top is poster/backdrop art (Discover, show/movie/episode
 // detail) and focused flows (auth, onboarding, search) intentionally skip it.
 //
-// Cost: one static SVG + one LinearGradient, non-interactive, no animation.
 // Render it as the FIRST child of the screen's SafeAreaView so it sits behind
 // everything; absolute positioning ignores the safe-area padding, so top: 0
 // is the physical top of the screen.
 
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { memo } from 'react';
+import React, { memo, useEffect } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { useAppTheme } from '../lib/theme';
+import { useScreenActive } from '../lib/useScreenActive';
 
 const VARIANTS = {
   hero: { height: 380, ry: 300, strength: 1 },
@@ -40,11 +64,89 @@ export type HaloVariant = keyof typeof VARIANTS;
 
 const GREEN = '#96FF6E';
 const GOLD = '#FFD63C';
+// Overscan on top/left/right so drift never reveals the layer's edge.
+const PAD = 40;
+const EASE = Easing.inOut(Easing.sin);
+// Render resolution divisor for the blooms (see Bloom).
+const RES = 4;
+
+// 0 → 1 → 0 … forever while `run`; frozen in place otherwise.
+function useLoop(duration: number, run: boolean) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (!run) {
+      cancelAnimation(t);
+      return;
+    }
+    // Ease back to 0 first so a resumed loop keeps its full range.
+    t.value = withSequence(
+      withTiming(0, { duration: t.value * duration, easing: EASE }),
+      withRepeat(withTiming(1, { duration, easing: EASE }), -1, true),
+    );
+    return () => cancelAnimation(t);
+  }, [run, duration, t]);
+  return t;
+}
+
+type Stops = readonly (readonly [offset: number, opacity: number])[];
+
+function Bloom({
+  id,
+  w,
+  h,
+  cx,
+  cy,
+  rx,
+  ry,
+  color,
+  stops,
+  style,
+}: {
+  id: string;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  color: string;
+  stops: Stops;
+  style: ReturnType<typeof useAnimatedStyle>;
+}) {
+  // Drawn at 1/RES size and magnified back up: a soft radial glow has no
+  // detail to lose, and the SVG's backing bitmap shrinks by RES² (~16x).
+  const s = 1 / RES;
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, styles.origin, style]}>
+      <View style={[styles.lowRes, { width: w * s, height: h * s }]}>
+        <Svg width={w * s} height={h * s}>
+          <Defs>
+            <RadialGradient
+              id={id}
+              cx={cx * s}
+              cy={cy * s}
+              rx={rx * s}
+              ry={ry * s}
+              gradientUnits="userSpaceOnUse"
+            >
+              {stops.map(([o, a]) => (
+                <Stop key={o} offset={o} stopColor={color} stopOpacity={a} />
+              ))}
+            </RadialGradient>
+          </Defs>
+          <Rect width={w * s} height={h * s} fill={`url(#${id})`} />
+        </Svg>
+      </View>
+    </Animated.View>
+  );
+}
 
 function HaloGlow({ variant = 'hero' }: { variant?: HaloVariant }) {
   const { theme } = useAppTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const active = useScreenActive();
   const isDark = theme.name === 'dark';
   const lime = theme.colors.accentFill;
   const v = VARIANTS[variant];
@@ -53,54 +155,90 @@ function HaloGlow({ variant = 'hero' }: { variant?: HaloVariant }) {
   // scale every stop down so it stays a soft wash.
   const k = (isDark ? 1 : 0.55) * v.strength;
   const sideScale = v.ry / VARIANTS.hero.ry;
+  const amp = v.strength; // subtle variant moves less, too
+
+  // Padded canvas: screen coords shift by +PAD on both axes.
+  const W = width + PAD * 2;
+  const H = HALO_HEIGHT + PAD;
+
+  const run = active && !reduceMotion;
+  const core = useLoop(7000, run);
+  const left = useLoop(11000, run);
+  const right = useLoop(13000, run);
+
+  // Core breathes: swells slightly outward from the top edge and dims a touch.
+  const coreStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(core.value, [0, 1], [1, 1 - 0.2 * amp]),
+    transform: [{ scale: interpolate(core.value, [0, 1], [1, 1 + 0.08 * amp]) }],
+  }));
+  // Side tints drift in opposite directions, so the light seems to slowly turn.
+  const leftStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(left.value, [0, 1], [1 - 0.3 * amp, 1]),
+    transform: [
+      { translateX: interpolate(left.value, [0, 1], [-18 * amp, 24 * amp]) },
+      { translateY: interpolate(left.value, [0, 1], [0, 14 * amp]) },
+    ],
+  }));
+  const rightStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(right.value, [0, 1], [1, 1 - 0.3 * amp]),
+    transform: [
+      { translateX: interpolate(right.value, [0, 1], [16 * amp, -22 * amp]) },
+      { translateY: interpolate(right.value, [0, 1], [10 * amp, -6 * amp]) },
+    ],
+  }));
 
   return (
-    <View pointerEvents="none" style={[styles.root, { height: HALO_HEIGHT }]}>
-      <Svg width={width} height={HALO_HEIGHT}>
-        <Defs>
-          <RadialGradient
-            id={`haloCore-${variant}`}
-            cx={width / 2}
-            cy={-50}
-            rx={width * 0.85}
-            ry={v.ry}
-            gradientUnits="userSpaceOnUse"
-          >
-            <Stop offset="0" stopColor={lime} stopOpacity={0.6 * k} />
-            <Stop offset="0.2" stopColor={lime} stopOpacity={0.42 * k} />
-            <Stop offset="0.45" stopColor={lime} stopOpacity={0.18 * k} />
-            <Stop offset="0.7" stopColor={lime} stopOpacity={0.05 * k} />
-            <Stop offset="1" stopColor={lime} stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient
-            id={`haloLeft-${variant}`}
-            cx={width * 0.15}
-            cy={-20}
-            rx={width * 0.55}
-            ry={190 * sideScale}
-            gradientUnits="userSpaceOnUse"
-          >
-            <Stop offset="0" stopColor={GREEN} stopOpacity={0.3 * k} />
-            <Stop offset="0.5" stopColor={GREEN} stopOpacity={0.1 * k} />
-            <Stop offset="1" stopColor={GREEN} stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient
-            id={`haloRight-${variant}`}
-            cx={width * 0.88}
-            cy={-10}
-            rx={width * 0.5}
-            ry={170 * sideScale}
-            gradientUnits="userSpaceOnUse"
-          >
-            <Stop offset="0" stopColor={GOLD} stopOpacity={0.24 * k} />
-            <Stop offset="0.5" stopColor={GOLD} stopOpacity={0.08 * k} />
-            <Stop offset="1" stopColor={GOLD} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Rect width={width} height={HALO_HEIGHT} fill={`url(#haloCore-${variant})`} />
-        <Rect width={width} height={HALO_HEIGHT} fill={`url(#haloLeft-${variant})`} />
-        <Rect width={width} height={HALO_HEIGHT} fill={`url(#haloRight-${variant})`} />
-      </Svg>
+    <View pointerEvents="none" style={[styles.root, { height: H }]}>
+      <Bloom
+        id={`haloCore-${variant}`}
+        w={W}
+        h={H}
+        cx={W / 2}
+        cy={-50 + PAD}
+        rx={width * 0.85}
+        ry={v.ry}
+        color={lime}
+        stops={[
+          [0, 0.6 * k],
+          [0.2, 0.42 * k],
+          [0.45, 0.18 * k],
+          [0.7, 0.05 * k],
+          [1, 0],
+        ]}
+        style={coreStyle}
+      />
+      <Bloom
+        id={`haloLeft-${variant}`}
+        w={W}
+        h={H}
+        cx={width * 0.15 + PAD}
+        cy={-20 + PAD}
+        rx={width * 0.55}
+        ry={190 * sideScale}
+        color={GREEN}
+        stops={[
+          [0, 0.3 * k],
+          [0.5, 0.1 * k],
+          [1, 0],
+        ]}
+        style={leftStyle}
+      />
+      <Bloom
+        id={`haloRight-${variant}`}
+        w={W}
+        h={H}
+        cx={width * 0.88 + PAD}
+        cy={-10 + PAD}
+        rx={width * 0.5}
+        ry={170 * sideScale}
+        color={GOLD}
+        stops={[
+          [0, 0.24 * k],
+          [0.5, 0.08 * k],
+          [1, 0],
+        ]}
+        style={rightStyle}
+      />
       {isDark && (
         <LinearGradient
           colors={['rgba(0,0,0,0.42)', 'rgba(0,0,0,0)']}
@@ -114,19 +252,22 @@ function HaloGlow({ variant = 'hero' }: { variant?: HaloVariant }) {
 const styles = StyleSheet.create({
   root: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
+    top: -PAD,
+    left: -PAD,
+    right: -PAD,
   },
+  // Scale from the top-centre (where the light source is), not mid-layer.
+  origin: { transformOrigin: 'center top' },
+  lowRes: { transformOrigin: 'left top', transform: [{ scale: RES }] },
   scrim: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
+    top: PAD,
+    left: PAD,
+    right: PAD,
   },
 });
 
-// Static decoration: skip re-rendering the SVG on every parent render (the
-// Shows hub re-renders on each list change). Theme/size changes still update
-// it through its own hooks.
+// Skip re-rendering on every parent render (the Shows hub re-renders on each
+// list change). Theme/size/focus changes still update it through its own hooks;
+// the motion itself runs on the UI thread and never re-renders React.
 export default memo(HaloGlow);

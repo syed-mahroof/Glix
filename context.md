@@ -1,5 +1,39 @@
 # Glix Project Context
 
+## 2026-11-17 — Halo memory cut and list row memoisation
+
+- `HaloGlow` blooms are now drawn at 1/4 resolution and scaled back up (`RES` constant), so their SVG bitmaps are about 16x smaller. On a soft glow this isn't visible; set `RES = 2` if banding ever shows. Removed `renderToHardwareTextureAndroid` / `shouldRasterizeIOS`: transform and opacity are already compositor properties, so those flags only kept a second copy of each bitmap in memory.
+- `HistoryRow`, `ActivityRow` and `UserRow` (FlashList cells on Shows history, Community feed and user search) are now `React.memo`, so a parent re-render skips rows whose props haven't changed. Their props are primitives or stable callbacks.
+- Audit notes (no change needed): the hot lists already use FlashList with scoped Zustand selectors, list images use expo-image with `memory-disk` cache and recycling keys, and the backend caps detail-page cast/crew (top 25/25 for shows; 25 cast + 15 key crew for movies). The remaining `FlatList`s (achievements, lists index, MVP sheet) and `ScrollView` maps hold small, bounded data. Skipped: stripping `console.log` in release and Android R8/resource shrinking, because both need a new build dependency (stack lock); there are only 7 logs, all on rare paths.
+
+## 2026-11-17 — Living light header halo
+
+- `components/HaloGlow.tsx` is no longer static. The lime centre slowly breathes (it swells about 8% from the top edge and dims a little over 7 s), while the green and gold side tints drift in opposite directions over 11 s and 13 s. Because the three loops are out of phase, the pattern never visibly repeats. The `subtle` variant moves at 60% of the `hero` range.
+- Performance: each bloom is a static SVG inside an `Animated.View`. Only transform and opacity are animated, on the UI thread through Reanimated (already installed), and each layer is cached as a GPU texture (`renderToHardwareTextureAndroid` / `shouldRasterizeIOS`), so no SVG is redrawn per frame. The loops pause while the screen is unfocused or the app is in the background (`lib/useScreenActive`), and they don't run at all when the OS reduce-motion setting is on. No new package.
+- The glow layer extends 40 px past the top, left and right edges, so drifting never exposes a hard edge, and every bloom still fades to zero before list content at the far end of its drift. Same props; all 18 call sites are unchanged. This was picked from a mockup of 3 options (Living light, Aurora sweep, Heartbeat pulse). Still to check on a device.
+
+## 2026-11-06 — Fast watch tick on show rows
+
+- Show list rows (`components/ShowRow.tsx`) showed no tick when an episode was marked. The episode is saved at tap time and the row moves straight to the next episode, and the recycling reset cleared the circle before anything could show. Rows now play a ~0.33 s tick flash: the fill floods in over 80 ms, the tick snaps in with a small overshoot, holds for 120 ms, then clears over 130 ms. A `flashUntil` ref stops the reset from cutting it short. If the row stays on the now-watched episode (a filtered view), it settles filled.
+- The flash never blocks the next tap, so a run of episodes can be marked back to back. For comparison, the movie row confirms in ~0.4 s and collapses by ~0.76 s. Reduced motion skips the flash. Un-watching is unchanged.
+- Added a `cardInteractions` test: three taps in a row each save immediately while the row advances mid-flash.
+
+## 2026-11-06 — First Light launch animation
+
+- Rebuilt `components/AnimatedSplash.tsx` (used by `app/loading.tsx`, same props). It now opens on the app icon, the same artwork as the native splash (`assets/splash-icon.png`), so there's no cut from the native splash to a different mark. A lime halo (same three-tone light as HaloGlow) blooms behind it. A glass shine sweeps across the icon, clipped to its rounded square. The GLIX letters rise in and catch the light left to right.
+- While loading, the halo breathes and the shine repeats every ~3.5 s, so Render cold starts (20–50 s) still feel alive. On exit the icon and wordmark recede and the halo rises off the top edge into the hub tabs' HaloGlow. Reduced motion gets a static composition with short fades. The 1.4 s minimum display time is unchanged.
+- JS-only (Reanimated, react-native-svg, expo-linear-gradient, expo-image are all already in the binary), so it ships with `eas update` and needs no new build, as long as `version` in `app.json` (the `runtimeVersion` policy) is unchanged. Lottie/Rive were skipped because each adds a native module and would force an EAS build. Changing the native splash image itself still needs a build.
+- Follow-up: the animation shows only the orbit logo, without the app icon's black rounded-square tile. `assets/glix-logo.png` (512px, transparent) is cut from `splash-icon.png`: black turns transparent by brightness, a feathered circle mask removes the tile edge, and colors are un-premultiplied so the glow stays lime. The glint is now a white-tinted copy of the logo (expo-image `tintColor`) seen through three nested moving clip windows, so light lands only on the rings. The native splash still shows the full tile icon until a new EAS build changes `splash.image`.
+- Follow-up: the halo used to show through the transparent glass logo, so the rings read poorly. A soft black core (radial SVG, solid to 80% of the radius) now sits behind the logo and keeps its interior black like the app icon. The round 460 px halo stays centred on the logo, so the light reads as an even aura around the rings. A brief under-glow-only version was tried and dropped because the light only showed under the logo.
+- Added `__tests__/animatedSplash.test.tsx` (wordmark and status line render; exit fires only after `ready`). Not yet checked on a device: the icon's on-screen size versus the Android 12+ system splash is unverified.
+
+## 2026-11-06 — Premium header halo
+
+- Added `components/HaloGlow.tsx`: a static header glow in the brand lime that sits behind the header. The light source is just above the screen edge, so header text never lands on the brightest part. It layers three soft SVG radial blooms (lime centre, a faint green lean left, a warm gold lean right; the two side tints are used only inside this glow). A dark band behind the status bar keeps system icons legible (dark theme only). The light theme uses a softer wash. No animation and no new package (`react-native-svg` + `expo-linear-gradient`, both already installed).
+- Two strengths keep the hierarchy clear. `hero` is on the large-title tab roots: Shows, Movies, Profile. `subtle` is on pushed back-arrow screens: Lists (index and detail), Settings, Statistics, Analytics, Achievements (including its error state), Year in Review, Community, User profile, and Profile Shows/Movies/Anime/Reviews.
+- Left without the glow on purpose: Discover and the show/movie/episode detail screens, where poster or backdrop art fills the top, and the focused flows (login, register, forgot password, onboarding, loading, search).
+- Verified: `tsc --noEmit` is clean (needs `node --stack-size=16000`; the default stack overflows on this project). Jest: 128/129 passed on the full run; `seriesWatchCalculator` timed out under load and passes on its own. Not yet checked on a device.
+
 ## 2026-10-10 — Watch Next, widgets, release filters and yearly recap
 
 - Removed watched-finale fallbacks; successful catch-up of uncached predecessors reconciles authoritative watchlist/history. Android widget snapshots now support the native CommonJS module, use a small independent durable cache, paint before network work and survive unresolved hydration. Root lifecycle auth guards update after login/logout.

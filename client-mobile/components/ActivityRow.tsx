@@ -8,7 +8,7 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Clapperboard, Tv } from 'lucide-react-native';
-import React from 'react';
+import React, { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useAppTheme } from '../lib/theme';
@@ -34,7 +34,7 @@ interface ActivityRowProps {
   card: ActivityCard;
 }
 
-export default function ActivityRow({ card }: ActivityRowProps) {
+function ActivityRow({ card }: ActivityRowProps) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -149,3 +149,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
+
+// Memoised: rendered per FlashList cell with primitive/stable props, so a
+// parent re-render (store or refresh state) skips unchanged rows.
+export default memo(ActivityRow);

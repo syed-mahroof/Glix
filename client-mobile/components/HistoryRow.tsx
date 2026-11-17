@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import PressableScale from './PressableScale';
@@ -13,7 +13,7 @@ function pad(n: number) {
   return String(n).padStart(2, '0');
 }
 
-export default function HistoryRow({
+function HistoryRow({
   item,
   onUntick,
 }: {
@@ -127,3 +127,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 });
+
+// Memoised: rendered per FlashList cell with primitive/stable props, so a
+// parent re-render (store or refresh state) skips unchanged rows.
+export default memo(HistoryRow);
