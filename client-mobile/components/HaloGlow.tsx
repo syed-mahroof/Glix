@@ -6,8 +6,8 @@
 // two side tints are hue-shifted cousins of the brand accent used only inside
 // this glow, never as UI colors.
 //
-// "Living light" motion: the core breathes (7s) while the side tints drift in
-// opposite directions (11s / 13s). The loops are out of phase, so the combined
+// "Living light" motion: the core breathes (6s) and sways (17s) while the side
+// tints drift in opposite directions (9s / 11s). The loops are out of phase, so the combined
 // pattern never visibly repeats. Only transform + opacity of each static SVG
 // are animated, on the UI thread via Reanimated — those are compositor
 // properties, so the SVG never re-renders per frame and no extra offscreen
@@ -141,7 +141,7 @@ function Bloom({
   );
 }
 
-function HaloGlow({ variant = 'hero' }: { variant?: HaloVariant }) {
+function HaloGlow({ variant = 'hero', refreshing = false }: { variant?: HaloVariant; refreshing?: boolean }) {
   const { theme } = useAppTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -162,28 +162,44 @@ function HaloGlow({ variant = 'hero' }: { variant?: HaloVariant }) {
   const H = HALO_HEIGHT + PAD;
 
   const run = active && !reduceMotion;
-  const core = useLoop(7000, run);
-  const left = useLoop(11000, run);
-  const right = useLoop(13000, run);
+  const core = useLoop(6000, run);
+  const sway = useLoop(17000, run);
+  const left = useLoop(9000, run);
+  const right = useLoop(11000, run);
 
-  // Core breathes: swells slightly outward from the top edge and dims a touch.
+  // Core breathes: swells down from the top edge and BRIGHTENS as it grows
+  // (light gathering, not fading), while a slow sway wanders it side to side.
+  // v2 (2026-11-18): v1's 8% swell / 20% dim / ±20px drift read as static on
+  // a phone; these ranges are visible at a glance yet still slow enough to
+  // feel like ambient light rather than an animation.
+  // Pull-to-refresh: while the list reloads, the light gathers (core swells
+  // ~25% and goes full brightness), then relaxes back when loading ends.
+  const boost = useSharedValue(0);
+  const boostScale = reduceMotion ? 0 : 0.25; // brightness only under Reduce Motion
+  useEffect(() => {
+    boost.value = withTiming(refreshing ? 1 : 0, { duration: refreshing ? 450 : 700, easing: EASE });
+  }, [refreshing, boost]);
+
   const coreStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(core.value, [0, 1], [1, 1 - 0.2 * amp]),
-    transform: [{ scale: interpolate(core.value, [0, 1], [1, 1 + 0.08 * amp]) }],
+    opacity: Math.min(1, interpolate(core.value, [0, 1], [1 - 0.28 * amp, 1]) + 0.3 * boost.value),
+    transform: [
+      { translateX: interpolate(sway.value, [0, 1], [-16 * amp, 16 * amp]) },
+      { scale: interpolate(core.value, [0, 1], [1, 1 + 0.16 * amp]) + boostScale * boost.value },
+    ],
   }));
   // Side tints drift in opposite directions, so the light seems to slowly turn.
   const leftStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(left.value, [0, 1], [1 - 0.3 * amp, 1]),
+    opacity: interpolate(left.value, [0, 1], [1 - 0.5 * amp, 1]),
     transform: [
-      { translateX: interpolate(left.value, [0, 1], [-18 * amp, 24 * amp]) },
-      { translateY: interpolate(left.value, [0, 1], [0, 14 * amp]) },
+      { translateX: interpolate(left.value, [0, 1], [-30 * amp, 38 * amp]) },
+      { translateY: interpolate(left.value, [0, 1], [-4 * amp, 22 * amp]) },
     ],
   }));
   const rightStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(right.value, [0, 1], [1, 1 - 0.3 * amp]),
+    opacity: interpolate(right.value, [0, 1], [1, 1 - 0.5 * amp]),
     transform: [
-      { translateX: interpolate(right.value, [0, 1], [16 * amp, -22 * amp]) },
-      { translateY: interpolate(right.value, [0, 1], [10 * amp, -6 * amp]) },
+      { translateX: interpolate(right.value, [0, 1], [30 * amp, -36 * amp]) },
+      { translateY: interpolate(right.value, [0, 1], [18 * amp, -6 * amp]) },
     ],
   }));
 

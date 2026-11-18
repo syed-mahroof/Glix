@@ -11,13 +11,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CalendarDays, ChevronDown, ChevronUp, LayoutGrid, List as ListIcon, ListChecks, RefreshCw, Tv } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import CalendarGrid from '../../components/CalendarGrid';
@@ -29,10 +29,13 @@ import HistoryRow from '../../components/HistoryRow';
 import HubHeadingSwitch, { HubKind } from '../../components/HubHeadingSwitch';
 import LayoutToggle from '../../components/LayoutToggle';
 import PressableScale from '../../components/PressableScale';
+import RollingText from '../../components/RollingText';
+import RowSkeleton from '../../components/RowSkeleton';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import ShowPosterCard from '../../components/ShowPosterCard';
 import ShowRow from '../../components/ShowRow';
 import Snackbar from '../../components/Snackbar';
+import UpcomingGroupCard from '../../components/UpcomingGroupCard';
 import { isAnimeByGenresAndLanguage } from '../../lib/anime';
 import {
   formatCountdown,
@@ -44,11 +47,13 @@ import {
   todayLocalIso,
 } from '../../lib/dateFormat';
 import { clearFlashListLayoutCacheOnChange } from '../../lib/flashListLayout';
+import { staggerEntering, useIntroWindow } from '../../lib/motion';
 import { useScreenActive } from '../../lib/useScreenActive';
 import { useCardHighlight } from '../../lib/useCardHighlight';
 import { useAppTheme } from '../../lib/theme';
 import {
   buildUpcomingItems,
+  formatEpisodeRange,
   groupUpcomingItemsByDate,
   pickNextEpisode,
   UpcomingItem,
@@ -323,6 +328,16 @@ function ZombieRow({
   );
 }
 
+/** First-load wave wrapper: only the first 8 rows, only while the list's
+ *  intro window is open (see useIntroWindow). */
+function EaseIn({ index, active, children }: { index: number; active: boolean; children: React.ReactNode }) {
+  return (
+    <Animated.View entering={active && index < 8 ? staggerEntering(index, 45, 280) : undefined}>
+      {children}
+    </Animated.View>
+  );
+}
+
 // ─── Upcoming Row (Upcoming > List tab) ────────────────────────────────────────
 
 function UpcomingRow({
@@ -382,16 +397,16 @@ function UpcomingRow({
         <Text style={[styles.upcomingEpLabel, { color: c.textSecondary }]} numberOfLines={1}>
           S{pad(item.seasonNumber)}E{pad(item.episodeNumber)} · {item.episodeTitle}
         </Text>
-        <Text
+        <RollingText
+          itemKey={item.key}
+          text={isOverdue ? formatDaysAgo(displayDateIso, now) : `${formatted} (${dayOfWeek})`}
           style={[
             styles.upcomingCountdown,
             { color: c.textSecondary },
             isImminent && { color: c.accentInk },
             isOverdue && { color: c.negative },
           ]}
-        >
-          {isOverdue ? formatDaysAgo(displayDateIso, now) : `${formatted} (${dayOfWeek})`}
-        </Text>
+        />
       </View>
       {canMarkWatched && (
         <PressableScale
@@ -514,6 +529,9 @@ export default function ShowsScreen() {
   // catch-up list the user opts into, not a wall of backlog ahead of real
   // future dates. Only labels the user has explicitly opened live in here.
   const [expandedPastLabels, setExpandedPastLabels] = useState<string[]>([]);
+  /** Upcoming same-day episode groups the user has opened (UpcomingGroupCard).
+   *  Screen-level so FlashList cell recycling can't leak it between groups. */
+  const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const watchlistListRef = useRef<FlashListRef<ShowEpisodeRow>>(null);
   const upcomingListRef = useRef<FlashListRef<UpcomingListEntry>>(null);
   // Two independent refs, not one shared between them — each FlashList
@@ -824,6 +842,26 @@ export default function ShowsScreen() {
     [handleGridCheckPress]
   );
 
+  const toggleUpcomingGroup = useCallback(
+    (key: string) => setExpandedGroups((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key])),
+    []
+  );
+
+  /** "Mark all watched" on a same-day group. Catch-up is checked from the
+   *  earliest episode (covers earlier episodes of the same season and earlier
+   *  seasons); the batch commits immediately, same un-awaited contract as
+   *  handleGridCheckPress — every modal outcome is idempotent. */
+  const handleUpcomingMarkAll = useCallback(
+    (items: UpcomingItem[]) => {
+      const ids = items.map((i) => i.episodeId).filter((id): id is number => id != null);
+      if (ids.length === 0) return;
+      const first = items[0];
+      catchup.checkEpisode(first.tmdbShowId, ids[0], first.showTitle, formatEpisodeRange(items));
+      void bulkToggleWatchState(ids, true);
+    },
+    [catchup, bulkToggleWatchState]
+  );
+
   const renderRow = useCallback(
     ({ item }: { item: ShowEpisodeRow }): React.ReactElement => {
       if (!item.episode) {
@@ -854,6 +892,18 @@ export default function ShowsScreen() {
       );
     },
     [handleCheckPress, filter]
+  );
+
+  // First-load ease-in (list layouts only): rows rise in a quick wave the
+  // first time each list has data, never on scroll/recycle/refresh.
+  const rowsIntro = useIntroWindow(rows.length > 0);
+  const upcomingIntro = useIntroWindow(activeTab === 'upcoming' && visibleUpcomingEntries.length > 0);
+  const historyIntro = useIntroWindow(filter === 'HISTORY' && historyRows.length > 0);
+  const renderRowEased = useCallback(
+    (args: { item: ShowEpisodeRow; index: number }) => (
+      <EaseIn index={args.index} active={rowsIntro}>{renderRow(args)}</EaseIn>
+    ),
+    [renderRow, rowsIntro]
   );
 
   const renderGridRow = useCallback(
@@ -911,10 +961,26 @@ export default function ShowsScreen() {
           collapsed={!expandedPastLabels.includes(entry.label)}
           onToggleCollapse={entry.collapsible ? () => togglePastSection(entry.label) : undefined}
         />
+      ) : entry.type === 'group' ? (
+        <UpcomingGroupCard
+          groupKey={entry.key}
+          items={entry.items}
+          now={now}
+          expanded={expandedGroups.includes(entry.key)}
+          onToggle={toggleUpcomingGroup}
+          onMarkWatched={handleUpcomingMarkWatched}
+          onMarkAllWatched={handleUpcomingMarkAll}
+        />
       ) : (
         <UpcomingRow item={entry.data} now={now} onMarkWatched={handleUpcomingMarkWatched} />
       ),
-    [now, handleUpcomingMarkWatched, expandedPastLabels, togglePastSection]
+    [now, handleUpcomingMarkWatched, handleUpcomingMarkAll, expandedPastLabels, togglePastSection, expandedGroups, toggleUpcomingGroup]
+  );
+  const renderUpcomingEased = useCallback(
+    (args: { item: UpcomingListEntry; index: number }) => (
+      <EaseIn index={args.index} active={upcomingIntro}>{renderUpcomingEntry(args)}</EaseIn>
+    ),
+    [renderUpcomingEntry, upcomingIntro]
   );
 
   const renderUpcomingGridEntry = useCallback(
@@ -929,12 +995,25 @@ export default function ShowsScreen() {
             onToggleCollapse={entry.collapsible ? () => togglePastSection(entry.label) : undefined}
           />
         );
-      const item = entry.data;
+      // Grid: one poster for the whole drop; tapping opens the show, where
+      // the season screen already lists and bulk-marks these episodes.
+      const item = entry.type === 'group' ? entry.items[0] : entry.data;
       const displayDateIso = resolveDisplayDateIso(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
       const isOverdue = displayDateIso < todayLocalIso(now);
       const isAired = hasAired(item.airDate, now);
       const target = resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
       const { formatted, isImminent, dayOfWeek } = formatCountdown(target, now);
+      if (entry.type === 'group')
+        return (
+          <ShowPosterCard
+            showId={item.tmdbShowId}
+            title={item.showTitle}
+            posterPath={item.posterPath}
+            overlayBadge={`${entry.items.length} EPISODES`}
+            overlayBadgeHighlighted
+            subtitle={formatEpisodeRange(entry.items)}
+          />
+        );
       return (
         <ShowPosterCard
           showId={item.tmdbShowId}
@@ -971,7 +1050,7 @@ export default function ShowsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
-      <HaloGlow />
+      <HaloGlow refreshing={isRefreshing} />
       {/* ── Header ── */}
       <View style={styles.header}>
         <HubHeadingSwitch value={hubKind} onChange={setHubKind} />
@@ -1040,9 +1119,7 @@ export default function ShowsScreen() {
           {/* ── List ── */}
           {filter === 'HISTORY' ? (
              isLoadingHistory && historyRows.length === 0 ? (
-               <View style={styles.centered}>
-                 <ActivityIndicator color={c.accentInk} size="large" />
-               </View>
+               <RowSkeleton />
              ) : historyRows.length === 0 ? (
                <View style={styles.centered}>
                  <GlassSurface radius={20} style={styles.emptyCard}>
@@ -1055,11 +1132,13 @@ export default function ShowsScreen() {
                <FlashList
                  data={historyRows}
                  keyExtractor={(item) => item.id}
-                 renderItem={({ item }) => (
-                   <HistoryRow
-                     item={item}
-                     onUntick={untickableEpisodeIds?.has(item.episode.tmdb_id) ? handleHistoryUntick : undefined}
-                   />
+                 renderItem={({ item, index }) => (
+                   <EaseIn index={index} active={historyIntro}>
+                     <HistoryRow
+                       item={item}
+                       onUntick={untickableEpisodeIds?.has(item.episode.tmdb_id) ? handleHistoryUntick : undefined}
+                     />
+                   </EaseIn>
                  )}
                  contentContainerStyle={styles.listContent}
                  refreshControl={
@@ -1073,9 +1152,7 @@ export default function ShowsScreen() {
                />
              )
           ) : isLoadingWatchlist && rows.length === 0 ? (
-            <View style={styles.centered}>
-              <ActivityIndicator color={c.accentInk} size="large" />
-            </View>
+            <RowSkeleton />
           ) : rows.length === 0 ? (
             <View style={styles.centered}>
               <GlassSurface radius={20} style={styles.emptyCard}>
@@ -1105,7 +1182,7 @@ export default function ShowsScreen() {
               data={rows}
               maintainVisibleContentPosition={{ disabled: true }}
               keyExtractor={(item) => item.id}
-              renderItem={layout === 'grid' ? renderGridRow : renderRow}
+              renderItem={layout === 'grid' ? renderGridRow : renderRowEased}
               getItemType={() => layout}
               numColumns={layout === 'grid' ? 3 : 1}
               extraData={layout}
@@ -1214,9 +1291,7 @@ export default function ShowsScreen() {
           </View>
 
           {isLoadingWatchlist && upcomingItems.length === 0 ? (
-            <View style={styles.centered}>
-              <ActivityIndicator color={c.accentInk} size="large" />
-            </View>
+            <RowSkeleton />
           ) : upcomingItems.length === 0 ? (
             <View style={styles.centered}>
               <GlassSurface radius={20} style={styles.emptyCard}>
@@ -1232,11 +1307,11 @@ export default function ShowsScreen() {
               ref={upcomingListRef}
               data={visibleUpcomingEntries}
               keyExtractor={(entry) => entry.key}
-              renderItem={layout === 'grid' ? renderUpcomingGridEntry : renderUpcomingEntry}
+              renderItem={layout === 'grid' ? renderUpcomingGridEntry : renderUpcomingEased}
               getItemType={upcomingItemType}
               overrideItemLayout={layout === 'grid' ? upcomingOverrideLayout : undefined}
               numColumns={layout === 'grid' ? 3 : 1}
-              extraData={[layout, expandedPastLabels]}
+              extraData={[layout, expandedPastLabels, expandedGroups]}
               contentContainerStyle={styles.listContent}
               refreshControl={
                 <RefreshControl

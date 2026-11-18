@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import AmbientGlow from '../components/AmbientGlow';
+import CountUp from '../components/CountUp';
 import ErrorState from '../components/ErrorState';
 import PressableScale from '../components/PressableScale';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -126,7 +127,7 @@ export default function YearReviewScreen() {
               <AmbientGlow size={240} />
               <Text style={[styles.brand, { color: c.accentInk }]}>GLIX · {year}</Text>
               <Text style={[styles.heroLabel, { color: c.textSecondary }]}>{review.is_year_to_date ? 'MY YEAR SO FAR' : 'MY YEAR IN WATCHES'}</Text>
-              <Text style={[styles.heroValue, { color: c.accentInk }]} adjustsFontSizeToFit numberOfLines={1}>{review.hours_watched}h</Text>
+              <CountUp value={review.hours_watched} suffix="h" style={[styles.heroValue, { color: c.accentInk }]} adjustsFontSizeToFit numberOfLines={1} />
               <Text style={[styles.heroSub, { color: c.textPrimary }]}>{countLabel(review.episodes_watched, 'episode')} · {countLabel(review.movies_watched ?? 0, 'movie watch')}</Text>
               <View style={[styles.split, { borderColor: c.hairline }]}>
                 <View style={styles.center}><Text style={[styles.splitValue, { color: c.textPrimary }]}>{review.series_hours ?? review.hours_watched}h</Text><Text style={[styles.detail, { color: c.textSecondary }]}>Series</Text></View>

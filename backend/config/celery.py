@@ -11,6 +11,7 @@ import os
 import ssl
 
 from celery import Celery
+from celery.signals import worker_ready
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
 
@@ -33,6 +34,10 @@ if app.conf.result_backend and app.conf.result_backend.startswith("rediss://"):
     }
 
 
-@app.task(bind=True, ignore_result=True)
-def debug_task(self):
-    print(f"Request: {self.request!r}")
+@worker_ready.connect
+def _sync_shows_on_boot(sender, **kwargs):
+    # Render's free container sleeps when idle and beat starts with a fresh
+    # schedule on every wake, so the 00/06/12/18 UTC sync-active-shows ticks
+    # that fall inside a sleep are simply lost — new episodes then never get
+    # cached. Catch up once per boot; refresh_show_cache's TTLs keep it cheap.
+    sender.app.send_task("core.tasks.sync_active_shows")

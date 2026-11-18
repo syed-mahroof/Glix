@@ -81,6 +81,7 @@ function SeasonCardComponent({
             strokeWidth={3}
             color={c.accentFill}
             trackColor="rgba(255,255,255,0.08)"
+            celebrate
           />
         )}
         {onToggleWatched && (

@@ -62,3 +62,6 @@ Thumbs.db
 
 # Markdown docs stay local (not committed)
 *.md
+
+# Personal TV Time exports (real user data, keep local only)
+tvtime-*.json

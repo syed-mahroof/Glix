@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -16,9 +17,23 @@ import Animated, {
 import PressableScale from './PressableScale';
 import { usePrefersReducedMotion } from '../lib/motion';
 import { useScreenActive } from '../lib/useScreenActive';
-import { useAppTheme } from '../lib/theme';
+import { useAppTheme, withAlpha } from '../lib/theme';
 
 const HEIGHT = 450;
+// Space below the artwork for the colour bleed (dark) / cast glow (light);
+// the pagination dots live here instead of on the photo.
+const EXT = 48;
+// The bleed/glow layers use a tiny backdrop: blurred, w300 looks the same as
+// w1280 and decodes ~20x cheaper.
+const BLEED_BASE_URL = 'https://image.tmdb.org/t/p/w300';
+// Progressive-blur band over the artwork's bottom edge (dark theme): strips
+// of the blurred copy with rising opacity read as a variable blur, built from
+// plain views. No mask library is installed, and expo-blur does not blur on
+// Android (see GlassBlur.tsx).
+const BAND = 120;
+const STRIPS = 6;
+const BLUR = 20;
+const LIGHT_RADIUS = 28;
 // Full-bleed at SCREEN_WIDTH: on a 3x-density phone (iPhone Pro / most
 // Android flagships, ~390-430pt wide) that's ~1170-1290 physical pixels —
 // w1280 is the correctly-sized TMDB backdrop tier for this, not oversized.
@@ -26,13 +41,18 @@ const HEIGHT = 450;
 // meant to be admired full-screen; left at TMDB's native choice.)
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w1280';
 
-// This component renders entirely over a full-bleed backdrop photo with a
-// black gradient scrim (see `gradient`/`content` below) — the same
-// "caption overlay on a photo" pattern as SearchResultCard's rating badge.
-// That scrim + white text stays fixed dark in both app themes by design
-// (legibility over an arbitrary photo, not the app's root background), so
-// only the accent token below is pulled from theme — everything else here
-// is intentionally theme-invariant.
+// Text sits over the photo with a dark scrim, so the caption styles (white
+// text, dark glass badge) are theme-invariant by design. What changes per
+// theme is how the artwork meets the page below it (2026-11-18):
+//   • dark  — "colour bleed": a blurred copy of the same artwork fades in
+//     over the photo's bottom edge (progressive blur) and continues below
+//     it, so the image's own colours run under the dots before dissolving
+//     into the page black, instead of a hard fade to a flat black band.
+//   • light — "lifted card": a dark photo fading into light paper always
+//     passes through muddy grey, so the artwork instead ends as a card with
+//     rounded bottom corners and casts a soft glow of its own colours onto
+//     the paper (like Apple Music's artwork glow).
+// Blurred layers are only mounted for the visible slide and its neighbours.
 
 export interface HeroMedia {
   tmdb_id: number;
@@ -54,7 +74,12 @@ interface Props {
   items: HeroMedia[];
 }
 
-function useAutoPlay(scrollRef: React.RefObject<Animated.ScrollView | null>, itemsCount: number, width: number, enabled: boolean) {
+function useAutoPlay(
+  scrollRef: React.RefObject<Animated.ScrollView | null>,
+  itemsCount: number,
+  width: number,
+  enabled: boolean
+): [number, (index: number) => void] {
   const [currentIndex, setCurrentIndex] = useState(0);
   React.useEffect(() => {
     if (!enabled || itemsCount < 2) return;
@@ -69,7 +94,7 @@ function useAutoPlay(scrollRef: React.RefObject<Animated.ScrollView | null>, ite
     setCurrentIndex(0);
     scrollRef.current?.scrollTo({ x: 0, animated: false });
   }, [itemsCount, width, scrollRef]);
-  return setCurrentIndex;
+  return [currentIndex, setCurrentIndex];
 }
 
 // Bug fix (2026-08-07): this body used to live inline inside HeroCarousel's
@@ -91,9 +116,58 @@ interface HeroSlideProps {
   width: number;
   height: number;
   reducedMotion: boolean;
+  isDark: boolean;
+  /** Page background the bleed/glow dissolves into. */
+  bg: string;
+  /** Mount the blurred layers (current slide ± 1 only). */
+  showBleed: boolean;
 }
 
-const HeroSlide = React.memo(function HeroSlide({ item, index, scrollX, onPress, width, height, reducedMotion }: HeroSlideProps) {
+/** One clipped window onto the blurred, low-res artwork. Every strip uses the
+ *  same source and blur, so they share one cached decode. `layerH` is taller
+ *  than the photo so the blur's own darkened edge sits below anything
+ *  visible; otherwise a seam shows at the cut. */
+function BlurLayer({
+  uri,
+  top,
+  h,
+  layerH,
+  opacity = 1,
+  recyclingKey,
+}: {
+  uri: string;
+  top: number;
+  h: number;
+  layerH: number;
+  opacity?: number;
+  recyclingKey: string;
+}) {
+  return (
+    <View style={[styles.clip, { top, height: h }]}>
+      <Image
+        source={{ uri }}
+        style={[styles.layer, { top: -top, height: layerH, opacity }]}
+        contentFit="cover"
+        blurRadius={BLUR}
+        recyclingKey={recyclingKey}
+        cachePolicy="memory-disk"
+      />
+    </View>
+  );
+}
+
+const HeroSlide = React.memo(function HeroSlide({
+  item,
+  index,
+  scrollX,
+  onPress,
+  width,
+  height,
+  reducedMotion,
+  isDark,
+  bg,
+  showBleed,
+}: HeroSlideProps) {
   const animatedStyle = useAnimatedStyle(() => {
     if (reducedMotion) return { transform: [{ translateX: 0 }] };
     const inputRange = [(index - 1) * width, index * width, (index + 1) * width];
@@ -108,28 +182,79 @@ const HeroSlide = React.memo(function HeroSlide({ item, index, scrollX, onPress,
     };
   });
 
-  return (
-    <View style={[styles.slide, { width, height }]}>
-      <Animated.View style={[styles.imageContainer, { width, height }, animatedStyle]}>
-        <Image
-          source={item.backdrop_path ? { uri: `${POSTER_BASE_URL}${item.backdrop_path}` } : undefined}
-          recyclingKey={`${item.media_type}-${item.tmdb_id}`}
-          style={styles.image}
-          contentFit="cover"
-          transition={reducedMotion ? 0 : 200}
-          cachePolicy="memory-disk"
-        />
-      </Animated.View>
+  const key = `${item.media_type}-${item.tmdb_id}`;
+  const blurUri = showBleed && item.backdrop_path ? `${BLEED_BASE_URL}${item.backdrop_path}` : null;
+  const layerH = height + EXT + 60;
 
-      {/* Gradient Overlay */}
-      <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.4)', 'rgba(0,0,0,0.95)', '#000000']}
-        locations={[0, 0.4, 0.8, 1]}
-        style={styles.gradient}
-      />
+  return (
+    <View style={[styles.slide, { width, height: height + EXT }]}>
+      {/* Light: the artwork's colours cast onto the paper beneath the card. */}
+      {!isDark && blurUri && (
+        <>
+          <BlurLayer uri={blurUri} top={height - 60} h={EXT + 120} layerH={height} opacity={0.85} recyclingKey={`${key}-glow`} />
+          <LinearGradient
+            colors={[withAlpha(bg, 0), withAlpha(bg, 0), withAlpha(bg, 0.75), bg]}
+            locations={[0, 0.45, 0.75, 1]}
+            style={[styles.clip, { top: height - 60, height: EXT + 121 }]}
+          />
+        </>
+      )}
+
+      <View style={[styles.card, { height }, !isDark && styles.cardLight]}>
+        <Animated.View style={[styles.imageContainer, { width, height }, animatedStyle]}>
+          <Image
+            source={item.backdrop_path ? { uri: `${POSTER_BASE_URL}${item.backdrop_path}` } : undefined}
+            recyclingKey={key}
+            style={styles.image}
+            contentFit="cover"
+            transition={reducedMotion ? 0 : 200}
+            cachePolicy="memory-disk"
+          />
+          {/* Dark: progressive blur over the bottom edge, inside the parallax
+              container so it stays aligned with the photo while swiping. */}
+          {isDark &&
+            blurUri &&
+            Array.from({ length: STRIPS }, (_, i) => (
+              <BlurLayer
+                key={i}
+                uri={blurUri}
+                top={height - BAND + (i * BAND) / STRIPS}
+                h={BAND / STRIPS + 1}
+                layerH={layerH}
+                opacity={Math.pow((i + 1) / STRIPS, 1.4)}
+                recyclingKey={`${key}-band`}
+              />
+            ))}
+        </Animated.View>
+        {!isDark && (
+          <LinearGradient
+            colors={['transparent', 'rgba(0,0,0,0.5)', 'rgba(0,0,0,0.62)']}
+            locations={[0, 0.6, 1]}
+            style={styles.gradient}
+          />
+        )}
+      </View>
+
+      {isDark && (
+        <>
+          {/* The same blurred layer continues below the photo. */}
+          {blurUri && (
+            <Animated.View style={[styles.layer, { top: 0, height: height + EXT }, animatedStyle]}>
+              <BlurLayer uri={blurUri} top={height} h={EXT + 20} layerH={layerH} recyclingKey={`${key}-band`} />
+            </Animated.View>
+          )}
+          {/* Caption scrim, then the dissolve into the page. It only turns
+              solid at the very end, so the bleed's colour shows through. */}
+          <LinearGradient
+            colors={['transparent', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.4)', 'rgba(0,0,0,0.55)', withAlpha(bg, 0.88), bg]}
+            locations={[0, 0.42, 0.6, 0.74, 0.9, 1]}
+            style={[styles.clip, { top: height * 0.3, height: height * 0.7 + EXT }]}
+          />
+        </>
+      )}
 
       {/* Content */}
-      <View style={styles.content}>
+      <View style={[styles.content, { bottom: EXT + 40 }]}>
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{item.media_type === 'movie' ? 'MOVIE' : 'SERIES'}</Text>
         </View>
@@ -151,11 +276,13 @@ const HeroSlide = React.memo(function HeroSlide({ item, index, scrollX, onPress,
 interface HeroDotProps {
   index: number;
   scrollX: SharedValue<number>;
-  accentFill: string;
+  /** The dots sit on the bleed (dark) or the paper (light), not the photo. */
+  activeColor: string;
+  baseColor: string;
   pageWidth: number;
 }
 
-const HeroDot = React.memo(function HeroDot({ index, scrollX, accentFill, pageWidth }: HeroDotProps) {
+const HeroDot = React.memo(function HeroDot({ index, scrollX, activeColor, baseColor, pageWidth }: HeroDotProps) {
   const dotStyle = useAnimatedStyle(() => {
     const inputRange = [(index - 1) * pageWidth, index * pageWidth, (index + 1) * pageWidth];
     const width = interpolate(scrollX.value, inputRange, [8, 20, 8], Extrapolation.CLAMP);
@@ -166,7 +293,7 @@ const HeroDot = React.memo(function HeroDot({ index, scrollX, accentFill, pageWi
     return {
       width,
       opacity,
-      backgroundColor: isActive ? accentFill : 'rgba(255,255,255,0.8)',
+      backgroundColor: isActive ? activeColor : baseColor,
     };
   });
   return <Animated.View style={[styles.dot, dotStyle]} />;
@@ -175,7 +302,8 @@ const HeroDot = React.memo(function HeroDot({ index, scrollX, accentFill, pageWi
 function HeroCarousel({ items }: Props) {
   const router = useRouter();
   const { theme } = useAppTheme();
-  const accentFill = theme.colors.accentFill;
+  const c = theme.colors;
+  const isDark = theme.name === 'dark';
   const scrollX = useSharedValue(0);
   const scrollRef = useRef<Animated.ScrollView>(null);
   const screenActive = useScreenActive();
@@ -183,14 +311,27 @@ function HeroCarousel({ items }: Props) {
   const { width, fontScale } = useWindowDimensions();
   const height = HEIGHT + Math.max(0, fontScale - 1) * 120;
   const [dragging, setDragging] = useState(false);
-  const setCurrentIndex = useAutoPlay(scrollRef, items.length, width, screenActive && !reducedMotion && !dragging);
+  const [currentIndex, setCurrentIndex] = useAutoPlay(scrollRef, items.length, width, screenActive && !reducedMotion && !dragging);
+
+  // Soft tick when a user's swipe lands on a new slide; autoplay is silent.
+  const swiped = useRef(false);
+  const indexRef = useRef(currentIndex);
+  indexRef.current = currentIndex;
+  const landed = useCallback(
+    (index: number) => {
+      if (swiped.current && index !== indexRef.current) void Haptics.selectionAsync().catch(() => {});
+      swiped.current = false;
+      setCurrentIndex(index);
+    },
+    [setCurrentIndex]
+  );
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollX.value = event.contentOffset.x;
     },
     onMomentumEnd: (event) => {
-      runOnJS(setCurrentIndex)(Math.round(event.contentOffset.x / width));
+      runOnJS(landed)(Math.round(event.contentOffset.x / width));
     },
   });
 
@@ -212,13 +353,16 @@ function HeroCarousel({ items }: Props) {
   if (!items || items.length === 0) return null;
 
   return (
-    <View style={[styles.container, { width, height }]}>
+    <View style={[styles.container, { width, height: height + EXT }]}>
       <Animated.ScrollView
         ref={scrollRef}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        onScrollBeginDrag={() => setDragging(true)}
+        onScrollBeginDrag={() => {
+          swiped.current = true;
+          setDragging(true);
+        }}
         onScrollEndDrag={() => setDragging(false)}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
@@ -233,14 +377,24 @@ function HeroCarousel({ items }: Props) {
             width={width}
             height={height}
             reducedMotion={reducedMotion}
+            isDark={isDark}
+            bg={c.bg}
+            showBleed={Math.abs(index - currentIndex) <= 1}
           />
         ))}
       </Animated.ScrollView>
 
       {/* Pagination dots */}
-      <View style={styles.pagination}>
+      <View style={[styles.pagination, { top: height + EXT / 2 - 3 }]}>
         {items.map((_, i) => (
-          <HeroDot key={i} index={i} scrollX={scrollX} accentFill={accentFill} pageWidth={width} />
+          <HeroDot
+            key={i}
+            index={i}
+            scrollX={scrollX}
+            activeColor={isDark ? c.accentFill : c.accentInk}
+            baseColor={isDark ? 'rgba(255,255,255,0.8)' : c.textPrimary}
+            pageWidth={width}
+          />
         ))}
       </View>
     </View>
@@ -251,11 +405,28 @@ export default React.memo(HeroCarousel);
 
 const styles = StyleSheet.create({
   container: {
-    height: HEIGHT,
+    height: HEIGHT + EXT,
   },
   slide: {
-    height: HEIGHT,
     overflow: 'hidden',
+  },
+  card: {
+    overflow: 'hidden',
+  },
+  cardLight: {
+    borderBottomLeftRadius: LIGHT_RADIUS,
+    borderBottomRightRadius: LIGHT_RADIUS,
+  },
+  clip: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+  },
+  layer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
   },
   imageContainer: {
     height: HEIGHT,
@@ -270,7 +441,6 @@ const styles = StyleSheet.create({
   },
   content: {
     position: 'absolute',
-    bottom: 40,
     left: 20,
     right: 20,
     gap: 12,
@@ -328,7 +498,6 @@ const styles = StyleSheet.create({
   },
   pagination: {
     position: 'absolute',
-    bottom: 20,
     left: 0,
     right: 0,
     flexDirection: 'row',

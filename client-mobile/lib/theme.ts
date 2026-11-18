@@ -187,6 +187,13 @@ export const themes: Record<ThemeName, AppTheme> = {
  * gradient + edge-light on the glass recipe); on light we return a soft, tight
  * drop shadow — visible on a light ground where a shadow on black would not be.
  */
+/** `#RRGGBB` token at a given alpha, for fades that dissolve into a theme
+ *  colour (gradients need the same hue at alpha 0, not `transparent`). */
+export function withAlpha(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 export function elevation(theme: AppTheme, level: 1 | 2 = 1): ViewStyle {
   if (theme.name === 'dark') return {};
   const map = {

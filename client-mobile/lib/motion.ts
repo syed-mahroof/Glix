@@ -12,9 +12,14 @@
 // FlashList recycle-remount. Replaced with one module-level singleton: one
 // native read, one listener, app-wide.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo } from 'react-native';
-import { FadeInUp } from 'react-native-reanimated';
+import { FadeInUp, ReduceMotion } from 'react-native-reanimated';
+
+/** Selection indicators (segmented controls, tab bar pill): a spring that
+ *  carries a little momentum and settles, instead of a fixed-time slide.
+ *  Slightly under-damped, short enough to never feel slow. */
+export const SNAP_SPRING = { duration: 420, dampingRatio: 0.78, reduceMotion: ReduceMotion.System } as const;
 
 let reduceMotionEnabled = false;
 const listeners = new Set<() => void>();
@@ -59,4 +64,18 @@ export function usePrefersReducedMotion(): boolean {
 /** `entering` prop for the Nth item in a staggered list. */
 export function staggerEntering(index: number, stepMs = 60, durationMs = 300) {
   return FadeInUp.delay(index * stepMs).duration(durationMs);
+}
+
+/** True until a list's first batch of data has had time to ease in, then
+ *  false for good — so rows animate on first load only, never on scroll,
+ *  recycle or refresh. `ready` = the list has rows to show. */
+export function useIntroWindow(ready: boolean, ms = 900): boolean {
+  const [phase, setPhase] = useState<'wait' | 'on' | 'done'>('wait');
+  useEffect(() => {
+    if (phase === 'wait' && ready) setPhase('on');
+    if (phase !== 'on') return;
+    const t = setTimeout(() => setPhase('done'), ms);
+    return () => clearTimeout(t);
+  }, [phase, ready, ms]);
+  return phase !== 'done';
 }

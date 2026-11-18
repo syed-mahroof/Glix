@@ -36,8 +36,11 @@ import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
+  ZoomIn,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+const POSTER_ENTER = ZoomIn.springify().damping(16).stiffness(170);
 
 import AddToListSheet from '../../components/AddToListSheet';
 import { CastCard } from '../../components/CastCard';
@@ -209,6 +212,9 @@ export default function MovieDetailScreen() {
 
   const backdropScale = useAnimatedStyle(() => ({
     transform: [
+      // Parallax: the art drifts at 40% speed as the page scrolls up
+      // (backdropWrap clips it), matching show/[id].tsx.
+      { translateY: Math.max(scrollY.value, 0) * 0.4 },
       {
         scale: interpolate(scrollY.value, [-100, 0], [1.15, 1], Extrapolation.CLAMP),
       },
@@ -543,12 +549,15 @@ export default function MovieDetailScreen() {
 
         {/* ── Hero metadata row ──────────────────────────────────────── */}
         <View style={styles.heroRow}>
-          <Image
-            source={d.poster_path ? { uri: `${POSTER_BASE_URL}${d.poster_path}` } : undefined}
-            style={[styles.poster, { backgroundColor: c.bgElevated, borderColor: c.bg }]}
-            contentFit="cover"
-            transition={200}
-          />
+          {/* Poster lifts into place on open (see show/[id].tsx). */}
+          <Animated.View entering={POSTER_ENTER}>
+            <Image
+              source={d.poster_path ? { uri: `${POSTER_BASE_URL}${d.poster_path}` } : undefined}
+              style={[styles.poster, { backgroundColor: c.bgElevated, borderColor: c.bg }]}
+              contentFit="cover"
+              transition={200}
+            />
+          </Animated.View>
           <View style={styles.heroMeta}>
             <Text style={[styles.movieTitle, { color: c.textPrimary }]} numberOfLines={3}>{d.title}</Text>
             <View style={styles.metaRow}>

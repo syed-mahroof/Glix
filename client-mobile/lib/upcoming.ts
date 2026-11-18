@@ -202,7 +202,33 @@ export function buildUpcomingItems(entries: WatchlistEntry[], now: Date = new Da
  *  sections structure, so both views can render it with one `data` prop. */
 export type UpcomingListEntry =
   | { type: 'header'; key: string; label: string; count: number; collapsible: boolean }
-  | { type: 'item'; key: string; data: UpcomingItem };
+  | { type: 'item'; key: string; data: UpcomingItem }
+  /** 2+ unwatched episodes of one show on one day (a binge drop / double
+   *  bill) — rendered as one expandable card instead of N near-identical
+   *  rows. Items are in air order. */
+  | { type: 'group'; key: string; items: UpcomingItem[] };
+
+const e2 = (n: number) => String(n).padStart(2, '0');
+
+/** Compact range label for a group: "S02 · E01–E10", "S02 · E01–E02, E04–E10"
+ *  when the user already watched one in the middle, or "S01E09–S02E02" when a
+ *  drop spans two seasons. */
+export function formatEpisodeRange(items: UpcomingItem[]): string {
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (first.seasonNumber !== last.seasonNumber) {
+    return `S${e2(first.seasonNumber)}E${e2(first.episodeNumber)}–S${e2(last.seasonNumber)}E${e2(last.episodeNumber)}`;
+  }
+  const nums = items.map((i) => i.episodeNumber).sort((a, b) => a - b);
+  const runs: string[] = [];
+  for (let i = 0; i < nums.length; ) {
+    let j = i;
+    while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+    runs.push(i === j ? `E${e2(nums[i])}` : `E${e2(nums[i])}–E${e2(nums[j])}`);
+    i = j + 1;
+  }
+  return `S${e2(first.seasonNumber)} · ${runs.join(', ')}`;
+}
 
 /**
  * Groups the flat, date-sorted Upcoming list into day-wise sections (see
@@ -224,6 +250,10 @@ export function groupUpcomingItemsByDate(items: UpcomingItem[], now: Date): Upco
   const entries: UpcomingListEntry[] = [];
   let currentLabel: string | null = null;
   let currentHeader: Extract<UpcomingListEntry, { type: 'header' }> | null = null;
+  // Same show + same local day inside the current header → one group entry,
+  // kept at the position of that show's first episode. Keyed by day, not by
+  // header label, since past buckets (LAST WEEK) span several days.
+  let byShowDay = new Map<string, number>();
 
   for (const item of items) {
     const displayDateIso = resolveDisplayDateIso(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
@@ -238,9 +268,23 @@ export function groupUpcomingItemsByDate(items: UpcomingItem[], now: Date): Upco
       };
       entries.push(currentHeader);
       currentLabel = label;
+      byShowDay = new Map();
     }
+    // Header count stays an episode count, not a card count.
     currentHeader.count += 1;
-    entries.push({ type: 'item', key: item.key, data: item });
+    const showDay = `${item.tmdbShowId}-${displayDateIso}`;
+    const at = byShowDay.get(showDay);
+    if (at === undefined) {
+      byShowDay.set(showDay, entries.length);
+      entries.push({ type: 'item', key: item.key, data: item });
+      continue;
+    }
+    const existing = entries[at];
+    if (existing.type === 'item') {
+      entries[at] = { type: 'group', key: `group-${showDay}`, items: [existing.data, item] };
+    } else if (existing.type === 'group') {
+      existing.items.push(item);
+    }
   }
   return entries;
 }

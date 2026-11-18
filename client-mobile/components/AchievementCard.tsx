@@ -1,11 +1,33 @@
 // client-mobile/components/AchievementCard.tsx
+import { LinearGradient } from 'expo-linear-gradient';
 import { Award } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
 import type { AchievementItem } from '../store/watchStore';
 import { BADGE_ICON_MAP } from '../lib/badges';
 import { useAppTheme } from '../lib/theme';
+
+/** Earned badges catch the light once as the card appears: one sweep, not a
+ *  loop, so a long list never runs dozens of endless animations. */
+function Sheen() {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.value = withDelay(250, withTiming(1, { duration: 900, reduceMotion: ReduceMotion.System }));
+  }, [t]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: -48 + t.value * 96 }, { rotate: '20deg' }] }));
+  return (
+    <Animated.View pointerEvents="none" style={[styles.sheen, style]}>
+      <LinearGradient
+        colors={['transparent', 'rgba(255,255,255,0.55)', 'transparent']}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={StyleSheet.absoluteFill}
+      />
+    </Animated.View>
+  );
+}
 
 interface AchievementCardProps {
   item: AchievementItem;
@@ -35,6 +57,7 @@ export default function AchievementCard({ item }: AchievementCardProps) {
           size={22}
           strokeWidth={1.75}
         />
+        {earned && <Sheen />}
       </View>
 
       <View style={styles.body}>
@@ -79,6 +102,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+    overflow: 'hidden',
+  },
+  sheen: {
+    position: 'absolute',
+    top: -12,
+    bottom: -12,
+    width: 26,
   },
   body: {
     flex: 1,

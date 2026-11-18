@@ -2,6 +2,7 @@
 // Glix V2 — Discover Hub (Phase 4 Full Rebuild)
 // Universal search + segmented TV/Movie feed + filter bottom sheet.
 
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -32,8 +33,7 @@ import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
-  ReduceMotion,
-  withTiming,
+  withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
@@ -47,7 +47,7 @@ import HorizontalMediaList from '../../components/HorizontalMediaList';
 import MediaSkeleton from '../../components/MediaSkeleton';
 import PressableScale from '../../components/PressableScale';
 import { MOVIE_GENRES, TV_GENRES } from '../../lib/genres';
-import { usePrefersReducedMotion } from '../../lib/motion';
+import { SNAP_SPRING, usePrefersReducedMotion } from '../../lib/motion';
 import { useWatchStore } from '../../store/watchStore';
 import { useScreenActive } from '../../lib/useScreenActive';
 import { useAppTheme } from '../../lib/theme';
@@ -100,7 +100,7 @@ function AnimatedSegmentControl({
   const indicatorX = useSharedValue(value === 'tv' ? 0 : segmentWidth);
 
   useEffect(() => {
-    indicatorX.value = withTiming(value === 'tv' ? 0 : segmentWidth, { duration: 200, reduceMotion: ReduceMotion.System });
+    indicatorX.value = withSpring(value === 'tv' ? 0 : segmentWidth, SNAP_SPRING);
   }, [value, segmentWidth, indicatorX]);
 
   const indicatorStyle = useAnimatedStyle(() => ({
@@ -130,7 +130,10 @@ function AnimatedSegmentControl({
             accessibilityLabel={seg_item.label}
             accessibilityState={{ selected: isActive }}
             style={[seg.tab, { width: segmentWidth }]}
-            onPress={() => onChange(seg_item.value)}
+            onPress={() => {
+              if (!isActive) void Haptics.selectionAsync().catch(() => {});
+              onChange(seg_item.value);
+            }}
           >
             <seg_item.Icon
               color={isActive ? c.onAccent : c.textSecondary}

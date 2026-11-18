@@ -30,6 +30,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withDelay,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -125,8 +126,10 @@ export default function CompletionCelebration({ visible, title, posterPath, onDi
 
   useEffect(() => {
     if (!visible) return;
-    cardY.value = withTiming(0, { duration: 420, easing: Easing.out(Easing.cubic) });
-    cardOpacity.value = withTiming(1, { duration: 300 });
+    // Reset first: this component stays mounted app-wide, so without it every
+    // celebration after the first appeared already in place (no slide/fade).
+    cardY.value = withSequence(withTiming(-120, { duration: 0 }), withTiming(0, { duration: 420, easing: Easing.out(Easing.cubic) }));
+    cardOpacity.value = withSequence(withTiming(0, { duration: 0 }), withTiming(1, { duration: 300 }));
     const timer = setTimeout(onDismiss, AUTO_DISMISS_MS);
     return () => clearTimeout(timer);
     // Same convention as Snackbar.tsx: re-arm only on visible/title change,

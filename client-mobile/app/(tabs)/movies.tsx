@@ -8,7 +8,6 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Film, ListChecks } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -25,6 +24,7 @@ import LayoutToggle from '../../components/LayoutToggle';
 import MoviePosterCard from '../../components/MoviePosterCard';
 import MovieRow from '../../components/MovieRow';
 import PressableScale from '../../components/PressableScale';
+import RowSkeleton from '../../components/RowSkeleton';
 import { hasAired } from '../../lib/dateFormat';
 import { clearFlashListLayoutCacheOnChange } from '../../lib/flashListLayout';
 import { useAppTheme } from '../../lib/theme';
@@ -193,7 +193,7 @@ export default function MoviesScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
-      <HaloGlow />
+      <HaloGlow refreshing={isRefreshing} />
       {/* ── Header ── */}
       <View style={styles.header}>
         <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Movies</Text>
@@ -253,9 +253,7 @@ export default function MoviesScreen() {
 
       {/* ── Content ── */}
       {isLoadingMovies && rows.length === 0 ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={c.accentInk} size="large" />
-        </View>
+        <RowSkeleton />
       ) : isEmpty ? (
         <View style={styles.centered}>
           <GlassSurface radius={20} style={styles.emptyCard}>

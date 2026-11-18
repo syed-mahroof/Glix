@@ -397,7 +397,7 @@ export default function SeasonScreen() {
             )}
 
             <GlassSurface radius={16} style={styles.progressCard}>
-              <ProgressRing percentage={progressPercentage} size={52} strokeWidth={5} />
+              <ProgressRing percentage={progressPercentage} size={52} strokeWidth={5} celebrate />
               <View style={styles.progressTextColumn}>
                 <Text style={[styles.progressTitle, { color: isRewatchActive ? c.accentInk : c.textPrimary }]}>
                   {isRewatchActive ? 'Rewatch Progress' : 'Season Progress'}

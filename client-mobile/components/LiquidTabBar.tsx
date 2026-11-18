@@ -3,13 +3,13 @@ import React, { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  cancelAnimation, Easing, ReduceMotion, runOnJS, type SharedValue, useAnimatedStyle, useSharedValue, withSequence, withTiming,
+  cancelAnimation, Easing, ReduceMotion, runOnJS, type SharedValue, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { elevation, useAppTheme } from '../lib/theme';
+import { SNAP_SPRING } from '../lib/motion';
+import { elevation, useAppTheme, withAlpha } from '../lib/theme';
 import GlassBlur from './GlassBlur';
-
-const SLIDE = { duration: 200, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System };
+import { LinearGradient } from 'expo-linear-gradient';
 
 // One short compass movement on selection. No loop, timer, or new assets.
 function DiscoverIconMotion({ focused, children }: { focused: boolean; children: React.ReactNode }) {
@@ -43,7 +43,7 @@ function TabButton({ index, target, position, tabWidth, focused, label, onPress,
     // Start on the UI thread before destination-screen work occupies JS.
     if (target.value !== index) {
       target.value = index;
-      position.value = withTiming(index * tabWidth, SLIDE);
+      position.value = withSpring(index * tabWidth, SNAP_SPRING);
     }
     runOnJS(onPress)();
   });
@@ -83,15 +83,24 @@ function LiquidTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
     // Do not restart an optimistic animation when navigation confirms it.
     if (target.value !== activeIndex) {
       target.value = activeIndex;
-      position.value = withTiming(activeIndex * tabWidth, SLIDE);
+      position.value = withSpring(activeIndex * tabWidth, SNAP_SPRING);
     }
   }, [activeIndex, target, position, tabWidth]);
   useEffect(() => { position.value = target.value * tabWidth; }, [tabWidth, position, target]);
   const indicator = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }));
 
+  const barBottom = Math.max(12, insets.bottom) + 8;
   return (
+    <>
+    {/* Content melts away under the floating bar instead of being cut off
+        at its edge (scroll-edge effect). */}
+    <LinearGradient
+      pointerEvents="none"
+      colors={[withAlpha(c.bg, 0), withAlpha(c.bg, 0.85)]}
+      style={[styles.fade, { height: barBottom + 64 + 16 }]}
+    />
     <View onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
-      style={[styles.wrapper, { bottom: Math.max(12, insets.bottom) + 8, borderColor: c.hairline }, elevation(theme, 2)]}>
+      style={[styles.wrapper, { bottom: barBottom, borderColor: c.hairline }, elevation(theme, 2)]}>
       <GlassBlur intensity={60} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill }]} />
       <View pointerEvents="none" style={[styles.edge, { backgroundColor: c.edgeLight }]} />
@@ -106,7 +115,7 @@ function LiquidTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (event.defaultPrevented) {
               target.value = activeIndex;
-              position.value = withTiming(activeIndex * tabWidth, SLIDE);
+              position.value = withSpring(activeIndex * tabWidth, SNAP_SPRING);
               return;
             }
             if (!focused) navigation.navigate(route.name, route.params);
@@ -123,12 +132,14 @@ function LiquidTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         })}
       </View>
     </View>
+    </>
   );
 }
 
 export default React.memo(LiquidTabBar);
 
 const styles = StyleSheet.create({
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   wrapper: { position: 'absolute', left: 20, right: 20, height: 64, borderRadius: 40, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
   edge: { position: 'absolute', top: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth, opacity: 0.6 },
   inner: { flex: 1, flexDirection: 'row', alignItems: 'center' },

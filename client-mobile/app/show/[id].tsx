@@ -23,11 +23,22 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedReaction,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  ZoomIn,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AddToListSheet from '../../components/AddToListSheet';
 import CascadeModal from '../../components/CascadeModal';
 import { CastCard } from '../../components/CastCard';
+import GlassBlur from '../../components/GlassBlur';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
 import TrailerButton from '../../components/TrailerButton';
@@ -48,6 +59,12 @@ import { Episode, RemovedShowSnapshot, Show, useWatchStore } from '../../store/w
 
 const BACKDROP_BASE_URL = 'https://image.tmdb.org/t/p/w780';
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
+// Blurred artwork tint behind the progress card: tiny source, decoded once.
+const TINT_BASE_URL = 'https://image.tmdb.org/t/p/w300';
+const BACKDROP_HEIGHT = 220;
+// Poster lifts into place on open. A true cross-screen shared-element
+// flight needs Reanimated's experimental shared transitions (not in 4.1).
+const POSTER_ENTER = ZoomIn.springify().damping(16).stiffness(170);
 const REC_POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
 
 interface CastMember {
@@ -412,6 +429,28 @@ export default function ShowDetailScreen() {
     [togglingSeasonNumber, tmdbId, catchup, finalizeSeasonWatch, displayShow]
   );
 
+  // Scroll-linked artwork + frosted title bar (all on the UI thread).
+  const scrollY = useSharedValue(0);
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrollY.value = e.contentOffset.y;
+    },
+  });
+  const backdropClipStyle = useAnimatedStyle(() => ({ top: Math.min(scrollY.value, 0) }));
+  const backdropParallax = useAnimatedStyle(() => ({
+    transform: [{ translateY: Math.max(scrollY.value, 0) * 0.4 }],
+  }));
+  const stickyStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [BACKDROP_HEIGHT - 70, BACKDROP_HEIGHT - 20], [0, 1], Extrapolation.CLAMP),
+  }));
+  const [stickyInteractive, setStickyInteractive] = useState(false);
+  useAnimatedReaction(
+    () => scrollY.value > BACKDROP_HEIGHT - 40,
+    (isPast, wasPast) => {
+      if (isPast !== wasPast) runOnJS(setStickyInteractive)(isPast);
+    }
+  );
+
   if (isLoadingShow && !displayShow) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]}>
@@ -453,20 +492,32 @@ export default function ShowDetailScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <Animated.ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        onScroll={scrollHandler}
+        scrollEventThrottle={16}
+      >
         {/* Backdrop + floating header controls sit on top of a photo, not the
             app's own background — kept a fixed dark scrim/white icon set in
             both themes, same "caption on a photo" precedent as HeroCarousel
             and SearchResultCard's badges. Accent-colored active states still
             pull from the token (accentFill is identical in both themes). */}
         <View style={styles.backdropWrap}>
-          <Image
-            source={displayShow?.backdrop_path ? { uri: `${BACKDROP_BASE_URL}${displayShow.backdrop_path}` } : undefined}
-            style={[styles.backdrop, { backgroundColor: c.bgElevated }]}
-            contentFit="cover"
-            transition={200}
-          />
-          <View style={styles.backdropOverlay} />
+          {/* Pull down: the clip grows upward so the art stretches into the
+              gap (iOS overscroll). Scroll up: the art drifts at 40% speed
+              behind the content (parallax), clipped to its own box. */}
+          <Animated.View style={[styles.backdropClip, backdropClipStyle]}>
+            <Animated.View style={[StyleSheet.absoluteFill, backdropParallax]}>
+              <Image
+                source={displayShow?.backdrop_path ? { uri: `${BACKDROP_BASE_URL}${displayShow.backdrop_path}` } : undefined}
+                style={[styles.backdrop, { backgroundColor: c.bgElevated }]}
+                contentFit="cover"
+                transition={200}
+              />
+            </Animated.View>
+            <View style={styles.backdropOverlay} />
+          </Animated.View>
           <View style={styles.headerFloating}>
             <PressableScale
               onPress={() => goBack(router)}
@@ -544,12 +595,14 @@ export default function ShowDetailScreen() {
         </View>
 
         <View style={styles.heroRow}>
-          <Image
-            source={displayShow?.poster_path ? { uri: `${POSTER_BASE_URL}${displayShow.poster_path}` } : undefined}
-            style={[styles.poster, { backgroundColor: c.bgElevated, borderColor: c.bg }]}
-            contentFit="cover"
-            transition={200}
-          />
+          <Animated.View entering={POSTER_ENTER}>
+            <Image
+              source={displayShow?.poster_path ? { uri: `${POSTER_BASE_URL}${displayShow.poster_path}` } : undefined}
+              style={[styles.poster, { backgroundColor: c.bgElevated, borderColor: c.bg }]}
+              contentFit="cover"
+              transition={200}
+            />
+          </Animated.View>
           <View style={styles.heroTextColumn}>
             <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={3}>
               {displayShow?.title}
@@ -608,6 +661,17 @@ export default function ShowDetailScreen() {
 
         {watchlistEntry && (
           <GlassSurface radius={16} style={styles.progressCard}>
+            {/* The card picks up this show's own colours: a blurred copy of
+                its artwork under the glass, instead of a flat grey card. */}
+            {displayShow?.backdrop_path && (
+              <Image
+                source={{ uri: `${TINT_BASE_URL}${displayShow.backdrop_path}` }}
+                blurRadius={20}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                style={[styles.progressTint, { opacity: theme.name === 'dark' ? 0.4 : 0.28 }]}
+              />
+            )}
             <ProgressRing percentage={watchlistEntry.progress_percentage} size={52} strokeWidth={5} />
             <View style={styles.progressTextColumn}>
               <Text style={[styles.progressTitle, { color: c.textPrimary }]}>Your Progress</Text>
@@ -809,7 +873,30 @@ export default function ShowDetailScreen() {
             </ScrollView>
           </View>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
+
+      {/* Frosted title bar once the artwork has scrolled away (same pattern
+          as movie/[id].tsx). Inert while invisible so it never eats taps on
+          the backdrop buttons underneath. */}
+      <Animated.View style={[styles.stickyHeader, stickyStyle]} pointerEvents={stickyInteractive ? 'auto' : 'none'}>
+        <GlassBlur intensity={90} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.hairline }]} />
+        <SafeAreaView edges={['top']} style={styles.stickyRow}>
+          <PressableScale
+            onPress={() => goBack(router)}
+            hitSlop={8}
+            style={[styles.stickyBack, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft color={c.textPrimary} size={20} />
+          </PressableScale>
+          <Text style={[styles.stickyTitle, { color: c.textPrimary }]} numberOfLines={1}>
+            {displayShow?.title}
+          </Text>
+          <View style={styles.stickyBack} />
+        </SafeAreaView>
+      </Animated.View>
 
       <CascadeModal
         visible={catchup.visible}
@@ -875,8 +962,49 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   backdropWrap: {
-    height: 220,
+    height: BACKDROP_HEIGHT,
     width: '100%',
+  },
+  backdropClip: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: 'hidden',
+  },
+  progressTint: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 16,
+  },
+  stickyHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+  },
+  stickyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    paddingTop: 6,
+  },
+  stickyBack: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stickyTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginHorizontal: 8,
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,

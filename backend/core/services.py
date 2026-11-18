@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 CACHE_TTL = timedelta(hours=12)
+RELEASE_WINDOW_CACHE_TTL = timedelta(hours=1)
 
 # Phase 83 perf (TTL audit): credits and videos (trailer/teaser) for an
 # already-cached show/movie essentially never change day to day — a cast
@@ -915,10 +916,18 @@ class TMDBService:
 
         cached_qs = CachedEpisode.objects.filter(show=show, season_number=season_number)
         freshest = cached_qs.order_by("-last_synced_at").first()
-        if cached_qs.exists() and freshest is not None and not self._is_stale(
-            freshest.last_synced_at
-        ):
-            return list(cached_qs)
+        # Around release day TMDB fills a season in fast (placeholder "Episode 1"
+        # → all 10 episodes of a binge drop), so a 12h-old copy hides most of
+        # the drop from Upcoming. Seasons with an episode within ±2 days of
+        # today refresh on a 1h TTL instead.
+        if freshest is not None:
+            today = timezone.now().date()
+            near_release = cached_qs.filter(
+                air_date__range=(today - timedelta(days=2), today + timedelta(days=2))
+            ).exists()
+            ttl = RELEASE_WINDOW_CACHE_TTL if near_release else CACHE_TTL
+            if timezone.now() - freshest.last_synced_at <= ttl:
+                return list(cached_qs)
 
         # A season TMDB genuinely doesn't have (common on TVDB/TMDB numbering
         # mismatches — run_tvtime_import hits this constantly, e.g. a show

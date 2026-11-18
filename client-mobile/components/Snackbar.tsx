@@ -5,9 +5,10 @@
 // hardest action in the app to reverse by hand) — kept generic so any
 // future bulk/hard-to-reverse action can reuse it instead of a one-off.
 
+import * as Haptics from 'expo-haptics';
 import React, { useEffect } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
 import PressableScale from './PressableScale';
 import { useAppTheme } from '../lib/theme';
@@ -40,7 +41,10 @@ export default function Snackbar({
 
   useEffect(() => {
     if (!visible) return;
-    translateY.value = withSpring(0, { damping: 18, stiffness: 220 });
+    // Start below the edge every time it opens; translateY is never reset on
+    // hide, so without this the 2nd+ appearance popped in with no slide.
+    translateY.value = withSequence(withTiming(80, { duration: 0 }), withSpring(0, { damping: 18, stiffness: 220 }));
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     const timer = setTimeout(onDismiss, durationMs);
     return () => clearTimeout(timer);
     // onDismiss is a useCallback from the caller; re-running the timer only

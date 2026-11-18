@@ -184,3 +184,40 @@ def test_discover_movies_language_only_no_genre():
     params = mock_request.call_args.kwargs["params"]
     assert params["with_original_language"] == "ko"
     assert "with_genres" not in params
+
+
+# ── Release-day season refresh: a whole season dropping on one day must not
+# sit behind the 12h cache while only TMDB's placeholder "Episode 1" is cached
+
+@pytest.mark.django_db
+def test_get_season_episodes_refetches_season_near_release_inside_normal_ttl():
+    show = CachedShow.objects.create(tmdb_id=9100, title="Binge Drop")
+    CachedEpisode.objects.create(
+        tmdb_id=91001, show=show, season_number=2, episode_number=1,
+        title="Episode 1", air_date=timezone.now().date(),
+    )
+    # 3h old: fresh under the normal 12h TTL, stale under the release-window TTL.
+    CachedEpisode.objects.filter(show=show).update(last_synced_at=timezone.now() - timedelta(hours=3))
+    payload = {"episodes": [
+        {"id": 91000 + n, "season_number": 2, "episode_number": n, "name": f"Ep {n}",
+         "air_date": timezone.now().date().isoformat()}
+        for n in range(1, 11)
+    ]}
+    with patch.object(TMDBService, "get_show_details", return_value=show), \
+         patch.object(TMDBService, "_request", return_value=payload):
+        episodes = TMDBService(api_key="test-key").get_season_episodes(9100, 2)
+    assert len(episodes) == 10
+
+
+@pytest.mark.django_db
+def test_get_season_episodes_keeps_normal_ttl_away_from_release():
+    show = CachedShow.objects.create(tmdb_id=9101, title="Old Show")
+    CachedEpisode.objects.create(
+        tmdb_id=91011, show=show, season_number=1, episode_number=1,
+        title="Pilot", air_date=timezone.now().date() - timedelta(days=400),
+    )
+    CachedEpisode.objects.filter(show=show).update(last_synced_at=timezone.now() - timedelta(hours=3))
+    with patch.object(TMDBService, "get_show_details", return_value=show), \
+         patch.object(TMDBService, "_request") as req:
+        TMDBService(api_key="test-key").get_season_episodes(9101, 1)
+    req.assert_not_called()
