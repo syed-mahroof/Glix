@@ -1,7 +1,8 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import { Tv, Film, Compass, User, type LucideIcon } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect } from 'react';
 import LiquidTabBar from '../../components/LiquidTabBar';
+import { openShowFromNotifications } from '../../lib/notifications';
 
 // Active tabs previously rendered `fill={color}` to look "filled, not just
 // recolored." That broke badly in practice: lucide icons are designed as
@@ -30,6 +31,10 @@ function renderTabBar(props: React.ComponentProps<typeof LiquidTabBar>) {
 }
 
 export default function TabsLayout() {
+  const router = useRouter();
+  // Lives here, not in the root layout: the tabs only mount once signed in and booted.
+  useEffect(() => openShowFromNotifications((path) => router.push(path as never)), [router]);
+
   return (
     <Tabs
       tabBar={renderTabBar}

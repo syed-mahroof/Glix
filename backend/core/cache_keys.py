@@ -73,8 +73,9 @@ def friends_feed_cache_key(user_id, page=1) -> str:
 FRIENDS_FEED_CACHE_TTL_SECONDS = 120
 
 
-def analytics_heatmap_all_cache_key(user_id) -> str:
-    return f"analytics_heatmap_all:{user_id}"
+def analytics_heatmap_all_cache_key(user_id, zone="UTC") -> str:
+    # Days are bucketed in the viewer's time zone, so each zone gets its own entry.
+    return f"analytics_heatmap_all:{user_id}:{zone}"
 
 
 # Longer than the social caches above — a multi-year rollup is expensive

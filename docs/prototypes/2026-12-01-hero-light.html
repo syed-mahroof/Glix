@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Discover hero, light theme options</title>
+<style>
+  :root { --lime: #E4FA1A; --paper: #EDEEEA; --card: #FBFBF8; --ink: #111308; --ink2: rgba(17,19,8,.62); --olive: #434F08; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #d9dad5; color: var(--ink); font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  .sub { color: #555; font-size: 13px; margin-bottom: 14px; max-width: 900px; }
+  .art { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  .art button { background: #fff; color: #333; border: 1px solid #ccc; border-radius: 16px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  .art button.on { background: var(--lime); border-color: var(--lime); color: #000; }
+  .row { display: flex; gap: 22px; flex-wrap: wrap; }
+  .col h2 { font-size: 14px; margin-bottom: 4px; }
+  .col p { font-size: 12px; color: #555; width: 300px; margin-bottom: 10px; line-height: 1.4; min-height: 64px; }
+  .phone { width: 360px; height: 760px; background: var(--paper); border-radius: 36px; overflow: hidden; position: relative; zoom: .84; border: 6px solid #bbb; }
+  .s { position: absolute; inset: 0; }
+  .photo { position: absolute; background-size: cover; background-position: center; }
+  .blurcopy { position: absolute; background-size: cover; background-position: center; filter: blur(20px); }
+  .top { position: absolute; top: 34px; left: 14px; right: 14px; z-index: 5; }
+  .search { display: flex; gap: 8px; }
+  .search div:first-child { flex: 1; height: 40px; border-radius: 20px; font-size: 13px; padding: 11px 16px; }
+  .search div:last-child { width: 40px; height: 40px; border-radius: 14px; }
+  .glass div { background: rgba(30,30,30,.5); color: #eee; backdrop-filter: blur(8px); }
+  .solid div { background: var(--card); color: var(--ink2); box-shadow: 0 1px 2px rgba(20,22,9,.08); }
+  .seg { margin-top: 10px; height: 44px; border-radius: 16px; display: flex; padding: 3px; font-size: 14px; }
+  .glass .seg { background: rgba(30,30,30,.5); color: #eee; }
+  .solid .seg { background: var(--card); color: var(--ink2); box-shadow: 0 1px 2px rgba(20,22,9,.08); }
+  .seg span { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 13px; }
+  .seg span.on { background: var(--lime); color: #000; font-weight: 600; }
+  .cap { position: absolute; left: 18px; right: 18px; z-index: 5; color: #fff; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 1px; padding: 5px 10px; border-radius: 9px; background: rgba(0,0,0,.45); margin-bottom: 8px; }
+  .title { font-size: 30px; font-weight: 800; line-height: 1.05; letter-spacing: -.5px; text-shadow: 0 2px 10px rgba(0,0,0,.45); }
+  .ov { font-size: 13px; color: rgba(255,255,255,.85); margin-top: 8px; line-height: 1.35; }
+  .btnrow { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .btn { display: inline-block; padding: 11px 22px; border-radius: 22px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.16); font-size: 14px; font-weight: 700; }
+  .dots { display: flex; gap: 5px; align-items: center; }
+  .dots i { width: 6px; height: 6px; border-radius: 3px; display: block; }
+  .light .dots i { background: rgba(255,255,255,.65); } .light .dots i.on { width: 18px; background: var(--lime); }
+  .paperdots .dots i { background: rgba(17,19,8,.25); } .paperdots .dots i.on { width: 18px; background: var(--olive); }
+  .foryou { position: absolute; left: 0; right: 0; z-index: 5; }
+  .foryou h3 { font-size: 20px; font-weight: 800; margin: 0 18px 12px; color: var(--ink); }
+  .posters { display: flex; gap: 10px; padding-left: 18px; }
+  .posters div { width: 120px; height: 180px; border-radius: 14px; background-size: cover; background-position: center; flex: none; box-shadow: 0 6px 16px rgba(20,22,9,.14); }
+  .softposters .posters div { box-shadow: 0 8px 22px rgba(20,22,9,.10), 0 1px 3px rgba(20,22,9,.08); }
+  .tab { position: absolute; bottom: 14px; left: 18px; right: 18px; height: 58px; border-radius: 29px; background: rgba(251,251,248,.9); box-shadow: 0 6px 20px rgba(20,22,9,.12); z-index: 6; }
+  .tab::after { content: ""; position: absolute; left: 50%; top: 5px; margin-left: -24px; width: 48px; height: 48px; border-radius: 24px; background: var(--lime); }
+</style>
+</head>
+<body>
+<h1>Discover hero · light theme options</h1>
+<div class="sub">Paper ground #EDEEEA, ink #111308, olive accent ink, bright lime fills — the locked light tokens. Every layer is buildable with what the app already has (blurred small copy, rising-opacity strips, gradients, shadows).</div>
+<div class="art" id="art"></div>
+<div class="row" id="row"></div>
+<script>
+const IMG = 'https://image.tmdb.org/t/p/';
+const ART = [
+  { name: 'Dune: Part Two', b: '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg' },
+  { name: 'Oppenheimer', b: '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg' },
+  { name: 'Interstellar', b: '/xJHokMbljvjADYdit5fK5VQsXEG.jpg' },
+  { name: 'Deadpool & Wolverine', b: '/yDHYTfA3R0jFYba16jBB1ef8oIt.jpg' },
+  { name: 'Spider-Verse', b: '/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg' },
+];
+const POSTERS = ['/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg', '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg'];
+const H = 450;
+const dots = () => `<div class="dots">${[0,1,2,3,4,5,6,7].map(i => `<i class="${i===3?'on':''}"></i>`).join('')}</div>`;
+const bar = (kind) => `<div class="top ${kind}"><div class="search"><div>Search shows and movies…</div><div></div></div><div class="seg"><span>Shows</span><span class="on">Movies</span></div></div>`;
+const cap = (bottomFromTop, title, inline) => `<div class="cap" style="bottom:${760 - bottomFromTop}px"><span class="badge">MOVIE</span><div class="title">${title}</div>
+  <div class="ov">A mythic and emotionally charged hero's journey, the story continues as the fight for the future begins…</div>
+  <div class="btnrow"><span class="btn">View Details</span>${inline ? dots() : ''}</div></div>`;
+const foryou = (y) => `<div class="foryou" style="top:${y}px"><h3>For You</h3><div class="posters">${POSTERS.map(p => `<div style="background-image:url(${IMG}w342${p})"></div>`).join('')}</div></div>`;
+function band(small, top, h, n, curve, tall, left = 0, right = 0) {
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const t = top + (i * h) / n;
+    s += `<div style="position:absolute;left:${left}px;right:${right}px;top:${t}px;height:${h / n + 1}px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:${-t - 30}px;height:${tall}px;background-image:url(${small});opacity:${Math.pow((i + 1) / n, curve)}"></div></div>`;
+  }
+  return s;
+}
+
+const V = [
+  {
+    name: 'Current light (shipped 2026-11-18)',
+    note: 'Photo ends as a card with 28 px rounded corners, a soft glow of its colours on the paper, dots in a strip below. The black scrim over the whole bottom makes the photo look heavy and grey against the paper, and the strip is the same dead gap as dark.',
+    render(a) {
+      const big = IMG + 'w1280' + a.b, small = IMG + 'w300' + a.b;
+      return `<div style="position:absolute;left:0;right:0;top:${H - 60}px;height:170px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:-${H - 30}px;height:${H}px;background-image:url(${small});opacity:.85"></div></div>
+        <div style="position:absolute;left:0;right:0;top:${H - 60}px;height:171px;background:linear-gradient(rgba(237,238,234,0) 0%, rgba(237,238,234,0) 45%, rgba(237,238,234,.75) 75%, var(--paper))"></div>
+        <div class="photo" style="left:0;right:0;top:0;height:${H}px;background-image:url(${big});border-radius:0 0 28px 28px;overflow:hidden">
+          <div style="position:absolute;left:0;right:0;top:30%;bottom:0;background:linear-gradient(transparent, rgba(0,0,0,.5) 60%, rgba(0,0,0,.62))"></div></div>
+        ${bar('glass')}${cap(H - 40, a.name, false)}
+        <div class="paperdots" style="position:absolute;left:0;right:0;top:${H + 21}px;display:flex;justify-content:center;z-index:5">${dots()}</div>
+        ${foryou(H + 48 + 24)}`;
+    },
+  },
+  {
+    name: 'L1 · Tinted wash (recommended, matches dark A)',
+    note: 'The light twin of the dark ambient wash. The photo stays full-bleed and ends in its own blurred colour, then a pale tint of the film fades into the paper behind For You (Apple Music light). Colour → pastel → paper, never black → grey. Dots on the View Details row, For You pulled up the same 48 px as dark.',
+    render(a) {
+      const big = IMG + 'w1280' + a.b, small = IMG + 'w300' + a.b;
+      const W = 220, tall = H + W + 60;
+      return `<div style="position:absolute;left:0;right:0;top:${H}px;height:${W}px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:${-H - 30}px;height:${tall}px;background-image:url(${small})"></div></div>
+        <div style="position:absolute;left:0;right:0;top:${H}px;height:${W}px;background:linear-gradient(rgba(237,238,234,0) 0%, rgba(237,238,234,.32) 18%, rgba(237,238,234,.56) 36%, rgba(237,238,234,.76) 56%, rgba(237,238,234,.9) 76%, var(--paper) 100%)"></div>
+        <div class="photo" style="left:0;right:0;top:0;height:${H}px;background-image:url(${big})"></div>
+        ${band(small, H - 150, 150, 8, 1.2, tall)}
+        <div style="position:absolute;left:0;right:0;top:${H * .35}px;height:${H * .65}px;background:linear-gradient(transparent, rgba(0,0,0,.34) 55%, rgba(0,0,0,.18) 82%, rgba(0,0,0,0) 100%)"></div>
+        ${bar('glass')}<div class="light">${cap(H - 28, a.name, true)}</div>
+        ${foryou(H + 24)}`;
+    },
+  },
+  {
+    name: 'L1b · Tinted wash, refined',
+    note: 'Tweaks: 12 thinner strips (no visible steps), longer 170 px photo fade, lighter caption scrim so the photo stays bright, the tint holds its colour longer before easing to paper, a faint white sheen keeps the pastel luminous instead of dusty, and the poster shadows soften.',
+    render(a) {
+      const big = IMG + 'w1280' + a.b, small = IMG + 'w300' + a.b;
+      const W = 240, tall = H + W + 60;
+      return `<div style="position:absolute;left:0;right:0;top:${H}px;height:${W}px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:${-H - 30}px;height:${tall}px;background-image:url(${small})"></div></div>
+        <div style="position:absolute;left:0;right:0;top:${H}px;height:${W}px;background:linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.14) 38%, rgba(255,255,255,0) 100%)"></div>
+        <div style="position:absolute;left:0;right:0;top:${H}px;height:${W}px;background:linear-gradient(rgba(237,238,234,0) 0%, rgba(237,238,234,.18) 14%, rgba(237,238,234,.36) 30%, rgba(237,238,234,.56) 46%, rgba(237,238,234,.74) 62%, rgba(237,238,234,.88) 78%, rgba(237,238,234,.97) 92%, var(--paper) 100%)"></div>
+        <div class="photo" style="left:0;right:0;top:0;height:${H}px;background-image:url(${big})"></div>
+        ${band(small, H - 170, 170, 12, 1.15, tall)}
+        <div style="position:absolute;left:0;right:0;top:${H * .4}px;height:${H * .6}px;background:linear-gradient(transparent, rgba(0,0,0,.28) 50%, rgba(0,0,0,.14) 82%, rgba(0,0,0,0) 100%)"></div>
+        ${bar('glass')}<div class="light">${cap(H - 28, a.name, true)}</div>
+        <div class="softposters">${foryou(H + 24)}</div>`;
+    },
+  },
+  {
+    name: 'L2 · Inset card (App Store Today)',
+    note: 'A different light idea: chrome sits on the paper, the hero is an inset 24 px-radius card with a soft shadow tinted by its own colours, like App Store Today cards. Calm and very "light-mode native", but the hero loses its full-bleed drama and no longer matches dark.',
+    render(a) {
+      const big = IMG + 'w1280' + a.b, small = IMG + 'w300' + a.b;
+      const T = 150, CH = 380;
+      return `<div style="position:absolute;left:30px;right:30px;top:${T + CH - 90}px;height:120px;overflow:hidden;opacity:.7;filter:blur(6px)"><div class="blurcopy" style="inset:-30px;background-image:url(${small})"></div></div>
+        <div style="position:absolute;left:0;right:0;top:${T + CH - 100}px;height:160px;background:linear-gradient(rgba(237,238,234,0), rgba(237,238,234,.4) 50%, var(--paper))"></div>
+        <div class="photo" style="left:16px;right:16px;top:${T}px;height:${CH}px;border-radius:24px;overflow:hidden;background-image:url(${big});box-shadow:0 10px 30px rgba(20,22,9,.18)">
+          <div style="position:absolute;left:0;right:0;bottom:0;height:60%;background:linear-gradient(transparent, rgba(0,0,0,.55))"></div></div>
+        ${bar('solid')}
+        <div class="cap light" style="left:34px;right:34px;bottom:${760 - (T + CH - 18)}px"><span class="badge">MOVIE</span><div class="title" style="font-size:26px">${a.name}</div>
+          <div class="ov">A mythic and emotionally charged hero's journey…</div><div class="btnrow"><span class="btn">View Details</span>${dots()}</div></div>
+        ${foryou(T + CH + 22)}`;
+    },
+  },
+];
+const params = new URLSearchParams(location.search);
+let current = Number(params.get('art') || 0);
+function render() {
+  document.getElementById('art').innerHTML = ART.map((a, i) => `<button class="${i===current?'on':''}" onclick="current=${i};render()">${a.name}</button>`).join('');
+  const only = params.get('v');
+  if (params.has('compare')) {
+    // V1 vs V2 side by side; ?crop shows only the photo-to-For You transition.
+    document.body.style.padding = '8px';
+    for (const sel of ['h1', '.sub', '#art']) document.querySelector(sel).style.display = 'none';
+    const crop = params.has('crop');
+    const phone = (v) => `<div class="phone" style="zoom:1;border:0;border-radius:${crop ? 12 : 0}px;${crop ? 'height:330px' : ''}"><div class="s" style="${crop ? 'top:-300px;height:760px' : ''}">${V[v].render(ART[current])}</div>${crop ? '' : '<div class="tab"></div>'}</div>`;
+    const label = (t) => `<div style="font:700 15px -apple-system,Segoe UI,sans-serif;margin:0 0 6px 4px">${t}</div>`;
+    document.getElementById('row').style.gap = '12px';
+    if (crop) document.getElementById('row').style.flexDirection = 'column';
+    document.getElementById('row').innerHTML = `<div>${label('V1 · Tinted wash')}${phone(1)}</div><div>${label('V2 · Refined')}${phone(2)}</div>`;
+    return;
+  }
+  if (params.has('bare')) {
+    // Phone only, actual size, for screenshots.
+    document.body.style.padding = '0';
+    for (const sel of ['h1', '.sub', '#art']) document.querySelector(sel).style.display = 'none';
+    document.getElementById('row').innerHTML = `<div class="phone" style="zoom:1;border:0;border-radius:0"><div class="s">${V[only ?? 1].render(ART[current])}</div><div class="tab"></div></div>`;
+    return;
+  }
+  document.getElementById('row').innerHTML = (only === null ? V : [V[only]]).map(v => `<div class="col"><h2>${v.name}</h2><p>${v.note}</p><div class="phone"><div class="s">${v.render(ART[current])}</div><div class="tab"></div></div></div>`).join('');
+}
+render();
+</script>
+</body>
+</html>

@@ -29,6 +29,7 @@ import Animated, {
 
 import { isReduceMotionEnabled } from '../lib/motion';
 import { highlightStyles, useCardHighlight } from '../lib/useCardHighlight';
+import { useQuickPeek } from './QuickPeek';
 import { useDeferredCommit } from '../lib/useDeferredCommit';
 import { useAppTheme } from '../lib/theme';
 import PressableScale from './PressableScale';
@@ -88,6 +89,8 @@ function ShowPosterCardComponent({
   const c = theme.colors;
 
   const { highlighted, highlightProps } = useCardHighlight('show', showId, highlightEnabled);
+  const peekProps = useQuickPeek(() => ({ kind: 'show', tmdbId: showId, title, posterPath, subtitle, badge: overlayBadge, progress: progressPercentage,
+    action: checkmark ? { label: checkmark.isWatched ? 'Watched' : overlayBadge ? `Mark ${overlayBadge} watched` : 'Mark next episode watched', done: checkmark.isWatched, disabled: checkmark.isWatched || checkmark.disabled, run: checkmark.onPress } : undefined }), highlightEnabled);
   const deferCommit = useDeferredCommit(showId + ':' + (checkmark?.itemId ?? ''));
   const isAnimating = useRef(false);
   const fillProgress = useSharedValue(checkmark?.isWatched ? 1 : 0);
@@ -150,6 +153,7 @@ function ShowPosterCardComponent({
     <View style={styles.wrap}>
       <PressableScale
         {...highlightProps}
+        {...peekProps}
         style={[highlightStyles.gridSurface, highlighted && { backgroundColor: c.accentFill }]}
         onPress={() => router.push(`/show/${showId}`)}
         accessibilityRole="button"

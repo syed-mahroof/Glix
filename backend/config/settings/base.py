@@ -10,6 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from celery.schedules import crontab
+from corsheaders.defaults import default_headers
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 # Since this file is in config/settings/, BASE_DIR should point to backend/
@@ -33,6 +34,10 @@ INSTALLED_APPS = [
     "core.apps.CoreConfig",
 ]
 
+# The app sends X-Timezone (core/request_zone.py); the web build needs it
+# allowed in CORS preflights or every web request would fail.
+CORS_ALLOW_HEADERS = (*default_headers, "x-timezone")
+
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     # Every response this API returns is JSON, which compresses ~8-15x.
@@ -52,6 +57,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.request_zone.RequestTimeZoneMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -158,6 +164,12 @@ REST_FRAMEWORK = {
         "anon": "20/min",
         "user": "120/min",
     },
+    # Audit #11a: unset (DRF default), anon throttles key on the whole
+    # X-Forwarded-For string, which a client can extend to dodge the login
+    # limit. Set DRF_NUM_PROXIES (Render: likely 1) only after checking one
+    # real request's REMOTE_ADDR / X-Forwarded-For on the host — too high a
+    # value would bucket many users behind one proxy IP and throttle logins.
+    "NUM_PROXIES": int(os.environ["DRF_NUM_PROXIES"]) if os.environ.get("DRF_NUM_PROXIES") else None,
 }
 
 SIMPLE_JWT = {

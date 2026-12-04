@@ -1,5 +1,7 @@
 // client-mobile/components/RatingReviewCard.tsx
 // Half-star (0.5-5, Letterboxd-style) rating + optional note (Phase L;
+// 2026-12-02: verdict word, saved note as a quote, review date, and a
+// Share review button opening ReviewShareSheet's story image;
 // Phase 59 added save confirmation, an explicit note-save button, and a
 // per-star pop animation; Phase 74 upgraded whole-star to half-star).
 // Self-contained: fetches the current user's review for this title on
@@ -16,9 +18,10 @@
 // nested inside scrolling content would scroll away with it), so this
 // reuses that same root-level Snackbar instead of adding a second one.
 
-import { Star, Trash2 } from 'lucide-react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Share2, Star, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, type GestureResponderEvent, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, type GestureResponderEvent, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -30,15 +33,25 @@ import Animated, {
 
 import { api } from '../lib/api';
 import { extractErrorMessage } from '../lib/errors';
-import { useAppTheme } from '../lib/theme';
+import { reviewDate, verdict } from '../lib/reviewShare';
+import { useAppTheme, withAlpha } from '../lib/theme';
+import { useWatchStore } from '../store/watchStore';
+import { usePreferencesStore } from '../store/preferencesStore';
+import AutoHeight from './AutoHeight';
+import Highlight from './Highlight';
+import IntroTip from './IntroTip';
 import PressableScale from './PressableScale';
+import type { ReviewShareData } from './ReviewShareImage';
+import ReviewShareSheet from './ReviewShareSheet';
 
 interface ReviewResponse {
   rating: number;
   note: string;
+  updated_at?: string;
 }
 
-const STAR_SIZE = 28;
+const STAR_SIZE = 36;
+const SHARE_TIP = 'review-share';
 
 interface RatingReviewCardProps {
   mediaType: 'show' | 'movie';
@@ -54,6 +67,8 @@ interface RatingReviewCardProps {
    *  replaced with a hint, rather than letting the user compose a review
    *  the backend will 403 on save. */
   canReview: boolean;
+  /** The title as the story share image shows it; omit to hide Share. */
+  share?: Pick<ReviewShareData, 'kind' | 'title' | 'year' | 'posterPath' | 'backdropPath'>;
 }
 
 interface AnimatedStarProps {
@@ -134,9 +149,11 @@ function AnimatedStar({ value, fillLevel, color, inactiveColor, disabled, onSele
   );
 }
 
-export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview }: RatingReviewCardProps) {
-  const { theme } = useAppTheme();
+export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview, share }: RatingReviewCardProps) {
+  const { theme, name } = useAppTheme();
   const c = theme.colors;
+  const light = name === 'light';
+  const username = useWatchStore((s) => s.profile?.username);
   const endpoint = mediaType === 'show' ? `/reviews/shows/${tmdbId}/` : `/reviews/movies/${tmdbId}/`;
 
   const [isLoading, setIsLoading] = useState(true);
@@ -146,6 +163,13 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
   const [hasReview, setHasReview] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  // Any load failure other than 404 hides the stars: editing from an empty
+  // state would POST note '' over a saved note the screen never received.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -154,6 +178,7 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
       return;
     }
     setIsLoading(true);
+    setLoadFailed(false);
     (async () => {
       try {
         const res = await api.get<ReviewResponse>(endpoint);
@@ -161,16 +186,20 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
         setRating(res.data.rating);
         setNote(res.data.note ?? '');
         setSavedNote(res.data.note ?? '');
+        setUpdatedAt(res.data.updated_at ?? null);
         setHasReview(true);
-      } catch {
+      } catch (err) {
+        if (!isMounted) return;
+        if ((err as { response?: { status?: number } })?.response?.status !== 404) {
+          setLoadFailed(true);
+          return;
+        }
         // 404 = no review left yet — the normal starting state, not an
         // error worth surfacing.
-        if (isMounted) {
-          setRating(0);
-          setNote('');
-          setSavedNote('');
-          setHasReview(false);
-        }
+        setRating(0);
+        setNote('');
+        setSavedNote('');
+        setHasReview(false);
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -178,7 +207,7 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
     return () => {
       isMounted = false;
     };
-  }, [endpoint, tmdbId]);
+  }, [endpoint, tmdbId, reloadKey]);
 
   const handleSelectStar = async (value: number) => {
     if (isSaving || Number.isNaN(tmdbId)) return;
@@ -202,8 +231,9 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
     setIsSaving(true);
     setError(null);
     try {
-      await api.post<ReviewResponse>(endpoint, { rating: value, note });
+      const res = await api.post<ReviewResponse>(endpoint, { rating: value, note });
       setSavedNote(note);
+      setUpdatedAt(res.data?.updated_at ?? new Date().toISOString());
       onSaved?.('Rating saved');
     } catch (err) {
       setRating(previousRating);
@@ -219,14 +249,28 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
     setIsSaving(true);
     setError(null);
     try {
-      await api.post<ReviewResponse>(endpoint, { rating, note });
+      const res = await api.post<ReviewResponse>(endpoint, { rating, note });
       setSavedNote(note);
+      setUpdatedAt(res.data?.updated_at ?? new Date().toISOString());
+      setEditing(false);
       onSaved?.('Note saved');
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setIsSaving(false);
     }
+  };
+
+  // A written note is hard to retype, so ask first; a bare rating stays one tap.
+  const confirmDelete = () => {
+    if (!savedNote) {
+      void handleDelete();
+      return;
+    }
+    Alert.alert('Delete your review?', 'Your rating and note will be removed.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => { void handleDelete(); } },
+    ]);
   };
 
   const handleDelete = async () => {
@@ -238,6 +282,8 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
       setRating(0);
       setNote('');
       setSavedNote('');
+      setUpdatedAt(null);
+      setEditing(false);
       setHasReview(false);
       onSaved?.('Review deleted');
     } catch (err) {
@@ -248,24 +294,45 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
   };
 
   const isNoteDirty = note !== savedNote;
+  const word = verdict(rating);
+  const date = reviewDate(updatedAt);
+  // Light theme: ink stars and a lime highlighter behind the verdict — lime
+  // as a foreground on paper reads as muddy olive (same call as End Credits).
+  const starColor = !canReview ? c.textTertiary : light ? c.textPrimary : c.accentInk;
+  const surface = light ? c.bgElevated : c.glassFill;
 
   if (isLoading) {
     return (
-      <View style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+      <View style={[styles.card, { backgroundColor: surface, borderColor: c.hairline }]}>
         <ActivityIndicator color={c.accentInk} />
       </View>
     );
   }
 
+  if (loadFailed) {
+    return (
+      <View style={[styles.card, { backgroundColor: surface, borderColor: c.hairline }]}>
+        <Text style={[styles.errorText, { color: c.negative }]}>Couldn't load your review.</Text>
+        <PressableScale onPress={() => setReloadKey((k) => k + 1)} hitSlop={8} accessibilityRole="button">
+          <Text style={{ color: c.accentInk, fontWeight: '600' }}>Retry</Text>
+        </PressableScale>
+      </View>
+    );
+  }
+
   return (
-    <View style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+    <View style={[styles.card, { backgroundColor: surface, borderColor: c.hairline }]}>
+      {rating > 0 && (
+        <LinearGradient pointerEvents="none" colors={[withAlpha(c.accentFill, light ? 0.22 : 0.14), withAlpha(c.accentFill, 0)]} locations={[0, light ? 0.5 : 1]}
+          start={{ x: 0, y: 0 }} end={{ x: 0.75, y: 0.65 }} style={StyleSheet.absoluteFill} />
+      )}
       <View style={styles.headerRow}>
-        <Text style={[styles.title, { color: c.textPrimary }]}>Your Rating</Text>
+        <Text style={[styles.eyebrow, { color: c.accentInk }]}>YOUR REVIEW</Text>
         {hasReview && (
           <PressableScale
-            onPress={handleDelete}
+            onPress={confirmDelete}
             disabled={isSaving}
-            hitSlop={8}
+            hitSlop={14}
             accessibilityRole="button"
             accessibilityLabel="Delete rating"
           >
@@ -274,7 +341,29 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
         )}
       </View>
 
-      <View style={styles.starsRow} accessibilityValue={{ min: 0, max: 5, now: rating }}>
+      {canReview && (light && word ? (
+        <Highlight color={c.accentFill} radius={7} trigger={word} style={styles.verdictWrap}>
+          <Text style={[styles.verdict, { color: c.onAccent }]}>{word}</Text>
+        </Highlight>
+      ) : (
+        <View style={[styles.verdictWrap, styles.verdictBare]}>
+          <Text style={[styles.verdict, { color: word ? c.accentInk : c.textPrimary }]}>{word ?? 'How was it?'}</Text>
+        </View>
+      ))}
+
+      <View
+        style={styles.starsRow}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel="Rating"
+        accessibilityValue={{ text: `${rating} of 5 stars` }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(event) => {
+          if (!canReview) return;
+          const next = Math.min(5, Math.max(0.5, rating + (event.nativeEvent.actionName === 'increment' ? 0.5 : -0.5)));
+          if (next !== rating) handleSelectStar(next);
+        }}
+      >
         {[1, 2, 3, 4, 5].map((value) => {
           // rating only ever moves in 0.5 steps (see ALLOWED_RATINGS on the
           // backend), so this clamp always lands on exactly 0, 0.5, or 1.
@@ -284,8 +373,8 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
               key={value}
               value={value}
               fillLevel={fillLevel}
-              color={canReview ? c.accentInk : c.textTertiary}
-              inactiveColor={c.textTertiary}
+              color={starColor}
+              inactiveColor={light ? withAlpha(c.textPrimary, 0.22) : c.textTertiary}
               disabled={isSaving || !canReview}
               onSelect={handleSelectStar}
             />
@@ -293,21 +382,31 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
         })}
       </View>
 
-      {!canReview ? (
-        <Text style={[styles.noteCaption, { color: c.textTertiary }]}>
-          {mediaType === 'show' ? 'Watch an episode to rate' : 'Mark as watched to rate'}
-        </Text>
-      ) : (
-        rating > 0 && (
+      <Text style={[styles.noteCaption, { color: c.textTertiary }]}>
+        {!canReview
+          ? mediaType === 'show' ? 'Watch an episode to rate' : 'Mark as watched to rate'
+          : rating > 0 ? `${rating} of 5 · tap the left half of a star for a half` : 'Tap a star to rate. Left half gives a half star.'}
+      </Text>
+
+      <AutoHeight>
+      {canReview && rating > 0 && (
+        savedNote && !editing ? (
+          <PressableScale onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel="Edit your review note"
+            style={[styles.quote, { backgroundColor: light ? c.bg : withAlpha(c.textPrimary, 0.05), borderLeftColor: light ? c.textPrimary : c.accentInk }]}>
+            <Text style={[styles.quoteText, { color: c.textPrimary }]}>“{savedNote}”</Text>
+            <Text style={[styles.quoteEdit, { color: c.textTertiary }]}>Edit · only you can see this</Text>
+          </PressableScale>
+        ) : (
           <View style={styles.noteBlock}>
             <Text style={[styles.noteCaption, { color: c.textTertiary }]}>Private — only visible to you</Text>
             <TextInput
-              style={[styles.noteInput, { color: c.textPrimary, borderColor: c.hairline }]}
-              placeholder="Share your thoughts..."
+              style={[styles.noteInput, { color: c.textPrimary, borderColor: c.hairline, backgroundColor: light ? c.bg : 'transparent' }]}
+              placeholder="What stayed with you?"
               placeholderTextColor={c.textTertiary}
               value={note}
               onChangeText={setNote}
-              onBlur={handleSaveNote}
+              onBlur={() => (isNoteDirty ? handleSaveNote() : setEditing(false))}
+              autoFocus={editing}
               multiline
               maxLength={2000}
             />
@@ -326,31 +425,69 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
           </View>
         )
       )}
+      </AutoHeight>
+
+      {hasReview && rating > 0 && (date || share) && (
+        <View style={styles.footer}>
+          <Text style={[styles.footerDate, { color: c.textSecondary }]}>{date ? `Reviewed ${date}` : ''}</Text>
+          {share && (
+            <PressableScale onPress={() => { setShareOpen(true); usePreferencesStore.getState().markTipSeen(SHARE_TIP); }} accessibilityRole="button" accessibilityLabel="Share review"
+              style={[styles.sharePill, { backgroundColor: c.accentFill }]}>
+              <Share2 color={c.onAccent} size={15} strokeWidth={2.4} />
+              <Text style={[styles.shareText, { color: c.onAccent }]}>Share review</Text>
+            </PressableScale>
+          )}
+        </View>
+      )}
+      {share && hasReview && rating > 0 && (
+        <IntroTip id={SHARE_TIP} title="Share it as a story" body="Turn this review into a Poster, Card or Ticket for Instagram." />
+      )}
 
       {error && <Text style={[styles.errorText, { color: c.negative }]}>{error}</Text>}
+
+      {share && (
+        <ReviewShareSheet visible={shareOpen} onClose={() => setShareOpen(false)}
+          data={{ ...share, rating, note: savedNote, username, date }} />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 16,
+    borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 16,
-    gap: 12,
+    gap: 10,
+    overflow: 'hidden',
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  title: {
-    fontSize: 14,
-    fontWeight: '700',
+  eyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 2.2,
+  },
+  verdictWrap: {
+    alignSelf: 'flex-start',
+    borderRadius: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+  },
+  verdictBare: {
+    paddingHorizontal: 0,
+  },
+  verdict: {
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -0.8,
   },
   starsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   noteBlock: {
     gap: 6,
@@ -363,8 +500,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 12,
     padding: 12,
-    fontSize: 13,
-    minHeight: 60,
+    fontSize: 14,
+    minHeight: 72,
     textAlignVertical: 'top',
   },
   saveNoteButton: {
@@ -373,6 +510,44 @@ const styles = StyleSheet.create({
   saveNoteText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  quote: {
+    borderLeftWidth: 3,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginTop: 4,
+    gap: 8,
+  },
+  quoteText: {
+    fontSize: 14,
+    lineHeight: 21,
+    fontStyle: 'italic',
+  },
+  quoteEdit: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  footerDate: {
+    fontSize: 12,
+  },
+  sharePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+  },
+  shareText: {
+    fontSize: 13,
+    fontWeight: '800',
   },
   errorText: {
     fontSize: 12,

@@ -86,6 +86,16 @@ export async function signInWithGoogle(): Promise<SocialAuthResponse | null> {
   }
 }
 
+/** Forgets the Google account on this device, so the next "Continue with
+ *  Google" shows the account picker instead of reusing the last account. */
+export async function signOutGoogle(): Promise<void> {
+  try {
+    await GoogleSignin.signOut();
+  } catch {
+    // Not signed in with Google, or no native module (web): nothing to forget.
+  }
+}
+
 export async function signInWithApple(): Promise<SocialAuthResponse | null> {
   try {
     const credential = await AppleAuthentication.signInAsync({

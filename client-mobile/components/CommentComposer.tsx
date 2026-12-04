@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import PressableScale from './PressableScale';
+import { extractErrorMessage } from '../lib/errors';
 import { useAppTheme } from '../lib/theme';
 
 const MAX_LENGTH = 2000;
@@ -46,7 +47,7 @@ export function CommentComposer({
       setBody('');
       setIsSpoiler(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to post comment.');
+      setError(extractErrorMessage(err));
     } finally {
       setIsSubmitting(false);
     }

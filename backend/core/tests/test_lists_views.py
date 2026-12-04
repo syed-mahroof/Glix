@@ -148,3 +148,31 @@ def test_list_with_tv_show_item(api_client, create_user):
     detail_response = api_client.get(reverse("custom-list-detail", args=[custom_list.id]))
     assert detail_response.data["items"][0]["media_type"] == "tv"
     assert detail_response.data["items"][0]["title"] == "Some Show"
+
+
+# ── is_private parsing (2026-12-04 audit P2 #11c) ────────────────────────
+# bool("false") is True, so a client sending the string "false" made a list
+# private instead of public.
+
+@pytest.mark.django_db
+def test_list_is_private_accepts_false_strings():
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+    from rest_framework.test import APIClient
+
+    user = get_user_model().objects.create_user(username="privacy", password="x")
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    created = client.post(reverse("custom-lists"), {"name": "Public", "is_private": "false"}, format="json")
+    assert created.status_code == 201
+    assert CustomList.objects.get(name="Public").is_private is False
+
+    list_id = CustomList.objects.get(name="Public").id
+    client.patch(reverse("custom-list-detail", args=[list_id]), {"is_private": "true"}, format="json")
+    assert CustomList.objects.get(id=list_id).is_private is True
+    client.patch(reverse("custom-list-detail", args=[list_id]), {"is_private": "false"}, format="json")
+    assert CustomList.objects.get(id=list_id).is_private is False
+
+    bad = client.patch(reverse("custom-list-detail", args=[list_id]), {"is_private": "banana"}, format="json")
+    assert bad.status_code == 400

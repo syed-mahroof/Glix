@@ -39,6 +39,7 @@ import TimeWatchedCard from '../components/TimeWatchedCard';
 import TrendChip from '../components/TrendChip';
 import WatchHeatmap from '../components/WatchHeatmap';
 import WatchStreakCard from '../components/WatchStreakCard';
+import { hoursTrend as getHoursTrend } from '../lib/hoursTrend';
 import { staggerEntering, usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 import { monoLabelStyle } from '../lib/typography';
@@ -168,16 +169,7 @@ export default function AnalyticsScreen() {
 
   // Trend verdict on hours watched vs. the previous month — reuses data
   // already fetched for Year in Review / Monthly Summary, no new endpoint.
-  const hoursTrend = useMemo(() => {
-    if (monthlyRecap.length < 2) return null;
-    const sorted = [...monthlyRecap].sort((a, b) => a.month.localeCompare(b.month));
-    const last = sorted[sorted.length - 1];
-    const prev = sorted[sorted.length - 2];
-    if (!prev.hours_watched) return null;
-    const pct = Math.round(((last.hours_watched - prev.hours_watched) / prev.hours_watched) * 100);
-    if (pct === 0) return { direction: 'flat' as const, label: 'flat vs last month' };
-    return { direction: (pct > 0 ? 'up' : 'down') as 'up' | 'down', label: `${Math.abs(pct)}% vs last month` };
-  }, [monthlyRecap]);
+  const hoursTrend = useMemo(() => getHoursTrend(monthlyRecap), [monthlyRecap]);
 
   const quickStats = [
     { label: 'Shows Done', value: dashboard?.shows_completed ?? 0, Icon: Trophy },

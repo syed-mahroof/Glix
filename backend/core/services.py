@@ -368,9 +368,6 @@ class TMDBService:
 
         return show
 
-    def get_show_status(self, tmdb_id: int) -> str:
-        return self.get_show_details(tmdb_id).status
-
     # ------------------------------------------------------------------
     # Movies
     # ------------------------------------------------------------------

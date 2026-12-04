@@ -10,6 +10,7 @@ jest.mock('expo-haptics', () => ({
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('../components/PressableScale', () => require('react-native').Pressable);
+jest.mock('../components/QuickPeek', () => ({ useQuickPeek: () => ({}) }));
 jest.mock('../lib/motion', () => ({ isReduceMotionEnabled: () => mockReducedMotion }));
 jest.mock('../lib/theme', () => ({
   useAppTheme: () => ({ theme: { colors: {

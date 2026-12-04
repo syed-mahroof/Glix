@@ -2,6 +2,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 
+import { usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 
 interface TimeWatchedCardProps {
@@ -23,6 +24,7 @@ function AnimatedCounter({ target, duration = 1200, color }: { target: number; d
   }, [target]);
 
   const [display, setDisplay] = React.useState(0);
+  const reduceMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     const id = animated.addListener(({ value }) => {
@@ -35,7 +37,7 @@ function AnimatedCounter({ target, duration = 1200, color }: { target: number; d
     return () => animated.removeListener(id);
   }, []);
 
-  return <Text style={[styles.statValue, { color }]}>{display}</Text>;
+  return <Text style={[styles.statValue, { color }]}>{reduceMotion ? target : display}</Text>;
 }
 
 export default function TimeWatchedCard({ days, hours, minutes }: TimeWatchedCardProps) {

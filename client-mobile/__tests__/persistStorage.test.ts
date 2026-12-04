@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { InteractionManager } from 'react-native';
 
-import { createDebouncedStorage, flushPersist, markStorageHydrated } from '../lib/persistStorage';
+import { CHUNK_CHARS, createDebouncedStorage, flushPersist, markStorageHydrated, readPersistedString, writePersisted } from '../lib/persistStorage';
 
 describe('persistStorage', () => {
   beforeEach(() => {
@@ -165,5 +165,61 @@ describe('persistStorage', () => {
     flushPersist();
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('large-store', JSON.stringify({ state: { count: 3 }, version: 1 }));
+  });
+});
+
+// A big library's watchlist blob (~3 MB) is over Android's ~2 MB per-row
+// read limit, so it failed to load on cold start. Large values are split
+// across chunk rows; small ones keep the plain single-row format.
+describe('persistStorage chunking', () => {
+  beforeEach(async () => {
+    jest.useRealTimers();
+    await AsyncStorage.clear();
+  });
+
+  const big = () => ({ state: { blob: 'x'.repeat(CHUNK_CHARS * 2 + 123), title: 'Kandukondain 🎬' }, version: 3 });
+
+  it('round-trips a value larger than one chunk, with every row under the chunk size', async () => {
+    await writePersisted('watchtracker-store', JSON.stringify(big()));
+    const keys = await AsyncStorage.getAllKeys();
+    const rows = await AsyncStorage.multiGet(keys);
+    expect(rows.length).toBe(4); // marker + 3 chunks
+    for (const [, value] of rows) expect((value ?? '').length).toBeLessThanOrEqual(CHUNK_CHARS);
+    const storage = createDebouncedStorage<unknown>();
+    expect(await storage.getItem('watchtracker-store')).toEqual(big());
+  });
+
+  it('removes the old chunks when the value shrinks back to one row', async () => {
+    await writePersisted('watchtracker-store', JSON.stringify(big()));
+    await writePersisted('watchtracker-store', JSON.stringify({ state: { small: true }, version: 3 }));
+    expect(await AsyncStorage.getAllKeys()).toEqual(['watchtracker-store']);
+    expect(await readPersistedString('watchtracker-store')).toBe(JSON.stringify({ state: { small: true }, version: 3 }));
+  });
+
+  it('keeps only the newest generation after repeated large writes', async () => {
+    await writePersisted('watchtracker-store', JSON.stringify(big()));
+    await writePersisted('watchtracker-store', JSON.stringify(big()));
+    expect((await AsyncStorage.getAllKeys()).length).toBe(4);
+  });
+
+  it('reads a legacy single-row value unchanged', async () => {
+    await AsyncStorage.setItem('watchtracker-store', '{"state":{"a":1},"version":1}');
+    expect(await readPersistedString('watchtracker-store')).toBe('{"state":{"a":1},"version":1}');
+  });
+
+  it('removeItem deletes the chunk rows too', async () => {
+    await writePersisted('watchtracker-store', JSON.stringify(big()));
+    createDebouncedStorage<unknown>().removeItem('watchtracker-store');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await AsyncStorage.getAllKeys()).toEqual([]);
+  });
+
+  it('falls back to defaults (null) when a chunk is missing', async () => {
+    await writePersisted('watchtracker-store', JSON.stringify(big()));
+    const chunk = (await AsyncStorage.getAllKeys()).find((k) => k !== 'watchtracker-store')!;
+    await AsyncStorage.removeItem(chunk);
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await createDebouncedStorage<unknown>().getItem('watchtracker-store')).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 """Bounded release rails with regional provenance and independent fallbacks."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 import logging
 
@@ -93,9 +94,21 @@ def watchmode_releases(media_type, region, provider_ids, monetization):
         return []
 
 
+def _item_providers(tmdb, item, region, provider_ids, access):
+    """Platforms shown on a release card. Cosmetic: never fails the rail."""
+    fetch = tmdb.get_movie_watch_providers if item["media_type"] == "movie" else tmdb.get_watch_providers
+    try:
+        return [{"provider_id": p["provider_id"], "provider_name": p["provider_name"], "logo_path": p["logo_path"]}
+                for p in fetch(item["tmdb_id"], region)
+                if access.intersection(p["access_types"]) and (not provider_ids or p["provider_id"] in provider_ids)]
+    except Exception:  # noqa: BLE001 — a missing logo must not cost the user the rail
+        logger.debug("Release card providers unavailable for %s %s", item["media_type"], item["tmdb_id"])
+        return []
+
+
 def recent_release_items(tmdb, media_type, region, provider_ids, monetization):
     provider_ids = tuple(sorted(set(provider_ids)))
-    key = f"release_rail:v2:{media_type}:{region}:{','.join(map(str, provider_ids))}:{monetization}"
+    key = f"release_rail:v3:{media_type}:{region}:{','.join(map(str, provider_ids))}:{monetization}"
     cached = safe_cache_get(key)
     if cached is not None:
         return cached
@@ -120,7 +133,14 @@ def recent_release_items(tmdb, media_type, region, provider_ids, monetization):
     unique = {}
     for item in items:
         unique.setdefault((item["media_type"], item["tmdb_id"]), item)
-    result = {"items": list(unique.values())[:RAIL_CAP], "is_stale": False,
+    capped = list(unique.values())[:RAIL_CAP]
+    access = set(monetization.split("|"))
+    # Live fetch on per-title cache misses (user decision 2026-12-04); the
+    # rail itself is cached for 30 min, so a cold rail pays this once.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        providers = list(pool.map(lambda item: _item_providers(tmdb, item, region, provider_ids, access), capped))
+    capped = [{**item, "providers": found} for item, found in zip(capped, providers)]
+    result = {"items": capped, "is_stale": False,
               "fetched_at": timezone.now().isoformat()}
     if not available and not unique:
         backup = safe_cache_get(key + ":backup")

@@ -20,6 +20,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from core.cache_utils import safe_cache_delete
+from core.request_zone import request_zone
 from core.cache_keys import (
     analytics_dashboard_cache_key,
     analytics_genres_cache_key,
@@ -239,7 +240,11 @@ def evaluate_badges(sender, instance, created, **kwargs):
             newly_earned.append(BADGE_DOCUMENTARY_BUFF)
 
     # ── Streak update & streak badges ────────────────────────────────
-    _update_watch_streak(instance.user, today)
+    # The viewer's calendar day (X-Timezone, see request_zone.py), so a late
+    # evening watch east of UTC counts for the right day. UTC without it.
+    zone = request_zone()
+    streak_day = timezone.localtime(timezone.now(), zone).date() if zone else today
+    _update_watch_streak(instance.user, streak_day)
     # Reload streak to check badge thresholds after update
     streak = WatchStreak.objects.get(user=instance.user)
 

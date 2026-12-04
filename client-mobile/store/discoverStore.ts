@@ -108,6 +108,8 @@ export interface DiscoverMediaItem {
   backdrop_path: string | null;
   vote_average: number;
   release_date: string | null;
+  /** Release rail only: platforms this title streams on (2026-12-04). */
+  providers?: WatchProvider[];
 }
 
 export interface FeedSection {
@@ -242,9 +244,6 @@ interface DiscoverState extends DiscoverFilters {
   setActiveSegment: (segment: ActiveSegment) => void;
   setSearchQuery: (query: string) => void;
   setSelectedGenreId: (genreId: number | null) => void;
-  setSortOrder: (order: SortOrder) => void;
-  setSelectedLanguage: (language: string | null) => void;
-  setAnimeOnly: (animeOnly: boolean) => void;
   toggleFilterSheet: () => void;
   closeFilterSheet: () => void;
   fetchFeed: (segment: ActiveSegment, force?: boolean) => Promise<void>;
@@ -346,9 +345,6 @@ export const useDiscoverStore = create<DiscoverState>()(
     set({ searchQuery: query, searchResults: [], searchError: null, isSearching: !!query.trim(), isLoadingMoreSearch: false, searchPage: 1, searchTotalPages: 1 });
   },
   setSelectedGenreId: (genreId) => get().applyFilters({ selectedGenreId: genreId }),
-  setSortOrder: (order) => get().applyFilters({ sortOrder: order }),
-  setSelectedLanguage: (language) => get().applyFilters({ selectedLanguage: language, animeOnly: language !== null ? false : get().animeOnly }),
-  setAnimeOnly: (animeOnly) => get().applyFilters({ animeOnly, selectedLanguage: animeOnly ? null : get().selectedLanguage }),
   setWatchRegion: (region) => {
     if (region === get().watchRegion) return;
     providersAbortController?.abort();

@@ -19,7 +19,15 @@ from rest_framework.views import APIView
 
 from core.cache_keys import movie_watchlist_cache_key, watchlist_cache_key
 from core.cache_utils import safe_cache_delete, safe_cache_get, safe_cache_set
-from core.models import MovieWatchlist, MovieWatchState, UserProfile, Watchlist, WatchState
+from core.models import (
+    MovieRewatch,
+    MovieWatchlist,
+    MovieWatchState,
+    RewatchEpisodeState,
+    UserProfile,
+    Watchlist,
+    WatchState,
+)
 from core.serializers import UserProfileSerializer
 from core.services import TMDBService, TMDBServiceError
 
@@ -75,7 +83,16 @@ class ProfileStatsResyncView(APIView):
             movie_minutes = MovieWatchState.objects.filter(user=user).aggregate(
                 total=Sum("movie__runtime_minutes")
             )["total"] or 0
-            true_total = tv_minutes + movie_minutes
+            # Rewatch ticks add to total_time_watched too (rewatch_views.py),
+            # so the truth includes them.
+            rewatch_minutes = (
+                RewatchEpisodeState.objects.filter(rewatch__user=user).aggregate(
+                    total=Sum("episode__runtime_minutes")
+                )["total"] or 0
+            ) + (
+                MovieRewatch.objects.filter(user=user).aggregate(total=Sum("movie__runtime_minutes"))["total"] or 0
+            )
+            true_total = tv_minutes + movie_minutes + rewatch_minutes
 
             profile.total_time_watched = true_total
             profile.save(update_fields=["total_time_watched", "updated_at"])

@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import ErrorState from '../../components/ErrorState';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -168,7 +169,7 @@ export default function MyReviewsScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <HaloGlow variant="subtle" />
       <View style={styles.header}>
-        <PressableScale onPress={() => router.back()} hitSlop={8} style={[styles.backBtn, { backgroundColor: c.glassFill }]}>
+        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={[styles.backBtn, { backgroundColor: c.glassFill }]}>
           <ArrowLeft color={c.textPrimary} size={20} />
         </PressableScale>
         <Text style={[styles.headerTitle, { color: c.textPrimary }]}>My Reviews</Text>
@@ -186,7 +187,7 @@ export default function MyReviewsScreen() {
         />
       </View>
 
-      {error && (
+      {error && rows.length > 0 && (
         <PressableScale
           style={[styles.errorBanner, { backgroundColor: c.negativeDim, borderColor: c.negativeBorder }]}
           onPress={() => setError(null)}
@@ -197,6 +198,8 @@ export default function MyReviewsScreen() {
 
       {isLoading && rows.length === 0 ? (
         <ActivityIndicator color={c.accentInk} style={{ marginTop: 40 }} />
+      ) : error && rows.length === 0 ? (
+        <ErrorState message={error} onRetry={() => load(tab, 1)} />
       ) : isEmpty ? (
         <View style={styles.emptyState}>
           <NotebookPen color={c.textTertiary} size={48} strokeWidth={1.5} />

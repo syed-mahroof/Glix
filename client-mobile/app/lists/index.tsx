@@ -7,7 +7,7 @@
 
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, ListChecks, Lock, Plus } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, ListChecks, Lock, Plus, Ticket } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -17,11 +17,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { type SharedValue, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import ErrorState from '../../components/ErrorState';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import Snackbar from '../../components/Snackbar';
+import { isReduceMotionEnabled } from '../../lib/motion';
 import { useAppTheme } from '../../lib/theme';
 import { type CustomListSummary, useListsStore } from '../../store/listsStore';
 import HaloGlow from '../../components/HaloGlow';
@@ -36,7 +40,37 @@ const MEDIA_FILTERS: { value: MediaFilter; label: string }[] = [
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w200';
 
-function CoverCollage({ posters }: { posters: string[] }) {
+/** Rest / pressed pose for each fanned poster: [translateX, rotate deg]. */
+const FAN = [
+  { rest: [0, 0], open: [0, 0] },
+  { rest: [-12, -8], open: [-18, -13] },
+  { rest: [12, 8], open: [18, 13] },
+] as const;
+
+/** Press state that fans a list's cover posters open, like a folder being
+ *  thumbed. Spread `pressProps` on the card's PressableScale. */
+function useFan() {
+  const fan = useSharedValue(0);
+  const to = (v: number) => { fan.value = isReduceMotionEnabled() ? 0 : withSpring(v, { damping: 14, stiffness: 260 }); };
+  return { fan, pressProps: { onPressIn: () => to(1), onPressOut: () => to(0) } };
+}
+
+function FanPoster({ path, slot, fan, bg }: { path: string; slot: number; fan: SharedValue<number>; bg: string }) {
+  const { rest, open } = FAN[slot];
+  const style = useAnimatedStyle(() => {
+    const x = rest[0] + (open[0] - rest[0]) * fan.value;
+    const r = rest[1] + (open[1] - rest[1]) * fan.value;
+    const front = slot === 0;
+    return { transform: [{ translateX: x }, { translateY: front ? -4 * fan.value : 2 }, { rotate: `${r}deg` }, { scale: front ? 1 + 0.04 * fan.value : 0.94 }] };
+  });
+  return (
+    <Animated.View style={[styles.fanPoster, { backgroundColor: bg }, style]}>
+      <Image source={{ uri: `${POSTER_BASE_URL}${path}` }} style={StyleSheet.absoluteFill} contentFit="cover" />
+    </Animated.View>
+  );
+}
+
+function CoverCollage({ posters, fan }: { posters: string[]; fan: SharedValue<number> }) {
   const { theme } = useAppTheme();
   const c = theme.colors;
 
@@ -48,15 +82,13 @@ function CoverCollage({ posters }: { posters: string[] }) {
     );
   }
 
+  // Whole posters fanned like a folder's contents (back cards first so the
+  // first poster sits on top), opening wider while the card is pressed.
+  const shown = posters.slice(0, 3);
   return (
     <View style={styles.collage}>
-      {posters.slice(0, 4).map((path, idx) => (
-        <Image
-          key={`${path}-${idx}`}
-          source={{ uri: `${POSTER_BASE_URL}${path}` }}
-          style={[styles.collagePoster, { backgroundColor: c.bgElevated }]}
-          contentFit="cover"
-        />
+      {shown.map((path, slot) => ({ path, slot })).reverse().map(({ path, slot }) => (
+        <FanPoster key={`${path}-${slot}`} path={path} slot={slot} fan={fan} bg={c.bgElevated} />
       ))}
     </View>
   );
@@ -66,11 +98,12 @@ function ListCard({ item }: { item: CustomListSummary }) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
+  const { fan, pressProps } = useFan();
 
   return (
-    <PressableScale onPress={() => router.push(`/lists/${item.id}` as any)}>
+    <PressableScale onPress={() => router.push(`/lists/${item.id}` as any)} {...pressProps}>
       <GlassSurface radius={16} style={styles.card}>
-        <CoverCollage posters={item.cover_posters} />
+        <CoverCollage posters={item.cover_posters} fan={fan} />
         <View style={styles.cardInfo}>
           <View style={styles.cardTitleRow}>
             <Text style={[styles.cardTitle, { color: c.textPrimary }]} numberOfLines={1}>
@@ -82,6 +115,62 @@ function ListCard({ item }: { item: CustomListSummary }) {
             {item.item_count} {item.item_count === 1 ? 'item' : 'items'}
           </Text>
         </View>
+      </GlassSurface>
+    </PressableScale>
+  );
+}
+
+/** Built-in, always-first "Theater watches" card (see app/lists/theater.tsx).
+ *  Paints from the persisted current-year snapshot, then revalidates. */
+function TheaterCard() {
+  const router = useRouter();
+  const { theme } = useAppTheme();
+  const c = theme.colors;
+  const year = new Date().getFullYear();
+  const data = useListsStore((s) => s.theaterByYear[String(year)]);
+  const fetchTheater = useListsStore((s) => s.fetchTheater);
+  const { fan, pressProps } = useFan();
+
+  useEffect(() => {
+    fetchTheater(year);
+  }, [year, fetchTheater]);
+
+  const posters = useMemo(() => {
+    const seen = new Set<string>();
+    for (const v of data?.visits ?? []) {
+      if (v.poster_path) seen.add(v.poster_path);
+      if (seen.size === 4) break;
+    }
+    return [...seen];
+  }, [data]);
+  const films = data?.stats?.films ?? 0;
+  const subtitle = films
+    ? `${year} · ${films} ${films === 1 ? 'film' : 'films'} · ${Math.round((data?.stats?.minutes ?? 0) / 60)}h`
+    : 'Log the films you see in cinemas';
+
+  return (
+    <PressableScale
+      onPress={() => router.push('/lists/theater' as any)}
+      {...pressProps}
+      accessibilityLabel={`Theater watches, ${subtitle}`}
+      style={styles.theaterWrap}
+    >
+      <GlassSurface radius={16} style={[styles.card, { borderColor: c.accentInk, borderWidth: 1 }]}>
+        {posters.length ? (
+          <CoverCollage posters={posters} fan={fan} />
+        ) : (
+          <View style={[styles.collageEmpty, { backgroundColor: c.accentDim }]}>
+            <Ticket color={c.accentInk} size={28} strokeWidth={1.75} />
+          </View>
+        )}
+        <View style={styles.cardInfo}>
+          <View style={styles.cardTitleRow}>
+            <Ticket color={c.accentInk} size={15} />
+            <Text style={[styles.cardTitle, { color: c.textPrimary }]} numberOfLines={1}>Theater watches</Text>
+          </View>
+          <Text style={[styles.cardCount, { color: c.textSecondary }]}>{subtitle}</Text>
+        </View>
+        <ChevronRight color={c.textTertiary} size={18} />
       </GlassSurface>
     </PressableScale>
   );
@@ -102,6 +191,7 @@ export default function ListsHubScreen() {
   const lists = useListsStore((s) => s.lists);
   const listsFetchedAt = useListsStore((s) => s.listsFetchedAt);
   const isLoadingLists = useListsStore((s) => s.isLoadingLists);
+  const error = useListsStore((s) => s.error);
   const fetchLists = useListsStore((s) => s.fetchLists);
   const createList = useListsStore((s) => s.createList);
 
@@ -117,6 +207,7 @@ export default function ListsHubScreen() {
 
   const [newListName, setNewListName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>(initialMediaFilter);
 
   useEffect(() => {
@@ -135,13 +226,14 @@ export default function ListsHubScreen() {
     const created = await createList(name);
     setIsCreating(false);
     if (created) setNewListName('');
+    else setCreateError(`Couldn't create the list. ${useListsStore.getState().error ?? ''}`.trim());
   }, [newListName, createList]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <HaloGlow variant="subtle" />
       <View style={styles.header}>
-        <PressableScale onPress={() => router.back()} hitSlop={8} style={[styles.backBtn, { backgroundColor: c.glassFill }]}>
+        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={[styles.backBtn, { backgroundColor: c.glassFill }]}>
           <ArrowLeft color={c.textPrimary} size={20} />
         </PressableScale>
         <Text style={[styles.headerTitle, { color: c.textPrimary }]}>My Lists</Text>
@@ -160,6 +252,7 @@ export default function ListsHubScreen() {
           onSubmitEditing={handleCreate}
         />
         <PressableScale
+          accessibilityLabel="Create list"
           style={[styles.createBtn, { backgroundColor: c.accentFill }, !newListName.trim() && styles.createBtnDisabled]}
           onPress={handleCreate}
           disabled={!newListName.trim() || isCreating}
@@ -174,6 +267,8 @@ export default function ListsHubScreen() {
         </View>
       )}
 
+      {mediaFilter !== 'tv' && <TheaterCard />}
+
       {isRevalidatingStaleSnapshot && (
         <View style={styles.updatingBadge}>
           <ActivityIndicator size="small" color={c.textTertiary} />
@@ -183,6 +278,8 @@ export default function ListsHubScreen() {
 
       {isLoadingLists && lists.length === 0 ? (
         <ActivityIndicator color={c.accentInk} style={{ marginTop: 40 }} />
+      ) : error && lists.length === 0 ? (
+        <ErrorState message={error} onRetry={fetchLists} />
       ) : lists.length === 0 ? (
         <View style={styles.emptyState}>
           <ListChecks color={c.textTertiary} size={48} strokeWidth={1.5} />
@@ -210,6 +307,7 @@ export default function ListsHubScreen() {
           showsVerticalScrollIndicator={false}
         />
       )}
+      <Snackbar visible={createError !== null} message={createError ?? ''} onDismiss={() => setCreateError(null)} />
     </SafeAreaView>
   );
 }
@@ -281,6 +379,10 @@ const styles = StyleSheet.create({
     paddingBottom: 120,
     gap: 12,
   },
+  theaterWrap: {
+    marginHorizontal: 20,
+    marginBottom: 12,
+  },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -290,14 +392,15 @@ const styles = StyleSheet.create({
   collage: {
     width: 64,
     height: 64,
-    borderRadius: 10,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  collagePoster: {
-    width: 32,
-    height: 32,
+  fanPoster: {
+    position: 'absolute',
+    width: 40,
+    height: 60,
+    borderRadius: 6,
+    overflow: 'hidden',
   },
   collageEmpty: {
     width: 64,

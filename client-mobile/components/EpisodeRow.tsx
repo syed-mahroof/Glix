@@ -1,13 +1,15 @@
 // client-mobile/components/EpisodeRow.tsx
 import { Image } from 'expo-image';
 import { Check, Eye } from 'lucide-react-native';
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
-import { hasAired, pad } from '../lib/dateFormat';
+import { hasAiredAt, pad } from '../lib/dateFormat';
 import { useAppTheme } from '../lib/theme';
 import { Episode } from '../store/watchStore';
 import PressableScale from './PressableScale';
+import ScrambleText from './ScrambleText';
+import SparkBurst from './SparkBurst';
 
 const STILL_BASE_URL = 'https://image.tmdb.org/t/p/w300';
 
@@ -16,6 +18,9 @@ export interface EpisodeRowProps {
   onToggleWatched: (episodeId: number) => void;
   onPress: (episodeId: number) => void;
   isToggling?: boolean;
+  /** The show's broadcast slot, for episodes without an exact air time. */
+  airsTime?: string | null;
+  airsTimezone?: string | null;
 }
 
 function EpisodeRowComponent({
@@ -23,6 +28,8 @@ function EpisodeRowComponent({
   onToggleWatched,
   onPress,
   isToggling = false,
+  airsTime,
+  airsTimezone,
 }: EpisodeRowProps) {
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -38,15 +45,28 @@ function EpisodeRowComponent({
   // silently leaking its synopsis with no tap. Same reset-on-recycle
   // pattern as ShowRow.tsx, keyed on the episode identity actually
   // changing underneath this instance.
+  // Tap-to-reveal decrypts the synopsis in; reset with the cell.
+  const [decrypt, setDecrypt] = useState(false);
   useEffect(() => {
     setIsRevealed(episode.is_watched);
+    setDecrypt(false);
   }, [episode.tmdb_id, episode.is_watched]);
 
   const showOverview = episode.is_watched || isRevealed;
 
+  // Spark only on a real unwatched → watched flip of the SAME episode, never
+  // on mount or when FlashList recycles this cell for another episode.
+  const [spark, setSpark] = useState(0);
+  const last = useRef({ id: episode.tmdb_id, watched: episode.is_watched });
+  useEffect(() => {
+    if (last.current.id === episode.tmdb_id && !last.current.watched && episode.is_watched) setSpark((n) => n + 1);
+    last.current = { id: episode.tmdb_id, watched: episode.is_watched };
+  }, [episode.tmdb_id, episode.is_watched]);
+
   // A future episode can't be marked watched — disable its toggle. Un-watching
   // stays possible (an already-watched episode with a bad/late air_date).
-  const isAired = hasAired(episode.air_date);
+  // Gated on the real air instant, not the network-local date (see hasAiredAt).
+  const isAired = hasAiredAt(episode.air_date, episode.air_datetime, airsTime, airsTimezone);
   const toggleDisabled = isToggling || (!isAired && !episode.is_watched);
 
   return (
@@ -59,6 +79,10 @@ function EpisodeRowComponent({
         style={[styles.still, { backgroundColor: c.bgElevated }]}
         contentFit="cover"
         transition={150}
+        // FlashList recycles this row: without a key the previous episode's
+        // still shows until the new one loads.
+        recyclingKey={String(episode.tmdb_id)}
+        cachePolicy="memory-disk"
       />
 
       <View style={styles.textColumn}>
@@ -70,14 +94,19 @@ function EpisodeRowComponent({
         </Text>
 
         {showOverview ? (
-          <Text style={[styles.overview, { color: c.textSecondary }]} numberOfLines={2}>
-            {episode.overview || 'No description available.'}
-          </Text>
+          decrypt ? (
+            <ScrambleText text={episode.overview || 'No description available.'} style={[styles.overview, { color: c.textSecondary }]} numberOfLines={2} />
+          ) : (
+            <Text style={[styles.overview, { color: c.textSecondary }]} numberOfLines={2}>
+              {episode.overview || 'No description available.'}
+            </Text>
+          )
         ) : (
           <PressableScale
             onPress={(event) => {
               event.stopPropagation();
               setIsRevealed(true);
+              setDecrypt(true);
             }}
             style={styles.spoilerRow}
             hitSlop={4}
@@ -105,8 +134,10 @@ function EpisodeRowComponent({
           episode.is_watched && { backgroundColor: c.accentFill, borderColor: c.accentFill },
           !isAired && !episode.is_watched && styles.watchToggleDisabled,
         ]}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: episode.is_watched, disabled: toggleDisabled }}
         accessibilityLabel={
-          !isAired && !episode.is_watched ? "Hasn't aired yet" : undefined
+          !isAired && !episode.is_watched ? "Hasn't aired yet" : episode.is_watched ? 'Mark as unwatched' : 'Mark as watched'
         }
       >
         {isToggling ? (
@@ -114,6 +145,7 @@ function EpisodeRowComponent({
         ) : episode.is_watched ? (
           <Check color={c.onAccent} size={16} strokeWidth={3} />
         ) : null}
+        <SparkBurst trigger={spark} color={c.accentFill} />
       </PressableScale>
     </PressableScale>
   );

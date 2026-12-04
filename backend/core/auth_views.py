@@ -16,9 +16,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from core.models import NotificationPreference
 from core.password_reset import confirm_reset, request_otp, verify_otp
 from core.serializers import UserProfileSerializer
 from core.social_auth import (
@@ -125,6 +127,15 @@ class LogoutView(APIView):
                 {"detail": "Token is invalid or already blacklisted."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        # Optional (older builds don't send it): this device's push token, so
+        # the signed-out phone stops getting this account's pushes. Only a
+        # matching token is cleared, so another device's stays registered.
+        push_token = request.data.get("push_token")
+        if push_token:
+            NotificationPreference.objects.filter(
+                user_id=token.get(jwt_settings.USER_ID_CLAIM), push_token=push_token
+            ).update(push_token=None)
 
         return Response(status=status.HTTP_205_RESET_CONTENT)
 

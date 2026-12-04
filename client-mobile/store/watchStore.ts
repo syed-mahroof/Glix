@@ -37,12 +37,25 @@ let watchlistFetchSeq = 0;
 let historyFetchSeq = 0;
 let watchMutationVersion = 0;
 const pendingEpisodeIds = new Set<number>();
+const pendingMovieIds = new Set<number>();
+// The analytics fetches run in parallel and share one error and one flag: a
+// new request only clears the error when nothing else is out, and the shared
+// flag drops when the last one using it ends.
+let analyticsRequests = 0;
+let sharedFlagRequests = 0;
+const beginOther = (): { analyticsError?: null } => (analyticsRequests++ === 0 ? { analyticsError: null } : {});
+const endOther = (): Record<string, never> => { analyticsRequests -= 1; return {}; };
+const beginAnalytics = () => { sharedFlagRequests += 1; return beginOther(); };
+/** Returns whether the shared flag stays on. */
+const endAnalytics = () => { analyticsRequests -= 1; return --sharedFlagRequests > 0; };
+let concurrentMovieToggles = false;
 let concurrentWatchMutations = false;
 let needsWatchReconciliation = false;
 let widgetWatchlistConfirmed = false;
 let widgetSignedOut = false;
 let yearReviewFetchSeq = 0;
 import { extractErrorMessage } from '../lib/errors';
+import { deviceTimeZone } from '../lib/dateFormat';
 import { Platform } from 'react-native';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 import { buildWidgetPayload } from '../lib/widgetPayload';
@@ -173,6 +186,18 @@ export interface ShowRewatchDetail {
   watched_episode_ids: number[];
   aired_episode_count: number;
   completed: boolean;
+}
+
+/** The watchlist says a rewatch round is active but its per-episode detail
+ *  hasn't loaded: a tick now would hit the original watch-through, so ask
+ *  for the detail again and let the caller ignore this tap. */
+export function rewatchDetailPending(showId: number): boolean {
+  const { showRewatchDetail, watchlist, fetchShowRewatchDetail } = useWatchStore.getState();
+  if (showRewatchDetail[showId] !== undefined) return false;
+  const active = Object.values(watchlist).some((bucket) =>
+    bucket.results.some((entry: WatchlistEntry) => entry.show.tmdb_id === showId && entry.active_rewatch));
+  if (active) void fetchShowRewatchDetail(showId);
+  return active;
 }
 
 export interface WatchlistEntry {
@@ -495,10 +520,13 @@ export interface YearReview {
   watched_shows?: YearReviewTitle[];
   watched_movies?: YearReviewTitle[];
   months?: YearReviewMonth[];
+  /** Watches per local hour of day, 0–23. */
+  hour_counts?: number[];
 }
 
 export interface YearReviewTitle extends TopShow {
   media_type: 'tv' | 'movie';
+  backdrop_path?: string | null;
   minutes_watched: number;
   watches: number;
   rewatches: number;
@@ -683,6 +711,7 @@ interface WatchStoreState extends AnalyticsSlice {
 
   fetchWatchlist: () => Promise<void>;
   fetchHistory: (page?: number) => Promise<void>;
+  fetchNextHistoryPage: () => Promise<void>;
   fetchProfile: () => Promise<void>;
   updateProfilePicture: (url: string) => Promise<boolean>;
   /** Returns null on success, or a human-readable error (already-taken,
@@ -699,12 +728,10 @@ interface WatchStoreState extends AnalyticsSlice {
    *  stats card — a tap-to-sync action, not a passive refetch. */
   resyncStats: () => Promise<boolean>;
   toggleWatchState: (episodeId: number) => Promise<void>;
-  bulkToggleWatchState: (episodeIds: number[], watched: boolean) => Promise<void>;
+  /** Resolves false when the request failed (the store has already rolled
+   *  back), so screens with their own episode copy can roll back too. */
+  bulkToggleWatchState: (episodeIds: number[], watched: boolean) => Promise<boolean>;
   setCatchupPreference: (showId: number, ignoreCatchup: boolean) => Promise<void>;
-  logInteraction: (
-    episodeId: number,
-    payload: { emotion_emoji?: Emotion; mvp_character_id?: number; mvp_character_name?: string }
-  ) => Promise<void>;
   clearError: () => void;
 
   // Show actions
@@ -758,7 +785,6 @@ interface WatchStoreState extends AnalyticsSlice {
   fetchStreak: () => Promise<void>;
   fetchGenres: () => Promise<void>;
   fetchCompletion: () => Promise<void>;
-  clearUnlockedBadges: () => void;
   popUnlockedBadge: () => void;
   syncWidgetData: () => Promise<void>;
   clearWidgetData: () => Promise<void>;
@@ -909,16 +935,21 @@ function rollbackEpisodes(state: WatchStoreState, previous: WatchlistBuckets, pr
   };
 }
 
-/** True only when the episode is both present in the cached watchlist AND
- *  already watched. An episode this store hasn't cached yet (never opened
- *  season, never in a tracked show) reads as false, same as "not watched" —
- *  callers that need to distinguish "definitely unwatched" from "unknown"
- *  should check findEntryAndEpisode's null case themselves. */
-export function isEpisodeWatched(buckets: WatchlistBuckets, episodeId: number): boolean {
-  const location = findEntryAndEpisode(buckets, episodeId);
-  if (!location) return false;
-  const entry = buckets[location.bucketKey].results[location.entryIndex];
-  return entry.show.episodes[location.episodeIndex]?.is_watched ?? false;
+/** The ids not marked watched in the local watchlist (unknown ids count as
+ *  unwatched). One pass over the watchlist instead of one full scan per id
+ *  (a long catch-up list against a big library was O(ids × every cached
+ *  episode)). Same first-match rule as findEntryAndEpisode: bucket order,
+ *  then entry order. */
+export function filterUnwatchedEpisodeIds(buckets: WatchlistBuckets, ids: number[]): number[] {
+  const watched = new Map<number, boolean>();
+  for (const bucketKey of ['to_watch', 'up_to_date', 'archived'] as const) {
+    for (const entry of buckets[bucketKey].results) {
+      for (const ep of entry.show.episodes) {
+        if (!watched.has(ep.tmdb_id)) watched.set(ep.tmdb_id, ep.is_watched);
+      }
+    }
+  }
+  return ids.filter((id) => !watched.get(id));
 }
 
 export const useWatchStore = create<WatchStoreState>()(
@@ -961,7 +992,6 @@ export const useWatchStore = create<WatchStoreState>()(
   unlockedBadges: [],
   completedShow: null,
 
-  clearUnlockedBadges: () => set({ unlockedBadges: [] }),
   popUnlockedBadge: () => set((state) => ({ unlockedBadges: state.unlockedBadges.slice(1) })),
   clearCompletedShow: () => set({ completedShow: null }),
 
@@ -1006,7 +1036,11 @@ export const useWatchStore = create<WatchStoreState>()(
           ? response.data 
           : {
               ...response.data,
-              results: [...state.history.results, ...response.data.results]
+              // A watch added since page 1 shifts the pages by one; skip repeats.
+              results: [
+                ...state.history.results,
+                ...response.data.results.filter((r) => !state.history.results.some((h) => h.id === r.id)),
+              ]
             },
         isLoadingHistory: false
       }));
@@ -1014,6 +1048,12 @@ export const useWatchStore = create<WatchStoreState>()(
       if (seq !== historyFetchSeq) return;
       set({ error: extractErrorMessage(error), isLoadingHistory: false });
     }
+  },
+
+  fetchNextHistoryPage: async () => {
+    const { history, isLoadingHistory } = get();
+    if (isLoadingHistory || history.current_page >= history.total_pages) return;
+    await get().fetchHistory(history.current_page + 1);
   },
 
   fetchProfile: async () => {
@@ -1270,18 +1310,14 @@ export const useWatchStore = create<WatchStoreState>()(
       if (!pendingEpisodeIds.size) {
         if (needsWatchReconciliation) {
           needsWatchReconciliation = false;
+          // Both fetches clear `error` as they start; put back the one this
+          // mutation just set (a failed tick, unaired episodes) so it shows.
+          const mutationError = get().error;
           void Promise.all([get().fetchWatchlist(), get().fetchHistory()]);
+          if (mutationError) set({ error: mutationError });
         }
         void get().syncWidgetData();
       }
-    }
-  },
-
-  logInteraction: async (episodeId, payload) => {
-    try {
-      await api.post('/episode/interaction/', { episode_id: episodeId, ...payload });
-    } catch (error) {
-      set({ error: extractErrorMessage(error) });
     }
   },
 
@@ -1298,8 +1334,9 @@ export const useWatchStore = create<WatchStoreState>()(
   },
 
   toggleMovieWatchState: async (movieId: number) => {
+    // The endpoint flips, so one request per movie at a time.
+    if (pendingMovieIds.has(movieId)) return false;
     const prev = get().movieWatchlist;
-    const prevProfile = get().profile;
 
     // Find the movie entry in either bucket
     const inWatchNext = prev.watch_next.find((item) => item.movie.tmdb_id === movieId);
@@ -1342,16 +1379,21 @@ export const useWatchStore = create<WatchStoreState>()(
       };
     });
 
+    concurrentMovieToggles ||= pendingMovieIds.size > 0;
+    pendingMovieIds.add(movieId);
     try {
       const response = await api.post<MovieToggleResponse>('/movies/watch-state/toggle/', {
         movie_id: movieId,
       });
       set((state) => {
-        if (!state.profile || concurrentWatchMutations) return {};
+        if (!state.profile) return {};
         return {
           profile: {
             ...state.profile,
-            total_time_watched: response.data.total_time_watched,
+            // Overlapping ticks answer out of order; the refetch below wins.
+            total_time_watched: concurrentMovieToggles || concurrentWatchMutations
+              ? state.profile.total_time_watched
+              : response.data.total_time_watched,
             earned_badges: response.data.newly_earned_badges?.length
               ? [...state.profile.earned_badges, ...response.data.newly_earned_badges]
               : state.profile.earned_badges,
@@ -1363,8 +1405,25 @@ export const useWatchStore = create<WatchStoreState>()(
       });
       return true;
     } catch (error) {
-      set({ movieWatchlist: prev, profile: prevProfile, error: extractErrorMessage(error) });
+      // Put back only this movie: other ticks may have landed meanwhile.
+      const without = (items: typeof prev.watched) => items.filter((i) => i.movie.tmdb_id !== movieId);
+      set((state) => ({
+        movieWatchlist: {
+          watch_next: wasWatched ? without(state.movieWatchlist.watch_next) : [entry, ...without(state.movieWatchlist.watch_next)],
+          watched: wasWatched ? [entry, ...without(state.movieWatchlist.watched)] : without(state.movieWatchlist.watched),
+        },
+        profile: state.profile
+          ? { ...state.profile, total_time_watched: Math.max(0, state.profile.total_time_watched - runtimeDelta) }
+          : state.profile,
+        error: extractErrorMessage(error),
+      }));
       return false;
+    } finally {
+      pendingMovieIds.delete(movieId);
+      if (!pendingMovieIds.size && concurrentMovieToggles) {
+        concurrentMovieToggles = false;
+        void get().fetchProfile();
+      }
     }
   },
 
@@ -1488,6 +1547,9 @@ export const useWatchStore = create<WatchStoreState>()(
           },
         };
       });
+      // A fetchWatchlist() already in flight was read before this add and
+      // would drop the new entry when it lands; this makes it discard itself.
+      watchMutationVersion += 1;
       // A freshly-added show belongs in the "Next Up" widget immediately —
       // without this it silently stayed missing until some other action
       // happened to trigger a fetchWatchlist()/toggle elsewhere.
@@ -1522,6 +1584,8 @@ export const useWatchStore = create<WatchStoreState>()(
       }
       return { watchlist: next };
     });
+    // Same as add: an in-flight fetchWatchlist() must not bring the show back.
+    watchMutationVersion += 1;
 
     try {
       const response = await api.delete<ShowRemoveResponse>('/watchlist/remove/', {
@@ -1539,8 +1603,23 @@ export const useWatchStore = create<WatchStoreState>()(
         wasIgnoreCatchup: data.was_ignore_catchup,
       };
     } catch (error) {
-      set({ watchlist: previousWatchlist, error: extractErrorMessage(error) });
+      // Put back only this show: other changes may have landed meanwhile.
+      set((state) => {
+        const next = { ...state.watchlist };
+        for (const key of bucketKeys) {
+          const removed = previousWatchlist[key].results.find((e) => e.show.tmdb_id === showId);
+          if (removed && !next[key].results.some((e) => e.show.tmdb_id === showId)) {
+            const at = previousWatchlist[key].results.indexOf(removed);
+            const results = [...next[key].results];
+            results.splice(at, 0, removed);
+            next[key] = { ...next[key], count: next[key].count + 1, results };
+          }
+        }
+        return { watchlist: next, error: extractErrorMessage(error) };
+      });
       return null;
+    } finally {
+      watchMutationVersion += 1;
     }
   },
 
@@ -1627,32 +1706,39 @@ export const useWatchStore = create<WatchStoreState>()(
   },
 
   setCatchupPreference: async (showId: number, ignoreCatchup: boolean) => {
-    const previousWatchlist = get().watchlist;
-    set((state) => {
+    const previous = Object.values(get().watchlist)
+      .flatMap((bucket) => bucket.results)
+      .find((entry) => entry.show.tmdb_id === showId)?.ignore_catchup ?? !ignoreCatchup;
+    const apply = (value: boolean) => set((state) => {
       const bucketKeys: (keyof WatchlistBuckets)[] = ['to_watch', 'up_to_date', 'archived'];
       const nextWatchlist = { ...state.watchlist };
       for (const bucketKey of bucketKeys) {
         nextWatchlist[bucketKey] = {
           ...state.watchlist[bucketKey],
           results: state.watchlist[bucketKey].results.map((entry) =>
-            entry.show.tmdb_id === showId ? { ...entry, ignore_catchup: ignoreCatchup } : entry
+            entry.show.tmdb_id === showId ? { ...entry, ignore_catchup: value } : entry
           ),
         };
       }
       return { watchlist: nextWatchlist };
     });
+    apply(ignoreCatchup);
+    watchMutationVersion += 1;
     try {
       await api.post('/watchlist/catchup-preference/', {
         show_id: showId,
         ignore_catchup: ignoreCatchup,
       });
     } catch (error) {
-      set({ watchlist: previousWatchlist, error: extractErrorMessage(error) });
+      apply(previous);
+      set({ error: extractErrorMessage(error) });
+    } finally {
+      watchMutationVersion += 1;
     }
   },
 
   bulkToggleWatchState: async (episodeIds: number[], watched: boolean) => {
-    if (episodeIds.length === 0) return;
+    if (episodeIds.length === 0) return true;
     const previousWatchlist = get().watchlist;
     const previousHistory = get().history;
 
@@ -1687,7 +1773,7 @@ export const useWatchStore = create<WatchStoreState>()(
       }
     }
     const idsToSend = [...new Set(episodeIds)].filter((id) => !alreadyMatching.has(id) && !pendingEpisodeIds.has(id));
-    if (!idsToSend.length) return;
+    if (!idsToSend.length) return true;
     concurrentWatchMutations ||= pendingEpisodeIds.size > 0;
     idsToSend.forEach((id) => pendingEpisodeIds.add(id));
     watchMutationVersion += 1;
@@ -1846,9 +1932,11 @@ export const useWatchStore = create<WatchStoreState>()(
             : state.unlockedBadges,
         };
       });
+      return true;
     } catch (error) {
       needsWatchReconciliation = true;
       set((state: WatchStoreState) => ({ ...rollbackEpisodes(state, previousWatchlist, previousHistory, new Set(idsToSend), watchedAtIso), error: extractErrorMessage(error) }));
+      return false;
     } finally {
       idsToSend.forEach((id) => pendingEpisodeIds.delete(id));
       watchMutationVersion += 1;
@@ -1859,7 +1947,11 @@ export const useWatchStore = create<WatchStoreState>()(
       if (!pendingEpisodeIds.size) {
         if (needsWatchReconciliation) {
           needsWatchReconciliation = false;
+          // Both fetches clear `error` as they start; put back the one this
+          // mutation just set (a failed tick, unaired episodes) so it shows.
+          const mutationError = get().error;
           void Promise.all([get().fetchWatchlist(), get().fetchHistory()]);
+          if (mutationError) set({ error: mutationError });
         }
         void get().syncWidgetData();
       }
@@ -1869,32 +1961,32 @@ export const useWatchStore = create<WatchStoreState>()(
   // ── Analytics fetch methods ──────────────────────────────────────────
 
   fetchDashboard: async () => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
       const res = await api.get<AnalyticsDashboard>('/analytics/dashboard/');
-      set({ dashboard: res.data, isLoadingAnalytics: false });
+      set({ dashboard: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 
   fetchStatistics: async () => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
-      const res = await api.get<AnalyticsStatistics>('/analytics/statistics/');
-      set({ statistics: res.data, isLoadingAnalytics: false });
+      const res = await api.get<AnalyticsStatistics>('/analytics/statistics/', { params: { timezone: deviceTimeZone() } });
+      set({ statistics: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 
   fetchAchievements: async () => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
       const res = await api.get<AchievementItem[]>('/analytics/achievements/');
-      set({ achievements: res.data, isLoadingAnalytics: false });
+      set({ achievements: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 
@@ -1915,75 +2007,75 @@ export const useWatchStore = create<WatchStoreState>()(
   },
 
   fetchMonthlyRecap: async (year?: number) => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
-      const params = year ? { year } : {};
+      const params = { ...(year ? { year } : {}), timezone: deviceTimeZone() };
       const res = await api.get<MonthlySummaryItem[]>('/analytics/monthly-summary/', { params });
-      set({ monthlyRecap: res.data, isLoadingAnalytics: false });
+      set({ monthlyRecap: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 
   fetchHeatmap: async () => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
-      const res = await api.get<HeatmapDay[]>('/analytics/heatmap/');
-      set({ heatmap: res.data, isLoadingAnalytics: false });
+      const res = await api.get<HeatmapDay[]>('/analytics/heatmap/', { params: { timezone: deviceTimeZone() } });
+      set({ heatmap: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 
   fetchHeatmapAll: async () => {
-    set({ isLoadingHeatmapAll: true, analyticsError: null });
+    set({ isLoadingHeatmapAll: true, ...beginOther() });
     try {
       const res = await api.get<{ years: HeatmapYear[] }>('/analytics/heatmap/', {
-        params: { range: 'all' },
+        params: { range: 'all', timezone: deviceTimeZone() },
       });
-      set({ heatmapAll: res.data.years, isLoadingHeatmapAll: false });
+      set({ heatmapAll: res.data.years, isLoadingHeatmapAll: false, ...endOther() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingHeatmapAll: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingHeatmapAll: false, ...endOther() });
     }
   },
 
   fetchMovieAnalytics: async () => {
-    set({ isLoadingMovieAnalytics: true, analyticsError: null });
+    set({ isLoadingMovieAnalytics: true, ...beginOther() });
     try {
-      const res = await api.get<MovieAnalytics>('/analytics/movies/');
-      set({ movieAnalytics: res.data, isLoadingMovieAnalytics: false });
+      const res = await api.get<MovieAnalytics>('/analytics/movies/', { params: { timezone: deviceTimeZone() } });
+      set({ movieAnalytics: res.data, isLoadingMovieAnalytics: false, ...endOther() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingMovieAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingMovieAnalytics: false, ...endOther() });
     }
   },
 
   fetchStreak: async () => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
-      const res = await api.get<StreakData>('/analytics/streak/');
-      set({ streak: res.data, isLoadingAnalytics: false });
+      const res = await api.get<StreakData>('/analytics/streak/', { params: { timezone: deviceTimeZone() } });
+      set({ streak: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 
   fetchGenres: async () => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
       const res = await api.get<GenreStat[]>('/analytics/genres/');
-      set({ genres: res.data, isLoadingAnalytics: false });
+      set({ genres: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 
   fetchCompletion: async () => {
-    set({ isLoadingAnalytics: true, analyticsError: null });
+    set({ isLoadingAnalytics: true, ...beginAnalytics() });
     try {
       const res = await api.get<CompletionData>('/analytics/completion/');
-      set({ completion: res.data, isLoadingAnalytics: false });
+      set({ completion: res.data, isLoadingAnalytics: endAnalytics() });
     } catch (error) {
-      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: false });
+      set({ analyticsError: extractErrorMessage(error), isLoadingAnalytics: endAnalytics() });
     }
   },
 

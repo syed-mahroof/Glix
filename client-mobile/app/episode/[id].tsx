@@ -21,12 +21,13 @@ import PressableScale from '../../components/PressableScale';
 import { ProviderBadge } from '../../components/ProviderBadge';
 import Snackbar from '../../components/Snackbar';
 import { api } from '../../lib/api';
-import { hasAired, pad } from '../../lib/dateFormat';
+import { hasAiredAt, pad } from '../../lib/dateFormat';
 import { extractErrorMessage } from '../../lib/errors';
 import { goBack } from '../../lib/navigation';
 import { useAppTheme } from '../../lib/theme';
 import { useCatchupCascade } from '../../lib/useCatchupCascade';
-import { Emotion, useWatchStore } from '../../store/watchStore';
+import { useDiscoverStore } from '../../store/discoverStore';
+import { Emotion, rewatchDetailPending, useWatchStore } from '../../store/watchStore';
 
 const STILL_BASE_URL = 'https://image.tmdb.org/t/p/w780';
 
@@ -35,6 +36,9 @@ interface EpisodeShowSummary {
   title: string;
   poster_path: string | null;
   backdrop_path: string | null;
+  // Broadcast slot, for the mark-watched gate (hasAiredAt).
+  airs_time?: string | null;
+  airs_timezone?: string | null;
 }
 
 interface EpisodeCastMember {
@@ -64,6 +68,7 @@ interface EpisodeDetail {
   title: string;
   overview: string;
   air_date: string | null;
+  air_datetime?: string | null;
   runtime_minutes: number;
   still_path: string | null;
   is_watched: boolean;
@@ -136,7 +141,8 @@ export default function EpisodeDetailScreen() {
 
       try {
         const providersRes = await api.get<ProviderItem[]>(
-          `/shows/${data.show.tmdb_id}/watch-providers/`
+          `/shows/${data.show.tmdb_id}/watch-providers/`,
+          { params: { region: useDiscoverStore.getState().watchRegion } }
         );
         setProviders(providersRes.data);
       } catch {
@@ -182,8 +188,14 @@ export default function EpisodeDetailScreen() {
       setIsTogglingWatched(true);
       setEpisode((prev) => (prev ? { ...prev, is_watched: watched } : prev));
       if (watched) setIsRevealed(true);
-      await bulkToggleWatchState(ids, watched);
+      setSectionError(null);
+      const ok = await bulkToggleWatchState(ids, watched);
       setIsTogglingWatched(false);
+      if (!ok) {
+        // The store rolled back; this screen's own copy must too.
+        setEpisode((prev) => (prev ? { ...prev, is_watched: !watched } : prev));
+        setSectionError(useWatchStore.getState().error ?? "Couldn't save. Check your connection and try again.");
+      }
       fetchProfile();
       fetchWatchlist();
     },
@@ -205,7 +217,7 @@ export default function EpisodeDetailScreen() {
   };
 
   const handleToggleWatched = async () => {
-    if (!episode || isTogglingWatched) return;
+    if (!episode || isTogglingWatched || rewatchDetailPending(episode.show.tmdb_id)) return;
 
     if (isRewatchActive) {
       handleToggleRewatchEpisode();
@@ -230,7 +242,7 @@ export default function EpisodeDetailScreen() {
     }
 
     // Can't mark a future episode watched.
-    if (!hasAired(episode.air_date)) return;
+    if (!hasAiredAt(episode.air_date, episode.air_datetime, episode.show.airs_time, episode.show.airs_timezone)) return;
 
     // Watching: check for chronologically-prior unwatched episodes first.
     // isTogglingWatched covers both this async check and the eventual
@@ -293,7 +305,7 @@ export default function EpisodeDetailScreen() {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]}>
         <View style={styles.header}>
-          <PressableScale onPress={() => goBack(router)} hitSlop={8} style={[styles.backButton, { backgroundColor: c.glassFill, borderColor: c.hairline, borderWidth: StyleSheet.hairlineWidth }]}>
+          <PressableScale accessibilityLabel="Go back" onPress={() => goBack(router)} hitSlop={8} style={[styles.backButton, { backgroundColor: c.glassFill, borderColor: c.hairline, borderWidth: StyleSheet.hairlineWidth }]}>
             <ArrowLeft color={c.textPrimary} size={22} />
           </PressableScale>
         </View>
@@ -335,7 +347,7 @@ export default function EpisodeDetailScreen() {
           />
           <View style={styles.stillOverlay} />
           <View style={styles.headerFloating}>
-            <PressableScale onPress={() => goBack(router)} hitSlop={8} style={styles.iconButton}>
+            <PressableScale accessibilityLabel="Go back" onPress={() => goBack(router)} hitSlop={8} style={styles.iconButton}>
               <ArrowLeft color="#FFFFFF" size={22} />
             </PressableScale>
           </View>
@@ -369,7 +381,7 @@ export default function EpisodeDetailScreen() {
           )}
 
           {(() => {
-            const isAired = hasAired(episode.air_date);
+            const isAired = hasAiredAt(episode.air_date, episode.air_datetime, episode.show.airs_time, episode.show.airs_timezone);
             // Un-watching stays possible in rewatch mode too regardless of
             // air date, same rule as the normal path — only the "mark
             // watched" direction is gated on having aired.
@@ -545,6 +557,7 @@ export default function EpisodeDetailScreen() {
         previousCount={catchup.previousCount}
         onConfirm={catchup.confirm}
         onCancel={catchup.cancel}
+        onDismiss={catchup.dismiss}
         onNeverForThisShow={catchup.neverForShow}
       />
 

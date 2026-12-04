@@ -71,4 +71,11 @@ describe('usePreferencesStore', () => {
     expect(state.layoutOverrides).toEqual({ movies: 'grid' });
     expect(state.defaultLayout).toBe('list');
   });
+
+  it('remembers the watch planner pace (1h every day until changed)', () => {
+    expect(usePreferencesStore.getState().watchPace).toEqual({ minutes: 60, days: [true, true, true, true, true, true, true] });
+    const weeknights = { minutes: 90, days: [true, true, true, true, true, false, false] };
+    usePreferencesStore.getState().setWatchPace(weeknights);
+    expect(usePreferencesStore.getState().watchPace).toEqual(weeknights);
+  });
 });

@@ -6,7 +6,7 @@
 // `Linking.openURL` is already a direct dependency and is exactly what an
 // external-app handoff like this needs — an in-app WebView isn't a better
 // experience for watching a video than the real YouTube app.
-import { Linking } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Play } from 'lucide-react-native';
 
@@ -27,7 +27,11 @@ export default function TrailerButton({ trailerKey, style }: Props) {
   return (
     <PressableScale
       style={[styles.btn, { backgroundColor: c.glassFill, borderColor: c.hairline }, style]}
-      onPress={() => Linking.openURL(`https://www.youtube.com/watch?v=${trailerKey}`)}
+      onPress={() => {
+        Linking.openURL(`https://www.youtube.com/watch?v=${trailerKey}`).catch(() =>
+          Alert.alert("Couldn't open the trailer", 'No app on this phone could open YouTube.')
+        );
+      }}
       accessibilityRole="button"
       accessibilityLabel="Watch trailer"
     >

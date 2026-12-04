@@ -107,7 +107,8 @@ export default function LoadingScreen() {
         ready={ready}
         statusText={statusText}
         onExitComplete={() => {
-          const destination = typeof params.next === 'string' ? params.next : '/(tabs)';
+          // `next` also arrives from deep links: only onboarding is a real target.
+          const destination = params.next === '/onboarding' ? '/onboarding' : '/(tabs)';
           router.replace(destination as never);
         }}
       />

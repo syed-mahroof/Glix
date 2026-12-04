@@ -62,6 +62,15 @@ export function todayLocalIso(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** The device's IANA time zone (e.g. "Asia/Kolkata"), "UTC" if unavailable. */
+export function deviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
 /**
  * Whether a TMDB air_date/release_date (YYYY-MM-DD, or null/undefined for
  * a not-yet-dated episode/movie) is on or before today, local time. Shared
@@ -71,6 +80,28 @@ export function todayLocalIso(now: Date = new Date()): string {
  */
 export function hasAired(dateIso: string | null | undefined, now: Date = new Date()): boolean {
   return !!dateIso && dateIso <= todayLocalIso(now);
+}
+
+/**
+ * hasAired, but on the episode's real air instant (exact TVmaze time, else
+ * the show's broadcast slot, else local midnight of air_date — same order as
+ * resolveAirInstant) instead of its bare calendar date. Use it wherever the
+ * instant is known, so a mark-watched control and the countdown beside it
+ * can't disagree: TMDB's air_date is the network's local day, so a US
+ * evening episode dated "today" is still hours away for a viewer in India,
+ * and the date-only check let it be marked before it aired (2026-12-01).
+ * The server's gate stays date-based (core/dates.py, deliberately never
+ * stricter than any client); being stricter here is the safe direction.
+ */
+export function hasAiredAt(
+  airDate: string | null | undefined,
+  airDateTime: string | null | undefined,
+  airsTime: string | null | undefined,
+  airsTimezone: string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!airDate) return false;
+  return resolveAirInstant(airDate, airDateTime, airsTime, airsTimezone).getTime() <= now.getTime();
 }
 
 /**

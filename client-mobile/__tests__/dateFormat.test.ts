@@ -204,3 +204,27 @@ describe('formatWeekdayShort', () => {
     expect(formatWeekdayShort('2026-01-14')).toBe('Wed');
   });
 });
+
+describe('hasAiredAt (release gate on the real air instant)', () => {
+  // Stick S02E06: TMDB air_date is the US calendar day (Tuesday), broadcast
+  // Tuesday 19:00 New York = Wednesday 05:30 IST. On Tuesday morning in
+  // India the date-only check already passed; the instant hasn't come yet.
+  const { hasAiredAt } = require('../lib/dateFormat');
+  const exact = '2026-12-02T00:00:00Z';
+
+  it('is false before the exact instant even when the date is "today"', () => {
+    expect(hasAiredAt('2026-12-01', exact, null, null, new Date('2026-12-01T06:00:00Z'))).toBe(false);
+    expect(hasAiredAt('2026-12-01', exact, null, null, new Date('2026-12-02T00:00:01Z'))).toBe(true);
+  });
+
+  it('uses the broadcast slot when there is no exact instant', () => {
+    expect(hasAiredAt('2026-12-01', null, '19:00', 'America/New_York', new Date('2026-12-01T06:00:00Z'))).toBe(false);
+    expect(hasAiredAt('2026-12-01', null, '19:00', 'America/New_York', new Date('2026-12-02T00:30:00Z'))).toBe(true);
+  });
+
+  it('falls back to the old date-only rule, and nothing undated has aired', () => {
+    expect(hasAiredAt('2020-01-01', null, null, null)).toBe(true);
+    expect(hasAiredAt('2999-01-01', null, null, null)).toBe(false);
+    expect(hasAiredAt(null, null, null, null)).toBe(false);
+  });
+});

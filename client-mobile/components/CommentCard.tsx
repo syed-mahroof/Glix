@@ -221,7 +221,7 @@ function CommentCardComponent({ comment: initialComment, onPress }: CommentCardP
       ) : comment.is_deleted ? (
         <Text style={[styles.deletedText, { color: c.textTertiary }]}>[This comment was deleted]</Text>
       ) : (
-        <SpoilerOverlay isSpoiler={comment.is_spoiler}>
+        <SpoilerOverlay key={comment.id} isSpoiler={comment.is_spoiler}>
           <Text style={[styles.body, { color: c.textPrimary }]}>{comment.body}</Text>
         </SpoilerOverlay>
       )}
@@ -285,7 +285,7 @@ function CommentCardComponent({ comment: initialComment, onPress }: CommentCardP
           <View style={[styles.reportSheet, { backgroundColor: c.bg, borderColor: c.hairline }]}>
             <View style={styles.reportHeader}>
               <Text style={[styles.reportTitle, { color: c.textPrimary }]}>Report comment</Text>
-              <PressableScale onPress={() => setIsReportVisible(false)} hitSlop={8}>
+              <PressableScale accessibilityLabel="Close" onPress={() => setIsReportVisible(false)} hitSlop={8}>
                 <X color={c.textPrimary} size={18} />
               </PressableScale>
             </View>

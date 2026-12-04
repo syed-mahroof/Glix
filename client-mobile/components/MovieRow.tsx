@@ -25,6 +25,7 @@ import Animated, {
 import { useAppTheme } from '../lib/theme';
 import { isReduceMotionEnabled } from '../lib/motion';
 import { useCardHighlight } from '../lib/useCardHighlight';
+import { useQuickPeek } from './QuickPeek';
 import { useDeferredCommit } from '../lib/useDeferredCommit';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
@@ -75,6 +76,8 @@ function MovieRowComponent({
   const { theme } = useAppTheme();
   const c = theme.colors;
   const { highlighted, highlightProps } = useCardHighlight('movie', movieId, highlightEnabled);
+  const peekProps = useQuickPeek(() => ({ kind: 'movie', tmdbId: movieId, title, posterPath, subtitle: [runtimeMinutes ? `${Math.floor(runtimeMinutes / 60)}h ${runtimeMinutes % 60}m` : '', genresString].filter(Boolean).join(' · ') || undefined,
+    action: { label: isWatched ? 'Mark unwatched' : 'Mark watched', done: isWatched, disabled: !isReleased && !isWatched, run: () => onCheckPress(movieId) } }), highlightEnabled);
   const deferCommit = useDeferredCommit(movieId);
   const isAnimating = useRef(false);
 
@@ -211,6 +214,7 @@ function MovieRowComponent({
     <Animated.View style={rowWrapperStyle}>
       <Pressable
         {...highlightProps}
+        {...peekProps}
         style={[styles.row, { backgroundColor: highlighted ? c.accentFill : c.glassFill, borderColor: highlighted ? c.accentFill : c.hairline }]}
         onPress={() => router.push(`/movie/${movieId}`)}
         accessibilityRole="button"

@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Count, F, Max, OuterRef, Prefetch, Q, Subquery
+from django.db.models.functions import Greatest
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
@@ -868,7 +869,7 @@ class WatchStateToggleView(APIView):
             if existing is not None:
                 existing.delete()
                 UserProfile.objects.filter(pk=profile.pk).update(
-                    total_time_watched=F("total_time_watched") - episode.runtime_minutes
+                    total_time_watched=Greatest(F("total_time_watched") - episode.runtime_minutes, 0)
                 )
                 watched = False
             else:
@@ -914,6 +915,9 @@ class WatchStateToggleView(APIView):
 
 
 
+BULK_TOGGLE_MAX_IDS = 5000
+
+
 class BulkWatchStateToggleView(APIView):
     """
     POST /api/watch-state/bulk-toggle/
@@ -947,6 +951,16 @@ class BulkWatchStateToggleView(APIView):
         if not episode_ids or not isinstance(episode_ids, list):
             return Response(
                 {"detail": "episode_ids must be a non-empty list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # Audit #11f: unvalidated ids 500'd on a non-integer and an unbounded
+        # list became one giant IN (...). The longest-running shows have
+        # ~1,100 episodes, so the cap is far above any real request.
+        if len(episode_ids) > BULK_TOGGLE_MAX_IDS or not all(
+            isinstance(i, int) and not isinstance(i, bool) for i in episode_ids
+        ):
+            return Response(
+                {"detail": f"episode_ids must be at most {BULK_TOGGLE_MAX_IDS} integers."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1044,7 +1058,7 @@ class BulkWatchStateToggleView(APIView):
                     ).delete()
                     runtime_delta = sum(ep.runtime_minutes for ep in to_delete)
                     UserProfile.objects.filter(pk=profile.pk).update(
-                        total_time_watched=F("total_time_watched") - runtime_delta
+                        total_time_watched=Greatest(F("total_time_watched") - runtime_delta, 0)
                     )
 
             profile.refresh_from_db(fields=["total_time_watched", "earned_badges"])
@@ -1200,7 +1214,10 @@ class CatchupCheckView(APIView):
             target_episode_number = episode.episode_number
         elif show_id is not None and season_number is not None:
             show = get_object_or_404(CachedShow, pk=show_id)
-            target_season = int(season_number)
+            try:
+                target_season = int(season_number)
+            except (TypeError, ValueError):
+                return Response({"detail": "season_number must be an integer."}, status=status.HTTP_400_BAD_REQUEST)
             target_episode_number = None  # season mode: earlier seasons only
         else:
             return Response(
@@ -1219,6 +1236,9 @@ class CatchupCheckView(APIView):
         # a TMDB failure here just means whatever's already cached is what
         # gets checked, same behavior as before this view existed.
         upper_bound = target_season if episode_id is not None else target_season - 1
+        # Season mode takes the client's number as-is; never loop TMDB past
+        # a real show's length on a bogus one.
+        upper_bound = min(upper_bound, 100)
         if upper_bound >= 1:
             cached_seasons = set(
                 CachedEpisode.objects.filter(show=show, season_number__lte=upper_bound)
@@ -1452,7 +1472,7 @@ class ShowRemoveView(APIView):
 
             if runtime_total:
                 UserProfile.objects.filter(pk=profile.pk).update(
-                    total_time_watched=F("total_time_watched") - runtime_total
+                    total_time_watched=Greatest(F("total_time_watched") - runtime_total, 0)
                 )
                 profile.refresh_from_db(fields=["total_time_watched"])
                 if profile.total_time_watched < 0:
@@ -1601,6 +1621,21 @@ class WatchHistoryView(generics.ListAPIView):
             "episode", "episode__show"
         ).order_by("-watched_at")
 
+    def paginate_queryset(self, queryset):
+        # Every row is one of the user's WatchStates, so each page's episodes
+        # are watched by definition; no EXISTS per row.
+        page = super().paginate_queryset(queryset)
+        if page is not None:
+            self._watched_episode_ids = {row.episode_id for row in page}
+        return page
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        watched = getattr(self, "_watched_episode_ids", None)
+        if watched is not None:
+            context["watched_episode_ids"] = watched
+        return context
+
 
 class NotificationPreferenceView(APIView):
     """
@@ -1619,6 +1654,12 @@ class NotificationPreferenceView(APIView):
         serializer = NotificationPreferenceSerializer(pref, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
+            if pref.push_token:
+                # A device token belongs to whoever is signed in on that
+                # device now; the previous account must stop pushing to it.
+                NotificationPreference.objects.filter(push_token=pref.push_token).exclude(pk=pref.pk).update(
+                    push_token=None
+                )
             return Response(serializer.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1680,7 +1721,7 @@ class MovieWatchlistView(APIView):
             else:
                 watch_next.append(entry)
 
-        context = {"request": request}
+        context = {"request": request, "watched_movie_ids": watched_ids}
         payload = {
             "watch_next": MovieWatchlistSerializer(watch_next, many=True, context=context).data,
             "watched": MovieWatchlistSerializer(watched, many=True, context=context).data,
@@ -1729,7 +1770,7 @@ class MovieWatchStateToggleView(APIView):
             if existing is not None:
                 existing.delete()
                 UserProfile.objects.filter(pk=profile.pk).update(
-                    total_time_watched=F("total_time_watched") - movie.runtime_minutes
+                    total_time_watched=Greatest(F("total_time_watched") - movie.runtime_minutes, 0)
                 )
                 watched = False
             else:
@@ -1852,7 +1893,7 @@ class MovieRemoveView(APIView):
 
             if runtime_total:
                 UserProfile.objects.filter(pk=profile.pk).update(
-                    total_time_watched=F("total_time_watched") - runtime_total
+                    total_time_watched=Greatest(F("total_time_watched") - runtime_total, 0)
                 )
                 profile.refresh_from_db(fields=["total_time_watched"])
                 if profile.total_time_watched < 0:

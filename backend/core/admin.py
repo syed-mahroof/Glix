@@ -7,6 +7,8 @@ from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group, User
 from django.db.models import Sum
+from django.core.cache import caches
+from django.http import HttpResponse
 
 from unfold.admin import ModelAdmin
 from unfold.forms import (
@@ -37,6 +39,32 @@ from core.tasks import recalculate_watch_streak
 
 admin.site.unregister(User)
 admin.site.unregister(Group)
+
+# Audit #11d: /admin/ used Django's unthrottled login. Failed attempts are
+# counted per (case-folded) username, not per IP: behind Render's proxies
+# the client IP comes from a spoofable X-Forwarded-For. Local "throttling"
+# cache (single gunicorn worker, no Redis round trip; see throttling.py).
+# ponytail: per-username only; a username-spraying attack needs a per-IP
+# limit too once the real client IP is trustworthy (NUM_PROXIES).
+ADMIN_LOGIN_MAX_FAILURES = 5
+ADMIN_LOGIN_LOCK_SECONDS = 15 * 60
+_admin_login = admin.site.login
+
+
+def _throttled_admin_login(request, extra_context=None):
+    if request.method != "POST":
+        return _admin_login(request, extra_context)
+    cache = caches["throttling"]
+    key = f"admin-login-fail:{(request.POST.get('username') or '').strip().lower()}"
+    if cache.get(key, 0) >= ADMIN_LOGIN_MAX_FAILURES:
+        return HttpResponse("Too many failed sign-ins. Try again in 15 minutes.", status=429)
+    response = _admin_login(request, extra_context)
+    if not request.user.is_authenticated:
+        cache.set(key, cache.get(key, 0) + 1, ADMIN_LOGIN_LOCK_SECONDS)
+    return response
+
+
+admin.site.login = _throttled_admin_login
 
 
 @admin.register(User)

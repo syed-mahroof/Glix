@@ -184,6 +184,80 @@ def test_heatmap_days_range_still_dense_and_unaffected_by_range_all(api_client, 
     assert len(response.data) == 7
 
 
+# ── Heatmap days follow the viewer's time zone (?timezone=, UTC fallback) ──
+
+def _late_utc_watch(user, tmdb_id):
+    """One watch at 22:00 UTC three days ago: day D in UTC, D+1 in Kolkata (+05:30)."""
+    show = CachedShow.objects.create(tmdb_id=tmdb_id, title="TZ Show", status=CachedShow.Status.ENDED)
+    ep = CachedEpisode.objects.create(
+        show=show, season_number=1, episode_number=1, tmdb_id=tmdb_id * 10,
+        air_date="2020-01-01", runtime_minutes=30,
+    )
+    watched_at = (timezone.now() - timedelta(days=3)).replace(hour=22, minute=0, second=0, microsecond=0)
+    WatchState.objects.create(user=user, episode=ep, watched_at=watched_at)
+    return watched_at.date()
+
+
+def _active_dates(days):
+    return [str(d["date"]) for d in days if d["episodes_watched"]]
+
+
+@pytest.mark.django_db
+def test_heatmap_buckets_days_in_requested_timezone(api_client, create_user):
+    user = create_user()
+    api_client.force_authenticate(user=user)
+    utc_day = _late_utc_watch(user, 9301)
+
+    utc = api_client.get(reverse("analytics-heatmap"), {"days": 7}).data
+    kolkata = api_client.get(reverse("analytics-heatmap"), {"days": 7, "timezone": "Asia/Kolkata"}).data
+
+    assert _active_dates(utc) == [str(utc_day)]
+    assert _active_dates(kolkata) == [str(utc_day + timedelta(days=1))]
+    # The window ends on "today" in the viewer's zone, not the server's.
+    from zoneinfo import ZoneInfo
+    assert str(kolkata[-1]["date"]) == str(timezone.now().astimezone(ZoneInfo("Asia/Kolkata")).date())
+
+
+@pytest.mark.django_db
+def test_heatmap_bad_timezone_falls_back_to_utc(api_client, create_user):
+    user = create_user()
+    api_client.force_authenticate(user=user)
+    utc_day = _late_utc_watch(user, 9302)
+
+    for bad in ["Not/AZone", "../../etc/passwd", "A" * 5000]:
+        response = api_client.get(reverse("analytics-heatmap"), {"days": 7, "timezone": bad})
+        assert response.status_code == 200
+        assert _active_dates(response.data) == [str(utc_day)]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_heatmap_all_time_uses_timezone_and_caches_per_zone(api_client, create_user):
+    from django.core.cache import cache
+    cache.clear()
+    user = create_user()
+    api_client.force_authenticate(user=user)
+    utc_day = _late_utc_watch(user, 9303)
+
+    def all_time_days(params):
+        years = api_client.get(reverse("analytics-heatmap"), {"range": "all", **params}).data["years"]
+        return [str(d["date"]) for y in years for d in y["days"]]
+
+    assert all_time_days({}) == [str(utc_day)]
+    # A cached UTC payload must not be served to a Kolkata viewer.
+    assert all_time_days({"timezone": "Asia/Kolkata"}) == [str(utc_day + timedelta(days=1))]
+    cache.clear()
+
+
+@pytest.mark.django_db
+def test_streak_recent_activity_uses_timezone(api_client, create_user):
+    user = create_user()
+    api_client.force_authenticate(user=user)
+    utc_day = _late_utc_watch(user, 9304)
+
+    data = api_client.get(reverse("analytics-streak"), {"timezone": "Asia/Kolkata"}).data
+    assert _active_dates(data["recent_activity"]) == [str(utc_day + timedelta(days=1))]
+
+
 # ── Group H: movie_completion_pct fix + AnalyticsMoviesView ───────────────
 
 @pytest.mark.django_db(transaction=True)
@@ -438,3 +512,65 @@ def test_monthly_summary_view_still_correct_after_query_collapse(api_client, cre
     assert by_month["2024-02"]["episodes_watched"] == 1
     assert by_month["2024-03"]["episodes_watched"] == 0
     assert by_month["2024-03"]["top_show"] is None
+
+
+# ── ISO week 53 (2026-12-04 audit P1 #1) ──────────────────────────────────
+# Weekly stats grouped by calendar year + ISO week, so ISO week 53 of 2026
+# (Mon 28 Dec 2026 – Sun 3 Jan 2027) split into (2026, 53) and (2027, 53),
+# and the second one sorted after January's weeks.
+
+@pytest.mark.django_db
+def test_weekly_statistics_keep_iso_week_53_in_one_bucket(api_client, create_user):
+    from datetime import datetime
+    from unittest import mock
+
+    user = create_user("isoweek")
+    api_client.force_authenticate(user=user)
+    show = CachedShow.objects.create(tmdb_id=9301, title="Week Show", status=CachedShow.Status.ENDED)
+    from datetime import timezone as dt_timezone
+    utc = dt_timezone.utc
+    for number, day in enumerate([datetime(2026, 12, 30, 12, tzinfo=utc),
+                                  datetime(2027, 1, 2, 12, tzinfo=utc),
+                                  datetime(2027, 1, 5, 12, tzinfo=utc)], start=1):
+        episode = CachedEpisode.objects.create(
+            show=show, season_number=1, episode_number=number, tmdb_id=93010 + number,
+            air_date="2020-01-01", runtime_minutes=20,
+        )
+        WatchState.objects.create(user=user, episode=episode, watched_at=day)
+
+    with mock.patch("core.analytics_views.timezone.now", return_value=datetime(2027, 1, 6, 12, tzinfo=utc)):
+        response = api_client.get(reverse("analytics-statistics"))
+
+    assert response.status_code == 200
+    weekly = [(row["period"], row["episodes_watched"]) for row in response.data["weekly"]]
+    assert weekly == [("2026-W53", 2), ("2027-W01", 1)]
+
+
+# ── Stats days in the viewer's zone (2026-12-04 audit P2 #13) ─────────────
+
+@pytest.mark.django_db
+def test_statistics_monthly_and_movies_bucket_in_viewer_zone(api_client, create_user):
+    from datetime import datetime, timezone as dt_timezone
+    from unittest import mock
+
+    user = create_user("zoned")
+    api_client.force_authenticate(user=user)
+    show = CachedShow.objects.create(tmdb_id=9801, title="Z", status=CachedShow.Status.ENDED)
+    episode = CachedEpisode.objects.create(
+        show=show, season_number=1, episode_number=1, tmdb_id=98011, air_date="2020-01-01", runtime_minutes=60,
+    )
+    movie = MovieCache.objects.create(tmdb_id=9802, title="M", release_date="2020-01-01", runtime_minutes=100)
+    # 28 Feb 20:00 UTC is already 1 March in Kolkata.
+    moment = datetime(2026, 2, 28, 20, 0, tzinfo=dt_timezone.utc)
+    WatchState.objects.create(user=user, episode=episode, watched_at=moment)
+    MovieWatchState.objects.create(user=user, movie=movie, watched_at=moment)
+
+    with mock.patch("django.utils.timezone.now", return_value=datetime(2026, 3, 5, 12, tzinfo=dt_timezone.utc)):
+        for zone, day, month in [({}, "2026-02-28", 2), ({"timezone": "Asia/Kolkata"}, "2026-03-01", 3)]:
+            stats = api_client.get(reverse("analytics-statistics"), zone).data
+            assert [d["period"] for d in stats["daily"] if d["episodes_watched"]] == [day]
+            assert [m["period"] for m in stats["monthly"]] == [day[:7]]
+            recap = api_client.get(reverse("analytics-monthly-summary"), zone).data
+            assert [int(m["month"][5:]) for m in recap if m["episodes_watched"]] == [month]
+            movies = api_client.get(reverse("analytics-movies"), zone).data
+            assert [m["month"] for m in movies["by_month"] if m["count"]] == [month]

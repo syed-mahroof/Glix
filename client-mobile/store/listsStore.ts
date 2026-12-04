@@ -18,6 +18,7 @@ import { persist } from 'zustand/middleware';
 import { api } from '../lib/api';
 import { createDebouncedStorage, markStorageHydrated } from '../lib/persistStorage';
 import { extractErrorMessage } from '../lib/errors';
+import type { TheaterVisit, TheaterVisitFields } from '../lib/theater';
 
 // Named so `onRehydrateStorage` below can pass the exact same instance
 // handed to `storage:` into markStorageHydrated() — see watchStore.ts's
@@ -54,6 +55,37 @@ export interface CustomListDetail extends CustomListSummary {
   items: CustomListItem[];
 }
 
+/** GET /theater/?year= — one year (or 'all') of the Theater watches log. */
+export interface TheaterYear {
+  year: number | 'all';
+  available_years: number[];
+  visits: TheaterVisit[];
+  stats: {
+    visits: number;
+    films: number;
+    minutes: number;
+    undated: number;
+    first_day: number;
+    by_language: { language: string; count: number }[];
+    by_genre: { genre: string; count: number }[];
+    by_format: { format: string; count: number }[];
+    by_month: number[];
+    favorite_weekday: string | null;
+    repeats: { tmdb_id: number; title: string; poster_path: string | null; count: number }[];
+  };
+}
+
+export interface CopyItem {
+  media_type: MediaType;
+  tmdb_id: number;
+}
+
+export interface CopyResult {
+  copied: Record<string, number>;
+  theater_added: number;
+  skipped_unreleased: number;
+}
+
 interface ListsStoreState {
   lists: CustomListSummary[];
   /** When `lists` was last fetched live — persisted alongside it so the
@@ -68,6 +100,11 @@ interface ListsStoreState {
    *  checkmarks from whatever was open before. */
   membership: Record<string, number[]>;
   error: string | null;
+  /** Keyed by String(year) or 'all'. Only the current year is persisted. */
+  theaterByYear: Record<string, TheaterYear>;
+  isLoadingTheater: boolean;
+  /** Visits per movie, for the Add to list sheet's theater section. */
+  movieVisits: Record<number, TheaterVisit[]>;
 
   fetchLists: () => Promise<void>;
   createList: (name: string, description?: string, isPrivate?: boolean) => Promise<CustomListSummary | null>;
@@ -75,7 +112,16 @@ interface ListsStoreState {
   deleteList: (listId: number) => Promise<boolean>;
   fetchListDetail: (listId: number) => Promise<void>;
   fetchMembership: (mediaType: MediaType, tmdbId: number) => Promise<void>;
-  toggleListItem: (listId: number, mediaType: MediaType, tmdbId: number) => Promise<boolean>;
+  /** isInList: what the caller already knows (the list screen only removes);
+   *  omitted, it is read from the membership cache the add-to-list sheet fills. */
+  toggleListItem: (listId: number, mediaType: MediaType, tmdbId: number, isInList?: boolean) => Promise<boolean>;
+  fetchTheater: (year: number | 'all') => Promise<void>;
+  fetchMovieVisits: (tmdbId: number) => Promise<void>;
+  /** Returns whether the call also marked the movie watched, or null on error. */
+  logTheaterVisit: (tmdbId: number, fields: TheaterVisitFields) => Promise<{ markedWatched: boolean } | null>;
+  updateTheaterVisit: (visit: TheaterVisit, fields: Partial<TheaterVisitFields>) => Promise<boolean>;
+  deleteTheaterVisit: (visit: TheaterVisit) => Promise<boolean>;
+  copyItems: (items: CopyItem[], listIds: number[], toTheater: boolean) => Promise<CopyResult | null>;
 }
 
 function membershipKey(mediaType: MediaType, tmdbId: number) {
@@ -92,6 +138,9 @@ export const useListsStore = create<ListsStoreState>()(
   isLoadingListDetail: false,
   membership: {},
   error: null,
+  theaterByYear: {},
+  isLoadingTheater: false,
+  movieVisits: {},
 
   fetchLists: async () => {
     // Deliberately not clearing `lists` here (C13) — the "My Lists" hub
@@ -172,10 +221,10 @@ export const useListsStore = create<ListsStoreState>()(
     }
   },
 
-  toggleListItem: async (listId, mediaType, tmdbId) => {
+  toggleListItem: async (listId, mediaType, tmdbId, isInList) => {
     const key = membershipKey(mediaType, tmdbId);
     const previousIds = get().membership[key] ?? [];
-    const wasIn = previousIds.includes(listId);
+    const wasIn = isInList ?? previousIds.includes(listId);
     // Optimistic — the sheet's checkmark flips immediately.
     const optimisticIds = wasIn ? previousIds.filter((id) => id !== listId) : [...previousIds, listId];
     set((state) => ({ membership: { ...state.membership, [key]: optimisticIds } }));
@@ -201,6 +250,96 @@ export const useListsStore = create<ListsStoreState>()(
       return false;
     }
   },
+
+  fetchTheater: async (year) => {
+    set({ isLoadingTheater: true, error: null });
+    try {
+      const response = await api.get<TheaterYear>('/theater/', { params: { year } });
+      set((state) => ({
+        theaterByYear: { ...state.theaterByYear, [String(year)]: response.data },
+        isLoadingTheater: false,
+      }));
+    } catch (error) {
+      set({ error: extractErrorMessage(error), isLoadingTheater: false });
+    }
+  },
+
+  fetchMovieVisits: async (tmdbId) => {
+    try {
+      const response = await api.get<{ visits: TheaterVisit[] }>('/theater/', { params: { movie: tmdbId } });
+      set((state) => ({ movieVisits: { ...state.movieVisits, [tmdbId]: response.data.visits } }));
+    } catch (error) {
+      set({ error: extractErrorMessage(error) });
+    }
+  },
+
+  logTheaterVisit: async (tmdbId, fields) => {
+    try {
+      const response = await api.post<TheaterVisit & { marked_watched: boolean }>('/theater/', {
+        movie_id: tmdbId,
+        ...fields,
+      });
+      const { marked_watched: markedWatched, ...visit } = response.data;
+      set((state) => ({
+        movieVisits: { ...state.movieVisits, [tmdbId]: [visit, ...(state.movieVisits[tmdbId] ?? [])] },
+      }));
+      refreshLoadedTheaterYears();
+      return { markedWatched };
+    } catch (error) {
+      set({ error: extractErrorMessage(error) });
+      return null;
+    }
+  },
+
+  updateTheaterVisit: async (visit, fields) => {
+    try {
+      const response = await api.patch<TheaterVisit>(`/theater/${visit.id}/`, fields);
+      set((state) => ({
+        movieVisits: {
+          ...state.movieVisits,
+          [visit.tmdb_id]: (state.movieVisits[visit.tmdb_id] ?? []).map((v) => (v.id === visit.id ? response.data : v)),
+        },
+      }));
+      refreshLoadedTheaterYears();
+      return true;
+    } catch (error) {
+      set({ error: extractErrorMessage(error) });
+      return false;
+    }
+  },
+
+  deleteTheaterVisit: async (visit) => {
+    try {
+      await api.delete(`/theater/${visit.id}/`);
+      set((state) => ({
+        movieVisits: {
+          ...state.movieVisits,
+          [visit.tmdb_id]: (state.movieVisits[visit.tmdb_id] ?? []).filter((v) => v.id !== visit.id),
+        },
+      }));
+      refreshLoadedTheaterYears();
+      return true;
+    } catch (error) {
+      set({ error: extractErrorMessage(error) });
+      return false;
+    }
+  },
+
+  copyItems: async (items, listIds, toTheater) => {
+    try {
+      const response = await api.post<CopyResult>('/lists/items/copy/', {
+        items,
+        list_ids: listIds,
+        to_theater: toTheater,
+      });
+      void get().fetchLists();
+      if (toTheater) refreshLoadedTheaterYears();
+      return response.data;
+    } catch (error) {
+      set({ error: extractErrorMessage(error) });
+      return null;
+    }
+  },
     }),
     {
       name: 'lists-store',
@@ -211,10 +350,26 @@ export const useListsStore = create<ListsStoreState>()(
       // Only the list summaries are worth painting stale on a cold start
       // (C13) — activeListDetail/membership are per-navigation snapshots,
       // and every loading/error field must start fresh each session.
-      partialize: (state) => ({
-        lists: state.lists,
-        listsFetchedAt: state.listsFetchedAt,
-      }),
+      partialize: (state) => {
+        // Only this year's theater log: it paints the pinned My Lists card
+        // instantly; other years are a tap away and not worth the storage.
+        const currentKey = String(new Date().getFullYear());
+        const current = state.theaterByYear[currentKey];
+        return {
+          lists: state.lists,
+          listsFetchedAt: state.listsFetchedAt,
+          theaterByYear: current ? { [currentKey]: current } : {},
+        };
+      },
     }
   )
 );
+
+/** After a theater write, re-fetch each year already on screen so stats,
+ *  months and the pinned card stay true (one small request per loaded year). */
+function refreshLoadedTheaterYears() {
+  const { theaterByYear, fetchTheater } = useListsStore.getState();
+  for (const key of Object.keys(theaterByYear)) {
+    void fetchTheater(key === 'all' ? 'all' : Number(key));
+  }
+}

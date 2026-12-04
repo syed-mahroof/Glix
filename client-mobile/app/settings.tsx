@@ -15,12 +15,12 @@ import EditProfileSheet from '../components/EditProfileSheet';
 import LogoutConfirmModal from '../components/LogoutConfirmModal';
 import PressableScale from '../components/PressableScale';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { revealTheme, type RevealOrigin } from '../components/ThemeReveal';
 import { api, API_BASE_URL, clearTokens, getRefreshToken } from '../lib/api';
+import { getLastPushToken } from '../lib/notifications';
 import { flushPersist } from '../lib/persistStorage';
+import { resetAccountStores } from '../lib/sessionReset';
 import { useAppTheme } from '../lib/theme';
-import { useDiscoverStore } from '../store/discoverStore';
-import { useListsStore } from '../store/listsStore';
-import { useSocialStore } from '../store/socialStore';
 import type { ThemePreference } from '../store/themeStore';
 import { useWatchStore } from '../store/watchStore';
 import { LayoutMode, usePreferencesStore } from '../store/preferencesStore';
@@ -143,24 +143,14 @@ export default function SettingsScreen() {
       const refreshToken = await getRefreshToken();
       if (refreshToken) {
         await axios
-          .post(`${API_BASE_URL}/auth/logout/`, { refresh: refreshToken })
+          .post(`${API_BASE_URL}/auth/logout/`, { refresh: refreshToken, push_token: getLastPushToken() })
           .catch(() => undefined);
       }
     } finally {
       await clearTokens();
-      // Otherwise the home-screen widgets keep showing this account's
-      // watchlist to whoever uses the device next.
-      await useWatchStore.getState().clearWidgetData();
-      // C13's stale-while-revalidate persistence (discoverStore/
-      // socialStore/listsStore) exists specifically to paint instantly on
-      // a cold start — on a shared device that means whoever logs in next
-      // would otherwise see this account's Discover feed/Activity/Lists
-      // for a moment before their own fetch resolves. Same account-switch
-      // reasoning as clearWidgetData() above, just for these three stores'
-      // AsyncStorage-backed snapshots instead of the native widgets.
-      useDiscoverStore.persist.clearStorage();
-      useSocialStore.persist.clearStorage();
-      useListsStore.persist.clearStorage();
+      // Widgets plus every account store, in memory and on disk, so whoever
+      // signs in next on this device never sees this account's data.
+      await resetAccountStores();
       setIsLoggingOut(false);
       router.replace('/login');
     }
@@ -170,6 +160,7 @@ export default function SettingsScreen() {
     setIsLogoutModalVisible(true);
   };
 
+  const lastTouch = useRef<RevealOrigin>({ x: 0, y: 0 });
   const AppearanceIcon = preference === 'system' ? Monitor : preference === 'light' ? Sun : Moon;
 
   return (
@@ -216,14 +207,35 @@ export default function SettingsScreen() {
               {preference === 'system' ? `System (currently ${name})` : preference === 'light' ? 'Light' : 'Dark'}
             </Text>
           </View>
-          <SegmentedControl
-            segments={APPEARANCE_OPTIONS}
-            selectedValue={preference}
-            onValueChange={setPreference}
-          />
+          <View onTouchStart={(e) => { lastTouch.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }; }}>
+            <SegmentedControl
+              segments={APPEARANCE_OPTIONS}
+              selectedValue={preference}
+              onValueChange={(p) => revealTheme(p, lastTouch.current, setPreference)}
+            />
+          </View>
           <Text style={[styles.appearanceHint, { color: c.textTertiary }]}>
             System follows your phone's appearance and updates live if it changes.
           </Text>
+          {name === 'dark' ? (
+            <View style={styles.darkNote}>
+              <Moon color={c.accentInk} fill={c.accentInk} size={12} />
+              <Text style={[styles.appearanceHint, { color: c.textSecondary }]}>You're seeing Glix the way it was designed.</Text>
+            </View>
+          ) : (
+            <PressableScale onPress={(e) => revealTheme('dark', { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }, setPreference)} accessibilityRole="button"
+              accessibilityLabel="Glix is made for the dark. Switch to Dark mode"
+              style={[styles.darkNudge, { backgroundColor: c.bgElevated, borderColor: c.hairline }]}>
+              <View style={[styles.darkNudgeIcon, { backgroundColor: c.accentFill }]}>
+                <Moon color={c.onAccent} fill={c.onAccent} size={14} />
+              </View>
+              <View style={styles.darkNudgeCopy}>
+                <Text style={[styles.darkNudgeTitle, { color: c.textPrimary }]}>Glix is made for the dark</Text>
+                <Text style={[styles.appearanceHint, { color: c.textSecondary }]}>True black, glowing artwork. Best in Dark.</Text>
+              </View>
+              <Text style={[styles.darkNudgeCta, { color: c.accentInk }]}>Try it</Text>
+            </PressableScale>
+          )}
 
           <View style={[styles.appearanceLabelRow, styles.defaultLayoutLabelRow]}>
             <LayoutGrid color={c.accentInk} size={16} />
@@ -399,6 +411,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
+  darkNote: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  darkNudge: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  darkNudgeIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  darkNudgeCopy: { flex: 1, gap: 1 },
+  darkNudgeTitle: { fontSize: 13, fontWeight: '700' },
+  darkNudgeCta: { fontSize: 13, fontWeight: '800' },
   privacyHint: {
     fontSize: 12,
     lineHeight: 16,

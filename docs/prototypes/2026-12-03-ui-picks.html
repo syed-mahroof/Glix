@@ -1,0 +1,275 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · UI picks from the library scout</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --lime: #E4FA1A; --glass: rgba(30,30,30,.65); --line: rgba(255,255,255,.12); --t2: rgba(255,255,255,.65); --t3: rgba(255,255,255,.4); }
+  body { background: #141414; color: #ddd; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1560px; }
+  .top { font-size: 13px; color: #999; margin-bottom: 18px; max-width: 1200px; line-height: 1.55; }
+  .top b { color: var(--lime); }
+  .grid { display: grid; grid-template-columns: repeat(5, 290px); gap: 22px 18px; }
+  .item h2 { font-size: 13px; color: #fff; display: flex; align-items: center; gap: 8px; }
+  .item h2 i { font-style: normal; font-size: 11px; color: #777; }
+  .tag { font-size: 9.5px; font-weight: 800; letter-spacing: 1px; padding: 3px 7px; border-radius: 6px; margin-left: auto; }
+  .yes { background: var(--lime); color: #000; } .later { background: #333; color: #ddd; } .maybe { background: transparent; color: #aaa; border: 1px solid #444; }
+  .item p { font-size: 11px; color: #888; margin: 3px 0 8px; line-height: 1.4; height: 31px; }
+  .phone { width: 290px; height: 520px; border-radius: 30px; border: 7px solid #2a2a2a; overflow: hidden; position: relative; background: #000; color: #fff; }
+  .poster { border-radius: 8px; background: #222 center/cover; flex: none; }
+  .ey { font-size: 9.5px; font-weight: 800; letter-spacing: 2px; color: var(--lime); }
+  .glass { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 34px; border-radius: 17px; padding: 0 14px; font-size: 12px; font-weight: 800; }
+  .btn.lime { background: var(--lime); color: #000; } .btn.ghost { background: rgba(255,255,255,.08); color: #fff; border: 1px solid var(--line); }
+  .hdr { position: absolute; top: 0; left: 0; right: 0; height: 210px; background-size: cover; background-position: center; }
+  .hdr::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.1), #000); }
+  .pad { position: absolute; left: 14px; right: 14px; }
+  .t1 { font-size: 20px; font-weight: 800; letter-spacing: -.4px; } .meta { font-size: 11px; color: var(--t2); margin-top: 2px; }
+  .row { display: flex; gap: 8px; }
+
+  /* 1 island */
+  .island { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); height: 30px; width: 96px; border-radius: 18px; background: #000; z-index: 5; overflow: hidden; display: flex; align-items: center; gap: 10px; padding: 0 8px; transition: all .55s cubic-bezier(.3,1.4,.5,1); box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+  .island > * { opacity: 0; transition: opacity .2s .25s; }
+  .island.on { width: 262px; height: 62px; border-radius: 26px; }
+  .island.on > * { opacity: 1; }
+  .island .poster { width: 32px; height: 46px; border-radius: 6px; }
+  .island .chk { width: 26px; height: 26px; border-radius: 13px; background: var(--lime); color: #000; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14px; }
+
+  /* 2 peek */
+  .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 50px 12px; filter: blur(3px) brightness(.45); }
+  .pgrid .poster { aspect-ratio: 2/3; }
+  .peek { position: absolute; left: 22px; right: 22px; top: 92px; border-radius: 22px; overflow: hidden; background: #111; border: 1px solid var(--line); box-shadow: 0 30px 60px rgba(0,0,0,.8); transform: scale(.55); opacity: 0; transition: all .45s cubic-bezier(.3,1.3,.5,1); }
+  .peek.on { transform: scale(1); opacity: 1; }
+  .peek .bd { height: 120px; background-size: cover; background-position: center; }
+  .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--lime); }
+
+  /* 3 swipe */
+  .deck { position: absolute; left: 50%; top: 78px; width: 200px; height: 300px; margin-left: -100px; }
+  .deck .poster { position: absolute; inset: 0; border-radius: 16px; box-shadow: 0 20px 40px rgba(0,0,0,.7); transition: transform .6s cubic-bezier(.3,1.2,.5,1), opacity .4s; }
+  .stamp { position: absolute; top: 18px; left: 14px; border: 3px solid var(--lime); color: var(--lime); font-weight: 900; font-size: 15px; letter-spacing: 2px; padding: 2px 8px; border-radius: 8px; transform: rotate(-14deg); opacity: 0; transition: opacity .3s; background: rgba(0,0,0,.35); }
+  .deck .poster.go { transform: translate(60px, -10px) rotate(14deg); } .deck .poster.go .stamp { opacity: 1; }
+  .rbtn { width: 54px; height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 900; }
+
+  /* 4 highlighter */
+  .paper { position: absolute; inset: 0; background: #EDEEEA; color: #111; padding: 70px 18px; }
+  .hl { position: relative; isolation: isolate; display: inline-block; font-size: 34px; font-weight: 900; letter-spacing: -1px; padding: 0 8px; }
+  .hl::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 0; background: var(--lime); border-radius: 8px; z-index: -1; transition: width .7s cubic-bezier(.6,0,.2,1); }
+  .hl.on::before { width: 100%; }
+  .hl span { position: relative; }
+
+  /* 5 theme reveal */
+  .themeWrap { position: absolute; inset: 0; }
+  .themeWrap .light, .themeWrap .dark { position: absolute; inset: 0; padding: 60px 16px; }
+  .themeWrap .light { background: #EDEEEA; color: #111; }
+  .themeWrap .dark { background: #000; color: #fff; clip-path: circle(0 at 222px 186px); transition: clip-path 1s cubic-bezier(.6,0,.2,1); }
+  .themeWrap .dark.on { clip-path: circle(640px at 222px 186px); }
+  .seg { display: flex; border-radius: 12px; padding: 3px; margin-top: 12px; }
+  .seg span { flex: 1; text-align: center; padding: 7px 0; font-size: 12px; font-weight: 700; border-radius: 9px; }
+
+  /* 6 numbers */
+  .num { display: inline-flex; overflow: hidden; height: 58px; font-size: 52px; font-weight: 900; letter-spacing: -2px; color: var(--lime); line-height: 58px; }
+  .num .col { display: flex; flex-direction: column; transition: transform .9s cubic-bezier(.3,1.25,.5,1); }
+
+  /* 7 decrypt */
+  .ep { display: flex; gap: 10px; align-items: center; padding: 10px; }
+  .ep .th { width: 92px; height: 52px; border-radius: 8px; background-size: cover; background-position: center; flex: none; }
+  .mono { font-family: Consolas, monospace; letter-spacing: .5px; }
+
+  /* 8 tilt */
+  .stage { perspective: 700px; position: absolute; left: 0; right: 0; top: 70px; display: flex; justify-content: center; }
+  .badge { width: 190px; height: 250px; border-radius: 24px; background: radial-gradient(circle at 50% 35%, #2a3000, #0a0a0a 70%); border: 1px solid rgba(228,250,26,.35); position: relative; overflow: hidden; transform-style: preserve-3d; animation: tilt 4s ease-in-out infinite; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  .badge .glare { position: absolute; inset: -60%; background: linear-gradient(115deg, transparent 40%, rgba(228,250,26,.35) 50%, transparent 60%); animation: glare 4s ease-in-out infinite; }
+  @keyframes tilt { 0%,100% { transform: rotateY(-16deg) rotateX(8deg); } 50% { transform: rotateY(16deg) rotateX(-6deg); } }
+  @keyframes glare { 0%,100% { transform: translateX(-30%); } 50% { transform: translateX(30%); } }
+
+  /* 9 beam */
+  .beam { position: relative; border-radius: 18px; padding: 1.5px; overflow: hidden; }
+  .beam::before { content: ''; position: absolute; inset: -80%; background: conic-gradient(from 0deg, transparent 0 75%, var(--lime) 88%, transparent 100%); animation: spin 3.2s linear infinite; }
+  .beam > div { position: relative; border-radius: 17px; background: #0d0d0d; padding: 12px; display: flex; gap: 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 10 edge fade */
+  .rail { display: flex; gap: 8px; padding: 0 14px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 80%, transparent); }
+  .rail .poster { width: 84px; height: 126px; }
+  .pblur { position: absolute; top: 0; left: 0; right: 0; height: 88px; z-index: 4; backdrop-filter: blur(14px); -webkit-mask-image: linear-gradient(180deg, #000 45%, transparent); background: linear-gradient(180deg, rgba(0,0,0,.5), transparent); }
+
+  /* 11 timeline */
+  .tl { position: absolute; left: 34px; top: 70px; bottom: 30px; width: 2px; background: rgba(255,255,255,.12); }
+  .tl i { position: absolute; top: 0; left: 0; width: 2px; height: 0; background: var(--lime); box-shadow: 0 0 10px var(--lime); transition: height 2.4s ease-in-out; }
+  .tl.on i { height: 62%; }
+  .node { position: absolute; left: 28px; display: flex; align-items: center; gap: 14px; }
+  .node .dot { width: 14px; height: 14px; border-radius: 7px; border: 2px solid var(--lime); background: #000; }
+  .node.lit .dot { background: var(--lime); }
+
+  /* 12 folder */
+  .folder { position: absolute; width: 112px; height: 96px; }
+  .folder .back { position: absolute; inset: 0; border-radius: 4px 12px 12px 12px; background: #1d1d1d; border: 1px solid var(--line); }
+  .folder .back::before { content: ''; position: absolute; top: -10px; left: -1px; width: 44px; height: 12px; border-radius: 6px 6px 0 0; background: #1d1d1d; border: 1px solid var(--line); border-bottom: 0; }
+  .folder .poster { position: absolute; bottom: 30px; left: 36px; width: 40px; height: 60px; transition: transform .6s cubic-bezier(.3,1.4,.5,1); }
+  .folder .front { position: absolute; left: 0; right: 0; bottom: 0; height: 58px; border-radius: 10px; background: linear-gradient(180deg, #2b2b2b, #1a1a1a); border: 1px solid var(--line); padding: 8px; font-size: 10.5px; font-weight: 800; display: flex; flex-direction: column; justify-content: flex-end; }
+  .folder.on .p1 { transform: translate(-26px, -30px) rotate(-16deg); } .folder.on .p2 { transform: translate(0, -42px); } .folder.on .p3 { transform: translate(26px, -30px) rotate(16deg); }
+
+  /* 13 accordion */
+  .acc { border-radius: 14px; overflow: hidden; margin-bottom: 8px; }
+  .acc .h { display: flex; justify-content: space-between; align-items: center; padding: 12px; font-size: 13px; font-weight: 700; }
+  .acc .b { max-height: 0; transition: max-height .6s cubic-bezier(.3,1.15,.5,1); overflow: hidden; }
+  .acc.on .b { max-height: 260px; }
+
+  /* 14 search */
+  .search { display: flex; align-items: center; gap: 8px; height: 44px; border-radius: 22px; padding: 0 14px; font-size: 14px; color: var(--t3); overflow: hidden; }
+  .ph { height: 20px; overflow: hidden; } .ph div { transition: transform .5s cubic-bezier(.3,1.2,.5,1); } .ph span { display: block; height: 20px; line-height: 20px; }
+
+  /* 15 spark */
+  .spark { position: relative; width: 40px; height: 40px; }
+  .spark .c { position: absolute; inset: 0; border-radius: 20px; border: 2px solid var(--t3); display: flex; align-items: center; justify-content: center; font-weight: 900; color: transparent; transition: all .25s; }
+  .spark.on .c { background: var(--lime); border-color: var(--lime); color: #000; transform: scale(1.08); }
+  .spark i { position: absolute; left: 19px; top: 19px; width: 2px; height: 9px; background: var(--lime); border-radius: 1px; opacity: 0; transform-origin: 1px 1px; }
+  body.still .spark.on i { animation: none; opacity: 1; translate: var(--x) var(--y); }
+  body.still .themeWrap .dark.on { clip-path: circle(190px at 222px 186px); }
+  .spark.on i { animation: burst .55s ease-out forwards; }
+  @keyframes burst { 0% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: var(--x) var(--y); } }
+
+  /* 16 icons */
+  .tabbar { position: absolute; left: 14px; right: 14px; bottom: 18px; height: 62px; border-radius: 31px; display: flex; align-items: center; justify-content: space-around; }
+  .ic { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; }
+  .ic svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.on { background: var(--lime); } .ic.on svg { stroke: #000; }
+  .ring { animation: ring .9s ease-in-out infinite; transform-origin: 50% 10%; } @keyframes ring { 0%,60%,100% { transform: rotate(0); } 10% { transform: rotate(18deg); } 25% { transform: rotate(-16deg); } 40% { transform: rotate(10deg); } }
+  .drop { animation: drop 1.4s ease-in-out infinite; } @keyframes drop { 0%,100% { transform: translateY(0); } 30% { transform: translateY(-6px); } 50% { transform: translateY(2px); } }
+  .pop { animation: pop 1.2s ease-in-out infinite; } @keyframes pop { 0%,100% { transform: scale(1); } 25% { transform: scale(1.3); } 45% { transform: scale(.92); } }
+
+  /* 17 tip */
+  .tip { position: absolute; left: 14px; right: 14px; bottom: 26px; border-radius: 20px; padding: 14px; background: #111; border: 1px solid rgba(228,250,26,.35); box-shadow: 0 -10px 40px rgba(228,250,26,.08); }
+  .dots { display: flex; gap: 5px; } .dots i { width: 6px; height: 6px; border-radius: 3px; background: #444; } .dots i.on { width: 18px; background: var(--lime); }
+</style>
+</head>
+<body>
+<p class="top"><b>Glix · top picks from the UI library scout</b> — every mockup is animated and loops (open in a browser), using Glix's own black + lime, glass and real posters. Tag = my recommendation: <b>BUILD</b> now, <b>LATER</b> worth it after the first wave, <b>MAYBE</b> nice but optional. Sources: Motion Primitives, Magic UI, Cult UI, Aceternity, React Bits, Animate UI, Skiper, Fancy Components — rebuilt in Reanimated/SVG/expo-blur, no new packages.</p>
+<div class="grid" id="grid"></div>
+<script>
+const P = 'https://image.tmdb.org/t/p/w342', B = 'https://image.tmdb.org/t/p/w780';
+const bb = '/anFx9aTOOYqgS3v7x3R84Kz67ly.jpg', tang = '/1VC3sEFxYXYDqQUCAnvWfUsYg1s.jpg', arc = '/87C0wecB8bHb1PsrKBI4kJiEkgV.jpg', x4 = '/dqZENchTd7lp5zht7BdlqM7RBhD.jpg', cher = '/hlLXt2tOPT6RRnjiUmoxyG1LTFi.jpg';
+const dune = '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg', inter = '/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', opp = '/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg', spider = '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg';
+const duneB = '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg', interB = '/xJHokMbljvjADYdit5fK5VQsXEG.jpg', oppB = '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg';
+const all = [bb, tang, arc, x4, cher, dune, inter, opp, spider];
+const bg = (p, base = P) => `background-image:url(${base}${p})`;
+const still = location.search.includes('still'); if (still) document.body.classList.add('still');
+const loop = (fn, on, off, ms = 2600) => { if (still) return fn(true); let s = false; fn(false); setInterval(() => { s = !s; fn(s); }, s ? on : ms); };
+
+const items = [
+  [1, 'Dynamic Island toast', 'BUILD', 'Mark watched / add to list / review saved. Replaces Snackbar look; Undo stays.', `
+    <div class="hdr" style="${bg(duneB, B)}"></div>
+    <div class="island" id="isl"><div class="poster" style="${bg(bb)}"></div><div style="flex:1"><div style="font-size:12.5px;font-weight:800">Breaking Bad</div><div style="font-size:11px;color:var(--t2)">S2 · E5 watched</div></div><div class="chk">✓</div><div style="color:var(--lime);font-size:12px;font-weight:800">Undo</div></div>
+    <div class="pad" style="top:170px"><div class="t1">Breaking Bad</div><div class="meta">Season 2 · 13 episodes</div>
+      ${[4,5,6].map(n => `<div class="glass" style="display:flex;align-items:center;gap:10px;padding:10px;margin-top:10px"><div style="flex:1"><div style="font-size:12.5px;font-weight:700">Episode ${n}</div><div style="font-size:10.5px;color:var(--t3)">47 min</div></div><div style="width:26px;height:26px;border-radius:13px;${n<6?'background:var(--lime);color:#000':'border:2px solid var(--t3)'};display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px">${n<6?'✓':''}</div></div>`).join('')}</div>`,
+    (s) => document.getElementById('isl').classList.toggle('on', s)],
+  [2, 'Quick Peek (long-press)', 'BUILD', 'Long-press any poster: lift, haptic, morph into a mini detail card with actions.', `
+    <div class="pgrid">${all.map(p => `<div class="poster" style="${bg(p)}"></div>`).join('')}</div>
+    <div class="peek" id="peek"><div class="bd" style="${bg(interB, B)}"></div><div style="padding:14px">
+      <div class="t1" style="font-size:18px">Interstellar</div><div class="meta">2014 · 2h 49m · Sci-Fi</div>
+      <div style="margin:12px 0 6px;font-size:11px;color:var(--t2)">In your watchlist · not watched</div><div class="bar"><i style="width:0%"></i></div>
+      <div class="row" style="margin-top:14px"><span class="btn lime" style="flex:1">✓ Mark watched</span><span class="btn ghost">＋ List</span></div></div></div>`,
+    (s) => document.getElementById('peek').classList.toggle('on', s)],
+  [3, 'Swipe deck · Tonight\'s pick', 'LATER', 'New Discover mode: right = watchlist, left = skip. Needs a product decision first.', `
+    <div style="position:absolute;top:24px;left:0;right:0;text-align:center"><span class="ey">TONIGHT'S PICK</span></div>
+    <div class="deck"><div class="poster" style="${bg(opp)};transform:rotate(-5deg) translateY(10px) scale(.94)"></div><div class="poster" style="${bg(arc)};transform:rotate(4deg) translateY(5px) scale(.97)"></div><div class="poster" id="top3" style="${bg(dune)}"><div class="stamp">WATCHLIST</div></div></div>
+    <div style="position:absolute;bottom:40px;left:0;right:0;display:flex;justify-content:center;gap:26px"><div class="rbtn glass">✕</div><div class="rbtn" style="background:var(--lime);color:#000">✓</div></div>`,
+    (s) => document.getElementById('top3').classList.toggle('go', s)],
+  [4, 'Highlighter draw-in', 'BUILD', 'Light theme verdicts + End Credits hero text: the lime marker sweeps in.', `
+    <div class="paper"><div class="ey" style="color:#434F08">YOUR REVIEW</div><div style="margin-top:8px"><span class="hl" id="hl"><span>Loved it</span></span></div>
+      <div style="font-size:30px;letter-spacing:6px;margin-top:6px">★★★★<span style="opacity:.25">★</span></div>
+      <div style="margin-top:40px" class="ey" ><span style="color:#434F08">END CREDITS · 2026</span></div>
+      <div style="font-size:30px;font-weight:900;letter-spacing:-1px;margin-top:8px;line-height:1.15">You watched<br><span class="hl" id="hl2"><span>214 hours</span></span></div></div>`,
+    (s) => { document.getElementById('hl').classList.toggle('on', s); document.getElementById('hl2').classList.toggle('on', s); }],
+  [5, 'Theme switch circle reveal', 'MAYBE', 'Tap Dark: the dark theme grows out of your finger. Lovely, but snapshot can hitch on Android.', `
+    <div class="themeWrap">${['light', 'dark'].map(t => `<div class="${t}" ${t === 'dark' ? 'id="dk"' : ''}>
+      <div style="font-size:18px;font-weight:800">Settings</div><div style="margin-top:22px;font-size:10px;font-weight:800;letter-spacing:1.5px;opacity:.55">APPEARANCE</div>
+      <div style="margin-top:8px;padding:12px;border-radius:16px;background:${t === 'dark' ? 'rgba(30,30,30,.65)' : '#FBFBF8'};border:1px solid ${t === 'dark' ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.08)'}">
+      <div style="font-size:13px;font-weight:700">${t === 'dark' ? '☾ Dark' : '☀ Light'}</div>
+      <div class="seg" style="background:${t === 'dark' ? '#1c1c1c' : '#E4E5E0'}"><span>System</span><span ${t === 'light' ? 'style="background:#E4FA1A;color:#000"' : ''}>Light</span><span ${t === 'dark' ? 'style="background:#E4FA1A;color:#000"' : ''}>Dark</span></div>
+      <div style="font-size:11px;margin-top:10px;opacity:.6">${t === 'dark' ? "You're seeing Glix the way it was designed." : 'Glix is made for the dark · Try it'}</div></div></div>`).join('')}</div>`,
+    (s) => document.getElementById('dk').classList.toggle('on', s)],
+  [6, 'Rolling digits for stats', 'BUILD', 'Reuse our RollingText for hours / episodes / streak instead of CountUp ticking.', `
+    <div class="pad" style="top:60px"><div class="ey">THIS YEAR</div>
+      <div class="glass" style="padding:16px;margin-top:10px"><div style="display:flex;align-items:baseline;gap:6px"><span class="num" id="n1"></span><span style="font-size:18px;font-weight:800">hours</span></div><div class="meta">watched in 2026</div></div>
+      <div class="row" style="margin-top:10px">${['EPISODES', 'STREAK'].map((l, i) => `<div class="glass" style="flex:1;padding:12px"><span class="num" id="n${i + 2}" style="font-size:30px;height:34px;line-height:34px;color:#fff"></span><div class="meta">${l}</div></div>`).join('')}</div></div>`,
+    (s) => { roll('n1', s ? '214' : '198'); roll('n2', s ? '186' : '179'); roll('n3', s ? '12' : '11'); }],
+  [7, 'Spoilers that unscramble', 'BUILD', 'Tap a hidden unwatched title in SpoilerOverlay: it decrypts letter by letter.', `
+    <div class="pad" style="top:56px"><div class="t1" style="font-size:17px">Season 5</div><div class="meta">Breaking Bad</div>
+      ${[['E13', 'To\'hajiilee', 1], ['E14', 'Ozymandias', 0], ['E15', 'Granite State', 2]].map(([e, t, k]) => `<div class="glass ep" style="margin-top:10px"><div class="th" style="${bg(duneB, B)};${k ? 'filter:blur(8px)' : ''}"></div><div><div style="font-size:10.5px;color:var(--t3)">${e}</div><div class="mono" style="font-size:13px;font-weight:700" ${k === 0 ? 'id="scr"' : ''}>${k === 1 ? t : '▒▒▒▒▒▒▒▒▒▒'}</div></div></div>`).join('')}</div>`,
+    (s) => scramble('scr', s ? 'Ozymandias' : null)],
+  [8, 'Tilt + glare badge', 'LATER', 'BadgeUnlockModal / Achievements: drag to tilt, lime glare follows.', `
+    <div style="position:absolute;top:30px;left:0;right:0;text-align:center"><span class="ey">BADGE UNLOCKED</span></div>
+    <div class="stage"><div class="badge"><div class="glare"></div><div style="font-size:54px">🏆</div><div style="font-size:17px;font-weight:900">Night Owl</div><div style="font-size:11px;color:var(--t2);text-align:center;padding:0 14px">40% of your watching after 10 pm</div></div></div>
+    <div style="position:absolute;bottom:40px;left:0;right:0;text-align:center"><span class="btn lime">Share badge</span></div>`, null],
+  [9, 'Border beam', 'BUILD', 'One lime light running around the single most important card, e.g. Airs today.', `
+    <div class="pad" style="top:56px"><div class="ey">UPCOMING</div><div class="t1" style="font-size:17px;margin-top:6px">Today</div>
+      <div class="beam" style="margin-top:10px"><div><div class="poster" style="${bg(arc)};width:58px;height:87px"></div><div><div style="font-size:10px;font-weight:800;color:var(--lime);letter-spacing:1.5px">AIRS TODAY · 9:00 PM</div><div style="font-size:15px;font-weight:800;margin-top:4px">Arcane</div><div class="meta">S3 · E1 · Premiere</div></div></div></div>
+      <div class="t1" style="font-size:17px;margin-top:18px">Tomorrow</div>
+      <div class="glass" style="margin-top:10px;padding:12px;display:flex;gap:10px"><div class="poster" style="${bg(tang)};width:58px;height:87px"></div><div><div style="font-size:15px;font-weight:800">When Life Gives You Tangerines</div><div class="meta">E9</div></div></div></div>`, null],
+  [10, 'Edge fade + progressive blur', 'BUILD', 'Rails fade softly at the edges; header blur deepens as content scrolls under.', `
+    <div class="pblur"></div><div style="position:absolute;top:14px;left:14px;z-index:5;font-size:17px;font-weight:800">Shows</div>
+    <div style="position:absolute;top:40px;left:0;right:0">${all.slice(0, 3).map(p => `<div class="poster" style="${bg(p)};height:60px;margin:0 14px 6px;border-radius:10px;background-position:center 20%"></div>`).join('')}</div>
+    <div style="position:absolute;top:250px;left:0;right:0"><div style="padding:0 14px 8px;font-size:13px;font-weight:800">Continue watching</div><div class="rail">${all.map(p => `<div class="poster" style="${bg(p)}"></div>`).join('')}</div></div>
+    <div style="position:absolute;top:420px;left:14px;right:14px;font-size:10.5px;color:var(--t3)">↑ blurred header &nbsp; · &nbsp; ← soft rail edges →</div>`, null],
+  [11, 'Timeline with tracing beam', 'MAYBE', 'History / a show\'s watch log: a lime line fills as you scroll past what you watched.', `
+    <div style="position:absolute;top:22px;left:14px"><div class="t1" style="font-size:17px">History</div></div>
+    <div class="tl" id="tl"><i></i></div>
+    ${[[bb, 'Breaking Bad', 'S5 · E14 · Nov 30', 1], [dune, 'Dune: Part Two', 'Film · Nov 28', 1], [arc, 'Arcane', 'S2 · E9 · Nov 24', 1], [cher, 'Chernobyl', 'E5 · Nov 20', 0]].map(([p, t, m, lit], i) => `<div class="node ${lit ? 'lit' : ''}" style="top:${86 + i * 100}px"><div class="dot"></div><div class="poster" style="${bg(p)};width:46px;height:69px"></div><div><div style="font-size:13px;font-weight:800">${t}</div><div class="meta">${m}</div></div></div>`).join('')}`,
+    (s) => document.getElementById('tl').classList.toggle('on', s)],
+  [12, 'Folder-style lists', 'MAYBE', 'Lists index: each list a folder, three posters fan out on press.', `
+    <div style="position:absolute;top:22px;left:14px"><div class="t1" style="font-size:17px">My Lists</div></div>
+    ${[[[dune, inter, opp], 'Mind-benders', 18, 30, 'f1'], [[bb, cher, x4], 'Crime nights', 154, 30, 'f2'], [[arc, spider, tang], 'Comfort rewatch', 18, 230, 'f3'], [[tang, arc, bb], 'Watch with Mom', 154, 230, 'f4']].map(([ps, n, x, y, id]) => `<div class="folder" id="${id}" style="left:${x}px;top:${y + 100}px"><div class="back"></div>${ps.map((p, i) => `<div class="poster p${i + 1}" style="${bg(p)}"></div>`).join('')}<div class="front">${n}<span style="font-weight:600;color:var(--t3);font-size:9.5px">${ps.length * 4} titles</span></div></div>`).join('')}`,
+    (s) => document.getElementById('f1').classList.toggle('on', s)],
+  [13, 'Smooth-height accordion / sheets', 'BUILD', 'Season expand and multi-step sheets spring to their new height instead of jumping.', `
+    <div class="pad" style="top:40px"><div class="t1" style="font-size:17px;margin-bottom:12px">Seasons</div>
+      ${[1, 2, 3].map(n => `<div class="acc glass" ${n === 2 ? 'id="acc"' : ''}><div class="h"><span>Season ${n}</span><span style="color:var(--t3);font-size:11px">${n === 1 ? '7/7 ✓' : n === 2 ? '5/13' : '0/13'}</span></div>
+        <div class="b">${n === 2 ? [4, 5, 6, 7].map(e => `<div style="display:flex;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--line);font-size:12px"><span>Episode ${e}</span><span style="color:${e < 6 ? 'var(--lime)' : 'var(--t3)'}">${e < 6 ? '✓' : '○'}</span></div>`).join('') : ''}</div></div>`).join('')}</div>`,
+    (s) => document.getElementById('acc').classList.toggle('on', s)],
+  [14, 'Rotating search placeholder', 'BUILD', 'Search bar cycles through trending titles so it never looks empty.', `
+    <div class="pad" style="top:40px"><div class="t1" style="font-size:17px;margin-bottom:12px">Search</div>
+      <div class="search glass"><span>⌕</span><div class="ph"><div id="ph">${['Search Severance…', 'Search Dune: Part Two…', 'Search The Bear…', 'Search Arcane…'].map(t => `<span>${t}</span>`).join('')}</div></div></div>
+      <div style="margin-top:20px" class="ey">TRENDING</div><div class="row" style="margin-top:10px;flex-wrap:wrap">${all.slice(0, 6).map(p => `<div class="poster" style="${bg(p)};width:78px;height:117px"></div>`).join('')}</div></div>`,
+    null],
+  [15, 'Lime spark on the tick', 'BUILD', 'Marking an episode watched bursts a tiny ring of lime sparks + haptic.', `
+    <div class="pad" style="top:56px"><div class="t1" style="font-size:17px">Arcane · Season 2</div>
+      ${[7, 8, 9].map(n => `<div class="glass" style="display:flex;align-items:center;gap:10px;padding:12px;margin-top:10px"><div style="flex:1"><div style="font-size:13px;font-weight:700">Episode ${n}</div><div style="font-size:10.5px;color:var(--t3)">41 min</div></div>
+        <div class="spark ${n < 8 ? 'on' : ''}" ${n === 8 ? 'id="spk"' : ''}><div class="c">✓</div>${Array.from({ length: 8 }, (_, k) => { const a = k * Math.PI / 4; return `<i style="--x:${Math.round(Math.cos(a) * 22)}px;--y:${Math.round(Math.sin(a) * 22)}px;rotate:${k * 45 - 90}deg"></i>`; }).join('')}</div></div>`).join('')}</div>`,
+    (s) => { const e = document.getElementById('spk'); e.classList.remove('on'); if (s) { void e.offsetWidth; e.classList.add('on'); } }],
+  [16, 'Animated Lucide icons', 'LATER', 'Tab bar + toggles: bell rings, bookmark drops, heart pops. Same lucide paths.', `
+    <div class="hdr" style="${bg(oppB, B)};height:300px"></div>
+    <div class="pad" style="top:250px"><div class="t1">Oppenheimer</div><div class="meta">2023 · 3h 0m</div>
+      <div class="row" style="margin-top:14px">${[['drop', '<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>'], ['pop', '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>'], ['ring', '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>']].map(([a, d], i) => `<div class="ic ${i === 0 ? 'on' : ''} glass" style="border-radius:22px"><svg class="${a}" viewBox="0 0 24 24">${d}</svg></div>`).join('')}</div></div>
+    <div class="tabbar glass">${['<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', '<rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/>', '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'].map((d, i) => `<div class="ic ${i === 1 ? 'on' : ''}"><svg class="${i === 1 ? 'drop' : ''}" viewBox="0 0 24 24">${d}</svg></div>`).join('')}</div>`, null],
+  [17, 'One-time "New" tips', 'BUILD', 'Small dismissible card that walks through a new feature once (review share, End Credits).', `
+    <div class="hdr" style="${bg(duneB, B)}"></div>
+    <div class="pad" style="top:170px"><div class="t1">Dune: Part Two</div><div class="meta">2024 · Sci-Fi</div>
+      <div class="glass" style="margin-top:12px;padding:12px"><div class="ey">YOUR REVIEW</div><div style="font-size:22px;font-weight:900;color:var(--lime);margin-top:4px">Loved it</div><div style="color:var(--lime);font-size:22px;letter-spacing:4px">★★★★☆</div></div></div>
+    <div class="tip"><div style="display:flex;justify-content:space-between;align-items:center"><span class="ey">NEW</span><span style="color:var(--t3)">✕</span></div>
+      <div style="font-size:15px;font-weight:800;margin-top:6px">Share your review as a story</div><div style="font-size:11.5px;color:var(--t2);margin-top:4px;line-height:1.4">Pick Poster, Card or Ticket and post it to Instagram in one tap.</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><div class="dots"><i class="on"></i><i></i><i></i></div><span class="btn lime" style="height:30px">Next</span></div></div>`, null],
+];
+
+document.getElementById('grid').innerHTML = items.map(([n, t, tag, p, html]) => `<div class="item"><h2><i>${n}</i>${t}<span class="tag ${tag === 'BUILD' ? 'yes' : tag === 'LATER' ? 'later' : 'maybe'}">${tag}</span></h2><p>${p}</p><div class="phone">${html}</div></div>`).join('');
+
+function roll(id, value) {
+  const el = document.getElementById(id);
+  if (!el.children.length || el.children.length !== value.length) el.innerHTML = value.split('').map(() => `<div class="col">${'0123456789'.split('').map(d => `<span>${d}</span>`).join('')}</div>`).join('');
+  const h = el.getBoundingClientRect().height || 58;
+  [...el.children].forEach((c, i) => { c.style.transform = `translateY(${-Number(value[i]) * h}px)`; });
+}
+let scrT;
+function scramble(id, target) {
+  const el = document.getElementById(id); clearInterval(scrT);
+  if (!target) { el.textContent = '▒▒▒▒▒▒▒▒▒▒'; return; }
+  const glyphs = '!<>-_\\/[]{}=+*^?#ABCDEFGHJKLMNPQRSTUVWXYZ'; let f = 0;
+  const tick = () => { el.textContent = target.split('').map((ch, i) => i < f / 2 ? ch : glyphs[Math.floor(Math.random() * glyphs.length)]).join(''); el.style.color = f / 2 >= target.length ? 'var(--lime)' : '#fff'; f++; if (f / 2 > target.length) clearInterval(scrT); };
+  if (still) { f = 999; tick(); return; }
+  scrT = setInterval(tick, 45);
+}
+let phI = 0;
+setInterval(() => { phI = (phI + 1) % 4; document.getElementById('ph').style.transform = `translateY(${-phI * 20}px)`; }, still ? 1e9 : 1800);
+items.forEach(([, , , , , fn]) => fn && loop(fn, 2200, 0, 2600));
+</script>
+</body>
+</html>

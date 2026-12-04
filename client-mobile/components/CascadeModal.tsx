@@ -33,6 +33,8 @@ interface CascadeModalProps {
   previousCount: number;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Backdrop tap or Android back: close without answering. */
+  onDismiss: () => void;
   /** "Never for this show" — persists a per-show preference so this
    *  modal stops appearing for future watch-toggles on this show.
    *  Optional so any existing caller that doesn't pass it just doesn't
@@ -47,6 +49,7 @@ export default function CascadeModal({
   previousCount,
   onConfirm,
   onCancel,
+  onDismiss,
   onNeverForThisShow,
 }: CascadeModalProps) {
   const { theme } = useAppTheme();
@@ -75,10 +78,10 @@ export default function CascadeModal({
   if (!visible) return null;
 
   return (
-    <Modal transparent animationType="none" visible={visible} onRequestClose={onCancel}>
+    <Modal transparent animationType="none" visible={visible} onRequestClose={onDismiss}>
       <View style={styles.root}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} />
+          <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} accessibilityLabel="Close without marking" />
         </Animated.View>
 
         <Animated.View style={[styles.sheet, { backgroundColor: c.glassFill, borderColor: c.hairline }, sheetStyle]}>

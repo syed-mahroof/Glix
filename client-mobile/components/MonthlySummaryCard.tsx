@@ -38,10 +38,6 @@ export default function MonthlySummaryCard({ item }: MonthlySummaryCardProps) {
               <Text style={[styles.statValue, { color: c.textPrimary }]}>{item.episodes_watched}</Text>
               <Text style={[styles.statLabel, { color: c.textTertiary }]}>Episodes</Text>
             </View>
-            <View style={styles.stat}>
-              <Text style={[styles.statValue, { color: c.textPrimary }]}>{item.shows_finished}</Text>
-              <Text style={[styles.statLabel, { color: c.textTertiary }]}>Finished</Text>
-            </View>
             {item.top_genre ? (
               <View style={styles.stat}>
                 <Text style={[styles.statValue, { color: c.textPrimary }]} numberOfLines={1}>{item.top_genre}</Text>

@@ -79,7 +79,7 @@ export default function EditProfileSheet({
         <SafeAreaView style={[styles.sheet, { backgroundColor: c.bg, borderColor: c.hairline }]} edges={['bottom']}>
           <View style={styles.header}>
             <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Edit Profile</Text>
-            <PressableScale onPress={onClose} hitSlop={8}>
+            <PressableScale accessibilityLabel="Close" onPress={onClose} hitSlop={8}>
               <X color={c.textPrimary} size={22} />
             </PressableScale>
           </View>

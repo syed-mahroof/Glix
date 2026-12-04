@@ -113,6 +113,8 @@ interface PaginatedResponse<T> {
   results: T[];
 }
 
+let userSearchSeq = 0;
+
 function usernameKey(username: string) {
   return username.toLowerCase();
 }
@@ -146,7 +148,7 @@ interface SocialStoreState {
   fetchProfile: (username: string) => Promise<void>;
   fetchFollowers: (username: string) => Promise<void>;
   fetchFollowing: (username: string) => Promise<void>;
-  toggleFollow: (username: string) => Promise<boolean>;
+  toggleFollow: (username: string, isFollowing?: boolean) => Promise<boolean>;
   fetchActivityFeed: (page?: number) => Promise<void>;
 }
 
@@ -173,6 +175,7 @@ export const useSocialStore = create<SocialStoreState>()(
   error: null,
 
   searchUsers: async (query) => {
+    const seq = ++userSearchSeq;
     const q = query.trim();
     if (q.length < 2) {
       set({ searchResults: [], isSearching: false, searchError: null });
@@ -183,13 +186,18 @@ export const useSocialStore = create<SocialStoreState>()(
       const response = await api.get<PaginatedResponse<PublicUser>>('/users/search/', {
         params: { q },
       });
+      if (seq !== userSearchSeq) return; // an older, slower search: drop it
       set({ searchResults: response.data.results, isSearching: false });
     } catch (error) {
+      if (seq !== userSearchSeq) return;
       set({ searchError: extractErrorMessage(error), isSearching: false });
     }
   },
 
-  clearSearch: () => set({ searchResults: [], searchError: null }),
+  clearSearch: () => {
+    userSearchSeq += 1;
+    set({ searchResults: [], searchError: null });
+  },
 
   fetchProfile: async (username) => {
     set({ isLoadingProfile: true, error: null });
@@ -230,7 +238,7 @@ export const useSocialStore = create<SocialStoreState>()(
     }
   },
 
-  toggleFollow: async (username) => {
+  toggleFollow: async (username, isFollowing) => {
     const key = usernameKey(username);
     const state = get();
 
@@ -264,7 +272,9 @@ export const useSocialStore = create<SocialStoreState>()(
       }));
     };
 
+    // The caller's visible state wins; the cache guess is the fallback.
     const wasFollowing =
+      isFollowing ??
       state.profiles[key]?.is_following ??
       state.searchResults.find((u) => usernameKey(u.username) === key)?.is_following ??
       false;
@@ -275,6 +285,8 @@ export const useSocialStore = create<SocialStoreState>()(
       const response = await api.post<{ username: string; following: boolean; follower_count: number }>(
         `/users/${username}/follow/`
       );
+      // The endpoint flips, so the server answer is the truth for every row.
+      if (response.data.following === wasFollowing) applyOptimistic(response.data.following, 0);
       set((s) => ({
         profiles: s.profiles[key]
           ? {

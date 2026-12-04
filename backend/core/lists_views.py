@@ -10,14 +10,24 @@ profile_views.py/search_views.py, rather than growing that already
 
 from collections import defaultdict
 
+from django.db import transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import status
+from django.utils import timezone
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.models import CachedShow, CustomList, CustomListItem, MovieCache
+from core.dates import has_released
+from core.models import CachedShow, CustomList, CustomListItem, MovieCache, TheaterVisit
 from core.serializers import CustomListItemSerializer, CustomListSerializer
+from core.theater_views import log_theater_visit
+
+
+def _parse_bool(value) -> bool:
+    """JSON true/false, or "true"/"false"/1/0 from other clients; junk is a 400.
+    (bool("false") is True, which made lists private by mistake.)"""
+    return serializers.BooleanField().to_internal_value(value)
 
 
 def _build_cover_map(items):
@@ -100,7 +110,7 @@ class CustomListsView(APIView):
             user=request.user,
             name=name[:100],
             description=(request.data.get("description") or "").strip()[:280],
-            is_private=request.data.get("is_private", True),
+            is_private=_parse_bool(request.data.get("is_private", True)),
         )
         serializer = CustomListSerializer(
             custom_list,
@@ -148,7 +158,7 @@ class CustomListDetailView(APIView):
         if "description" in request.data:
             custom_list.description = (request.data.get("description") or "").strip()[:280]
         if "is_private" in request.data:
-            custom_list.is_private = bool(request.data.get("is_private"))
+            custom_list.is_private = _parse_bool(request.data.get("is_private"))
         custom_list.save()
 
         serializer = CustomListSerializer(
@@ -227,3 +237,81 @@ class CustomListMembershipView(APIView):
             ).values_list("list_id", flat=True)
         )
         return Response({"list_ids": list_ids}, status=status.HTTP_200_OK)
+
+
+class CustomListItemCopyView(APIView):
+    """
+    POST /api/lists/items/copy/
+    Body: {"items": [{"media_type": "movie"|"tv", "tmdb_id": <int>}, ...],
+           "list_ids": [<int>, ...], "to_theater"?: bool}
+
+    Copies items into each target list (items already there are skipped),
+    and with to_theater, logs one undated theater visit for each movie that
+    has none yet (unreleased movies are skipped and counted). Returns
+    {"copied": {list_id: added}, "theater_added": n, "skipped_unreleased": n}.
+    """
+
+    permission_classes = [IsAuthenticated]
+    MAX_ITEMS = 500
+
+    def post(self, request):
+        raw_items = request.data.get("items")
+        raw_list_ids = request.data.get("list_ids") or []
+        to_theater = request.data.get("to_theater") is True
+        if not isinstance(raw_items, list) or not raw_items or len(raw_items) > self.MAX_ITEMS                 or not isinstance(raw_list_ids, list) or (not raw_list_ids and not to_theater):
+            return Response(
+                {"detail": f"Send 1-{self.MAX_ITEMS} items and at least one list or to_theater."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            pairs = {(i["media_type"], int(i["tmdb_id"])) for i in raw_items}
+            list_ids = {int(x) for x in raw_list_ids}
+        except (KeyError, TypeError, ValueError):
+            return Response({"detail": "Each item needs media_type and tmdb_id."}, status=status.HTTP_400_BAD_REQUEST)
+        if any(media_type not in CustomListItem.MediaType.values for media_type, _ in pairs):
+            return Response({"detail": "media_type must be 'movie' or 'tv'."}, status=status.HTTP_400_BAD_REQUEST)
+
+        targets = list(CustomList.objects.filter(user=request.user, pk__in=list_ids))
+        if len(targets) != len(list_ids):
+            return Response({"detail": "List not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        existing = set(
+            CustomListItem.objects.filter(list__in=targets).values_list("list_id", "media_type", "tmdb_id")
+        )
+        new_items = [
+            CustomListItem(list=target, media_type=media_type, tmdb_id=tmdb_id)
+            for target in targets
+            for media_type, tmdb_id in pairs
+            if (target.id, media_type, tmdb_id) not in existing
+        ]
+        copied = {str(target.id): 0 for target in targets}
+        for item in new_items:
+            copied[str(item.list_id)] += 1
+
+        theater_added = skipped_unreleased = 0
+        with transaction.atomic():
+            # ignore_conflicts covers a race with a concurrent toggle.
+            CustomListItem.objects.bulk_create(new_items, ignore_conflicts=True)
+            touched = [int(list_id) for list_id, n in copied.items() if n]
+            if touched:
+                CustomList.objects.filter(pk__in=touched).update(updated_at=timezone.now())
+
+            if to_theater:
+                movie_ids = {tmdb_id for media_type, tmdb_id in pairs if media_type == "movie"}
+                logged = set(
+                    TheaterVisit.objects.filter(user=request.user, movie_id__in=movie_ids)
+                    .values_list("movie_id", flat=True)
+                )
+                # ponytail: one log_theater_visit per movie (keeps badge/cache
+                # signals firing); bounded by MAX_ITEMS.
+                for movie in MovieCache.objects.filter(pk__in=movie_ids - logged):
+                    if not has_released(movie.release_date):
+                        skipped_unreleased += 1
+                        continue
+                    log_theater_visit(request.user, movie, {})
+                    theater_added += 1
+
+        return Response(
+            {"copied": copied, "theater_added": theater_added, "skipped_unreleased": skipped_unreleased},
+            status=status.HTTP_200_OK,
+        )

@@ -17,6 +17,7 @@ against RewatchEpisodeState instead.
 
 from django.db import transaction
 from django.db.models import F, Max
+from django.db.models.functions import Greatest
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -112,8 +113,8 @@ class ShowRewatchDetailView(APIView):
             runtime_delta = sum(state.episode.runtime_minutes for state in ticked)
             if runtime_delta:
                 UserProfile.objects.filter(pk=profile.pk).update(
-                    total_time_watched=F("total_time_watched") - runtime_delta,
-                    total_rewatch_time_watched=F("total_rewatch_time_watched") - runtime_delta,
+                    total_time_watched=Greatest(F("total_time_watched") - runtime_delta, 0),
+                    total_rewatch_time_watched=Greatest(F("total_rewatch_time_watched") - runtime_delta, 0),
                 )
                 profile.refresh_from_db(fields=["total_time_watched", "total_rewatch_time_watched"])
                 _clamp_profile_counters(profile)
@@ -210,8 +211,8 @@ class RewatchEpisodeToggleView(APIView):
             if existing is not None:
                 existing.delete()
                 UserProfile.objects.filter(pk=profile.pk).update(
-                    total_time_watched=F("total_time_watched") - episode.runtime_minutes,
-                    total_rewatch_time_watched=F("total_rewatch_time_watched") - episode.runtime_minutes,
+                    total_time_watched=Greatest(F("total_time_watched") - episode.runtime_minutes, 0),
+                    total_rewatch_time_watched=Greatest(F("total_rewatch_time_watched") - episode.runtime_minutes, 0),
                 )
                 if active.completed_at is not None:
                     active.completed_at = None
@@ -296,8 +297,8 @@ class MovieRewatchCreateView(APIView):
             profile, _ = UserProfile.objects.select_for_update().get_or_create(user=request.user)
             most_recent.delete()
             UserProfile.objects.filter(pk=profile.pk).update(
-                total_time_watched=F("total_time_watched") - movie.runtime_minutes,
-                total_rewatch_time_watched=F("total_rewatch_time_watched") - movie.runtime_minutes,
+                total_time_watched=Greatest(F("total_time_watched") - movie.runtime_minutes, 0),
+                total_rewatch_time_watched=Greatest(F("total_rewatch_time_watched") - movie.runtime_minutes, 0),
             )
             profile.refresh_from_db(fields=["total_time_watched", "total_rewatch_time_watched"])
             _clamp_profile_counters(profile)

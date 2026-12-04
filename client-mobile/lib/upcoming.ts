@@ -190,11 +190,10 @@ export function buildUpcomingItems(entries: WatchlistEntry[], now: Date = new Da
   // Sorted by resolved air instant rather than the raw airDate string, so an
   // exact airDateTime (or a broadcast slot) can correctly order two items
   // that share a calendar date but not a time — the raw string alone can't.
-  return items.sort(
-    (a, b) =>
-      resolveAirInstant(a.airDate, a.airDateTime, a.airsTime, a.airsTimezone).getTime() -
-      resolveAirInstant(b.airDate, b.airDateTime, b.airsTime, b.airsTimezone).getTime()
-  );
+  // Each instant is resolved once, not twice per comparison (this runs on
+  // every watchlist change, i.e. every tick-mark).
+  const instants = new Map(items.map((item) => [item, resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone).getTime()]));
+  return items.sort((a, b) => instants.get(a)! - instants.get(b)!);
 }
 
 /** Discriminated union feeding the UPCOMING tab's List/Grid FlashList

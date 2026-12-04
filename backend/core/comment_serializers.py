@@ -37,7 +37,6 @@ class CommentSerializer(serializers.ModelSerializer):
     """
 
     user = serializers.SerializerMethodField()
-    body = serializers.SerializerMethodField()
     like_count = serializers.SerializerMethodField()
     reply_count = serializers.SerializerMethodField()
     is_liked_by_user = serializers.SerializerMethodField()
@@ -72,8 +71,11 @@ class CommentSerializer(serializers.ModelSerializer):
     def get_user(self, obj: Comment):
         return CommentAuthorSerializer(obj).data
 
-    def get_body(self, obj: Comment) -> str:
-        return "[This comment was deleted]" if obj.is_deleted else obj.body
+    def to_representation(self, obj: Comment):
+        data = super().to_representation(obj)
+        if obj.is_deleted:
+            data["body"] = "[This comment was deleted]"
+        return data
 
     def get_like_count(self, obj: Comment) -> int:
         annotated = getattr(obj, "like_count_annotated", None)
@@ -114,6 +116,12 @@ class CommentSerializer(serializers.ModelSerializer):
                     "Exactly one of 'show' or 'episode' is required for a top-level comment."
                 )
         return attrs
+
+    def update(self, instance, validated_data):
+        # An edit can change the text, never where the comment lives.
+        for key in ("show", "episode", "parent"):
+            validated_data.pop(key, None)
+        return super().update(instance, validated_data)
 
 
 class CommentReportSerializer(serializers.ModelSerializer):

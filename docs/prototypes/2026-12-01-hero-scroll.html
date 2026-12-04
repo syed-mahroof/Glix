@@ -1,0 +1,149 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Discover wash, scroll transition options</title>
+<style>
+  :root { --lime: #E4FA1A; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #fff; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 14px; }
+  .opts { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .opts button { background: #2a2a2a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 14px; padding: 6px 11px; font-size: 12px; cursor: pointer; }
+  .opts button.on { background: var(--lime); color: #000; border-color: var(--lime); }
+  .note { font-size: 12px; color: #aaa; max-width: 360px; line-height: 1.4; margin-bottom: 10px; min-height: 48px; }
+  .phone { width: 360px; height: 740px; position: relative; overflow: hidden; background: #000; border-radius: 30px; border: 5px solid #222; }
+  .bg { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; will-change: transform, opacity; }
+  .blur { position: absolute; background-size: cover; background-position: center; filter: blur(22px); }
+  .scroller { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroller::-webkit-scrollbar { display: none; }
+  .content { position: relative; }
+  .photo { position: relative; height: 450px; background-size: cover; background-position: center; }
+  .cap { position: absolute; left: 18px; right: 18px; bottom: 28px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 1px; padding: 5px 10px; border-radius: 9px; background: rgba(0,0,0,.45); margin-bottom: 8px; }
+  .title { font-size: 30px; font-weight: 800; line-height: 1.05; text-shadow: 0 2px 10px rgba(0,0,0,.5); }
+  .ov { font-size: 13px; color: rgba(255,255,255,.82); margin-top: 8px; }
+  .btnrow { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .btn { padding: 11px 22px; border-radius: 22px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.12); font-size: 14px; font-weight: 700; }
+  .dots { display: flex; gap: 5px; } .dots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.6); } .dots i.on { width: 18px; background: var(--lime); }
+  h3 { font-size: 20px; font-weight: 800; margin: 24px 18px 12px; }
+  .row { display: flex; gap: 10px; padding-left: 18px; overflow: hidden; }
+  .row div { width: 120px; height: 180px; border-radius: 14px; background-size: cover; background-position: center; flex: none; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 18px 120px; }
+  .grid div { height: 84px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+  .top { position: absolute; top: 0; left: 0; right: 0; padding: 30px 14px 10px; z-index: 5; transition: background .2s; }
+  .search { display: flex; gap: 8px; } .search div:first-child { flex: 1; height: 40px; border-radius: 20px; background: rgba(30,30,30,.55); backdrop-filter: blur(10px); font-size: 13px; color: #ddd; padding: 11px 16px; } .search div:last-child { width: 40px; height: 40px; border-radius: 14px; background: rgba(30,30,30,.55); }
+  .seg { margin-top: 10px; height: 44px; border-radius: 16px; background: rgba(30,30,30,.55); backdrop-filter: blur(10px); display: flex; padding: 3px; font-size: 14px; }
+  .seg span { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 13px; color: #ddd; } .seg span.on { background: var(--lime); color: #000; font-weight: 600; }
+  .tab { position: absolute; bottom: 12px; left: 18px; right: 18px; height: 56px; border-radius: 28px; background: rgba(28,28,28,.85); backdrop-filter: blur(10px); z-index: 6; }
+  .tab::after { content: ""; position: absolute; left: 50%; top: 5px; margin-left: -23px; width: 46px; height: 46px; border-radius: 23px; background: var(--lime); }
+</style>
+</head>
+<body>
+<div class="opts" id="opts"></div>
+<div class="note" id="note"></div>
+<div class="phone" id="phone">
+  <div class="bg" id="bg"></div>
+  <div class="top" id="top"><div class="search"><div>Search shows and movies…</div><div></div></div><div class="seg"><span>Shows</span><span class="on">Movies</span></div></div>
+  <div class="scroller" id="scroller"><div class="content" id="content"></div></div>
+  <div class="tab"></div>
+</div>
+<script>
+const IMG = 'https://image.tmdb.org/t/p/';
+const ART = { dune: '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg', opp: '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg', spider: '/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg' };
+const params = new URLSearchParams(location.search);
+const art = ART[params.get('art') || 'dune'];
+const big = IMG + 'w1280' + art, small = IMG + 'w300' + art;
+const H = 450;
+const POSTERS = ['/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg', '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg', '/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg'];
+const NEW = ['/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg', '/62HCnUTziyWcpDaBO2i1DX17ljH.jpg', '/74xTEgt7R36Fpooo50r9T25onhq.jpg', '/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg'];
+const GENRES = [['Action', '#b33a3a'], ['Adventure', '#b8742f'], ['Animation', '#3e6fb8'], ['Comedy', '#c9a227'], ['Crime', '#5a5a5a'], ['Drama', '#7a3fa0']];
+
+const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+// Eased black stops (smoothstep) — many stops so a long fade never bands.
+function eased(n, from = 0) { return Array.from({ length: n + 1 }, (_, i) => `rgba(0,0,0,${(from + (1 - from) * smooth(i / n)).toFixed(3)}) ${(i / n * 100).toFixed(1)}%`).join(','); }
+
+const OPTIONS = {
+  now: {
+    label: 'Now (220 px)',
+    note: 'What is built: colour runs 220 px under the photo and is black by the bottom of the For You posters. It scrolls away with the content.',
+    wash: 220, pinned: false,
+  },
+  long: {
+    label: '1 · Long eased tail',
+    note: 'Static, cheapest: the colour runs 420 px on a smoothstep curve, so it is still faintly there behind New releases and is fully black only by the genre grid. No scroll code.',
+    wash: 420, pinned: false,
+  },
+  pinned: {
+    label: '2 · Pinned ambient (Apple TV)',
+    note: 'The colour is a backdrop behind the whole page. Content scrolls over it while it dims to black over the first ~520 px of scroll and drifts up slowly, so the colour fades out as you leave the hero instead of being cut off.',
+    wash: 300, pinned: true,
+  },
+  pinnedHeader: {
+    label: '3 · Pinned + header tint (recommended)',
+    note: 'Option 2, plus the colour hands off to the top bar: once the hero scrolls away, a thin band of the film’s colour stays behind the search and Shows/Movies bar (Spotify / Apple Music header). The page below is clean black; the colour follows you.',
+    wash: 300, pinned: true, header: true,
+  },
+};
+
+const key = params.get('o') || 'pinnedHeader';
+const opt = OPTIONS[key];
+document.getElementById('opts').innerHTML = Object.entries(OPTIONS).map(([k, o]) =>
+  `<button class="${k === key ? 'on' : ''}" onclick="location.search='?o=${k}&art=${params.get('art') || 'dune'}'">${o.label}</button>`).join('');
+document.getElementById('note').textContent = opt.note;
+
+const tall = H + opt.wash + 60;
+function washLayers() {
+  // Band over the photo bottom (12 strips) is part of the photo; the wash below it.
+  let band = '';
+  for (let i = 0; i < 12; i++) {
+    const t = H - 150 + (i * 150) / 12;
+    band += `<div style="position:absolute;left:0;right:0;top:${t}px;height:${150 / 12 + 1}px;overflow:hidden"><div class="blur" style="left:-30px;right:-30px;top:${-t - 30}px;height:${tall}px;background-image:url(${small});opacity:${Math.pow((i + 1) / 12, 1.2)}"></div></div>`;
+  }
+  return band;
+}
+const washBg = `<div style="position:absolute;left:0;right:0;top:0;height:${H + opt.wash}px;overflow:hidden">
+    <div class="blur" style="left:-30px;right:-30px;top:-30px;height:${tall}px;background-image:url(${small})"></div></div>
+  <div style="position:absolute;left:0;right:0;top:${H}px;height:${opt.wash}px;background:linear-gradient(${eased(16, 0.14)})"></div>`;
+
+const hero = `<div class="photo" style="background-image:url(${big})">${washLayers()}
+  <div style="position:absolute;left:0;right:0;top:${H * .35}px;bottom:0;background:linear-gradient(transparent, rgba(0,0,0,.34) 55%, rgba(0,0,0,.3) 85%, rgba(0,0,0,.14))"></div>
+  <div class="cap"><span class="badge">MOVIE</span><div class="title">Dune: Part Two</div><div class="ov">A mythic and emotionally charged hero's journey…</div>
+  <div class="btnrow"><span class="btn">View Details</span><div class="dots">${[0,1,2,3,4].map(i => `<i class="${i===0?'on':''}"></i>`).join('')}</div></div></div></div>`;
+const rows = `<h3 style="margin-top:24px">For You</h3><div class="row">${POSTERS.map(p => `<div style="background-image:url(${IMG}w342${p})"></div>`).join('')}</div>
+  <h3>New releases</h3><div class="row">${NEW.map(p => `<div style="background-image:url(${IMG}w342${p})"></div>`).join('')}</div>
+  <h3>Browse by Genre</h3><div class="grid">${GENRES.map(([g, c]) => `<div style="background:${c}">${g}</div>`).join('')}</div>`;
+
+const bg = document.getElementById('bg');
+const content = document.getElementById('content');
+if (opt.pinned) {
+  bg.style.height = (H + opt.wash) + 'px';
+  bg.innerHTML = washBg;
+  content.innerHTML = hero + rows;
+} else {
+  // Static: wash scrolls with the page, behind the rows.
+  content.innerHTML = `<div style="position:absolute;left:0;right:0;top:0">${washBg}</div><div style="position:relative">${hero}${rows}</div>`;
+}
+// Rows overlap the wash: same −wash margin as the app (For You title 24 px under the photo).
+const tint = document.createElement('div');
+tint.style.cssText = `position:absolute;left:0;right:0;top:0;height:150px;z-index:4;opacity:0;pointer-events:none;overflow:hidden;-webkit-mask-image:linear-gradient(#000 55%, transparent);mask-image:linear-gradient(#000 55%, transparent)`;
+tint.innerHTML = `<div class="blur" style="left:-30px;right:-30px;top:-40px;height:260px;background-image:url(${small});background-position:center 75%"></div><div style="position:absolute;inset:0;background:rgba(0,0,0,.38)"></div>`;
+document.getElementById('phone').appendChild(tint);
+const scroller = document.getElementById('scroller');
+function onScroll() {
+  const y = scroller.scrollTop;
+  if (opt.pinned) {
+    // Dim to black over 520 px and drift up at 30% of scroll speed.
+    bg.style.opacity = (1 - smooth(y / 520)).toFixed(3);
+    bg.style.transform = `translateY(${(-y * 0.3).toFixed(1)}px)`;
+  }
+  if (opt.header) {
+    // Hand the colour to the top bar once the photo is mostly gone.
+    tint.style.opacity = smooth((y - (H - 260)) / 180).toFixed(3);
+  }
+}
+scroller.addEventListener('scroll', onScroll);
+const startY = Number(params.get('y') || 0);
+requestAnimationFrame(() => { scroller.scrollTop = startY; onScroll(); });
+</script>
+</body>
+</html>

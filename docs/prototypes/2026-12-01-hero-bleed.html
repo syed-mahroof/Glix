@@ -1,0 +1,178 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Discover hero bleed options</title>
+<style>
+  :root { --lime: #E4FA1A; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #fff; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+  h1 { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: #aaa; font-size: 13px; margin-bottom: 14px; }
+  .art { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  .art button { background: #2a2a2a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 16px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  .art button.on { background: var(--lime); color: #000; border-color: var(--lime); }
+  .row { display: flex; gap: 22px; flex-wrap: wrap; }
+  .col h2 { font-size: 14px; margin-bottom: 4px; }
+  .col p { font-size: 12px; color: #aaa; width: 300px; margin-bottom: 10px; line-height: 1.4; min-height: 50px; }
+
+  /* phone: 360 x 760 logical, shown at 300 wide */
+  .phone { width: 360px; height: 760px; background: #000; border-radius: 36px; overflow: hidden; position: relative; zoom: 0.84; border: 6px solid #222; }
+  .hero { position: absolute; inset: 0; }
+  .photo { position: absolute; left: 0; right: 0; top: 0; height: 450px; background-size: cover; background-position: center; }
+  .blurcopy { position: absolute; background-size: cover; background-position: center; filter: blur(20px); }
+  .top { position: absolute; top: 34px; left: 14px; right: 14px; z-index: 5; }
+  .search { display: flex; gap: 8px; }
+  .search div:first-child { flex: 1; height: 40px; border-radius: 20px; background: rgba(30,30,30,.55); backdrop-filter: blur(8px); font-size: 13px; color: #ddd; padding: 11px 16px; }
+  .search div:last-child { width: 40px; height: 40px; border-radius: 14px; background: rgba(30,30,30,.55); }
+  .seg { margin-top: 10px; height: 44px; border-radius: 16px; background: rgba(30,30,30,.55); display: flex; padding: 3px; font-size: 14px; }
+  .seg span { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 13px; color: #ddd; }
+  .seg span.on { background: var(--lime); color: #000; font-weight: 600; }
+  .cap { position: absolute; left: 18px; right: 18px; z-index: 5; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 1px; padding: 5px 10px; border-radius: 9px; background: rgba(0,0,0,.45); margin-bottom: 8px; }
+  .title { font-size: 30px; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; text-shadow: 0 2px 10px rgba(0,0,0,.5); }
+  .ov { font-size: 13px; color: rgba(255,255,255,.82); margin-top: 8px; line-height: 1.35; }
+  .btnrow { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .btn { display: inline-block; padding: 11px 22px; border-radius: 22px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.12); font-size: 14px; font-weight: 700; }
+  .dots { display: flex; gap: 5px; align-items: center; }
+  .dots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.6); display: block; }
+  .dots i.on { width: 18px; background: var(--lime); }
+  .foryou { position: absolute; left: 0; right: 0; z-index: 5; }
+  .foryou h3 { font-size: 20px; font-weight: 800; margin: 0 18px 12px; }
+  .posters { display: flex; gap: 10px; padding-left: 18px; }
+  .posters div { width: 120px; height: 180px; border-radius: 14px; background-size: cover; background-position: center; flex: none; }
+  .tab { position: absolute; bottom: 14px; left: 18px; right: 18px; height: 58px; border-radius: 29px; background: rgba(28,28,28,.85); z-index: 6; }
+  .tab::after { content: ""; position: absolute; left: 50%; top: 5px; margin-left: -24px; width: 48px; height: 48px; border-radius: 24px; background: var(--lime); }
+</style>
+</head>
+<body>
+<h1>Discover hero · bleed and spacing options</h1>
+<div class="sub">Same real TMDB artwork in every phone. Switch the artwork to judge each recipe on red, warm, blue and busy images. Every layer used here exists in the app today (blurred low-res copy, strips of rising opacity, linear gradients); no CSS-only tricks like saturate().</div>
+<div class="art" id="art"></div>
+<div class="row" id="row"></div>
+
+<script>
+const IMG = 'https://image.tmdb.org/t/p/';
+const ART = [
+  { name: 'Dune: Part Two', backdrop: '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg' },
+  { name: 'Oppenheimer', backdrop: '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg' },
+  { name: 'Interstellar', backdrop: '/xJHokMbljvjADYdit5fK5VQsXEG.jpg' },
+  { name: 'Deadpool & Wolverine', backdrop: '/yDHYTfA3R0jFYba16jBB1ef8oIt.jpg' },
+  { name: 'Spider-Verse', backdrop: '/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg' },
+];
+const POSTERS = ['/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg', '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg'];
+const H = 450;
+
+function topBar() {
+  return `<div class="top"><div class="search"><div>Search shows and movies…</div><div></div></div>
+    <div class="seg"><span>Shows</span><span class="on">Movies</span></div></div>`;
+}
+function dots() { return `<div class="dots">${[0,1,2,3,4,5,6,7].map(i => `<i class="${i===3?'on':''}"></i>`).join('')}</div>`; }
+function caption(bottom, title, dotsInline) {
+  return `<div class="cap" style="bottom:${760 - bottom}px"><span class="badge">MOVIE</span>
+    <div class="title">${title}</div>
+    <div class="ov">A mythic and emotionally charged hero's journey, the story continues as the fight for the future begins…</div>
+    <div class="btnrow"><span class="btn">View Details</span>${dotsInline ? dots() : ''}</div></div>`;
+}
+function foryou(y) {
+  return `<div class="foryou" style="top:${y}px"><h3>For You</h3><div class="posters">${POSTERS.map(p => `<div style="background-image:url(${IMG}w342${p})"></div>`).join('')}</div></div>`;
+}
+// Strips of the blurred copy with rising opacity: the same "progressive blur"
+// the app already builds from plain Views (no mask lib on RN).
+function strips(bg, from, band, n, curve, extraTop = 0) {
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const t = from + (i * band) / n;
+    const op = Math.pow((i + 1) / n, curve);
+    s += `<div style="position:absolute;left:0;right:0;top:${t}px;height:${band / n + 1}px;overflow:hidden">
+      <div class="blurcopy" style="left:-30px;right:-30px;top:${-t - 30 + extraTop}px;height:${H + 160}px;background-image:url(${bg});opacity:${op}"></div></div>`;
+  }
+  return s;
+}
+
+const VARIANTS = [
+  {
+    name: 'Current (shipped 2026-11-18)',
+    note: 'Blur band over the photo bottom, 48 px dot strip below it, then For You 24 px further down. Black scrim at 45–55% sits on the colour, so the bleed goes muddy and the strip reads as empty space.',
+    render(a) {
+      const big = IMG + 'w1280' + a.backdrop, small = IMG + 'w300' + a.backdrop;
+      return `<div class="photo" style="background-image:url(${big})"></div>
+        ${strips(small, H - 120, 120, 6, 1.4)}
+        <div style="position:absolute;left:0;right:0;top:${H}px;height:48px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:${-H - 30}px;height:${H + 160}px;background-image:url(${small})"></div></div>
+        <div style="position:absolute;left:0;right:0;top:${H * 0.3}px;height:${H * 0.7 + 48}px;background:linear-gradient(transparent 0%, rgba(0,0,0,.45) 42%, rgba(0,0,0,.4) 60%, rgba(0,0,0,.55) 74%, rgba(0,0,0,.88) 90%, #000 100%)"></div>
+        ${topBar()}${caption(H - 40, a.name, false)}
+        <div style="position:absolute;left:0;right:0;top:${H + 21}px;display:flex;justify-content:center;z-index:5">${dots()}</div>
+        ${foryou(H + 48 + 24)}`;
+    },
+  },
+  {
+    name: 'A · Ambient wash (recommended)',
+    note: 'Apple TV / Spotify feel. The blurred artwork keeps going 220 px past the photo and fades slowly, so "For You" and the top of the posters sit inside the film’s colour. Dots move onto the View Details row; the empty strip is gone. Scrim only under the text, not over the colour.',
+    render(a) {
+      const big = IMG + 'w1280' + a.backdrop, small = IMG + 'w300' + a.backdrop;
+      const WASH = 230;
+      // One blurred copy stretched to photo + wash height, so the colour
+      // below the photo is the artwork's own bottom rows continuing.
+      const tall = H + WASH + 60;
+      const tail = `<div style="position:absolute;left:0;right:0;top:${H}px;height:${WASH}px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:${-H - 30}px;height:${tall}px;background-image:url(${small})"></div></div>`;
+      let band = '';
+      for (let i = 0; i < 8; i++) {
+        const t = H - 150 + (i * 150) / 8;
+        band += `<div style="position:absolute;left:0;right:0;top:${t}px;height:${150 / 8 + 1}px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:${-t - 30}px;height:${tall}px;background-image:url(${small});opacity:${Math.pow((i + 1) / 8, 1.2)}"></div></div>`;
+      }
+      return `<div class="photo" style="background-image:url(${big})"></div>
+        ${band}${tail}
+        <div style="position:absolute;left:0;right:0;top:${H * 0.38}px;height:${H * 0.62}px;background:linear-gradient(transparent, rgba(0,0,0,.18) 40%, rgba(0,0,0,.28) 75%, rgba(0,0,0,.12) 100%)"></div>
+        <div style="position:absolute;left:0;right:0;top:${H}px;height:${WASH}px;background:linear-gradient(rgba(0,0,0,.08), rgba(0,0,0,.35) 45%, rgba(0,0,0,.8) 80%, #000)"></div>
+        ${topBar()}${caption(H - 22, a.name, true)}
+        ${foryou(H + 14)}`;
+    },
+  },
+  {
+    name: 'B · Cinematic fold',
+    note: 'Tighter and calmer. Stronger progressive blur over the last 35% of the photo, a short 90 px colour tail, dots inline with the button. For You lifts by 60 px. Closest to the current look, just denser and without the gap.',
+    render(a) {
+      const big = IMG + 'w1280' + a.backdrop, small = IMG + 'w300' + a.backdrop;
+      return `<div class="photo" style="background-image:url(${big})"></div>
+        ${strips(small, H - 170, 170, 8, 1.1)}
+        <div style="position:absolute;left:0;right:0;top:${H}px;height:110px;overflow:hidden"><div class="blurcopy" style="left:-30px;right:-30px;top:${-H - 30}px;height:${H + 200}px;background-image:url(${small})"></div></div>
+        <div style="position:absolute;left:0;right:0;top:${H * 0.4}px;height:${H * 0.6 + 110}px;background:linear-gradient(transparent, rgba(0,0,0,.3) 45%, rgba(0,0,0,.42) 70%, rgba(0,0,0,.6) 84%, #000 100%)"></div>
+        ${topBar()}${caption(H - 24, a.name, true)}
+        ${foryou(H + 18)}`;
+    },
+  },
+  {
+    name: 'C · Spotlight glow',
+    note: 'Apple Music artwork glow. The photo fades to black, then a wide soft pool of its colours glows behind the For You row like light spilling off a screen. Most dramatic; colour sits behind posters rather than the heading.',
+    render(a) {
+      const big = IMG + 'w1280' + a.backdrop, small = IMG + 'w300' + a.backdrop;
+      return `<div style="position:absolute;left:-60px;right:-60px;top:${H - 120}px;height:380px;overflow:hidden">
+          <div class="blurcopy" style="inset:-40px;background-image:url(${small});filter:blur(30px)"></div></div>
+        <div style="position:absolute;left:0;right:0;top:${H - 120}px;height:380px;background:radial-gradient(ellipse 85% 60% at 50% 40%, transparent 0%, rgba(0,0,0,.25) 55%, #000 100%)"></div>
+        <div class="photo" style="background-image:url(${big});-webkit-mask-image:linear-gradient(#000 62%, transparent 100%);mask-image:linear-gradient(#000 62%, transparent 100%)"></div>
+        <div style="position:absolute;left:0;right:0;top:${H * 0.35}px;height:${H * 0.5}px;background:linear-gradient(transparent, rgba(0,0,0,.35) 70%, transparent)"></div>
+        ${topBar()}${caption(H - 30, a.name, true)}
+        ${foryou(H + 10)}`;
+    },
+  },
+];
+
+const params = new URLSearchParams(location.search);
+let current = Number(params.get('art') || 0);
+const only = params.get('only');
+if (only !== null) {
+  document.body.style.padding = '0';
+  document.querySelector('h1').remove(); document.querySelector('.sub').remove();
+  document.getElementById('art').remove();
+  document.getElementById('row').innerHTML = `<div class="phone" style="zoom:1;border:0;border-radius:0"><div class="hero">${VARIANTS[only].render(ART[current])}</div><div class="tab"></div></div>`;
+  throw new Error('single view');
+}
+function render() {
+  document.getElementById('art').innerHTML = ART.map((a, i) => `<button class="${i===current?'on':''}" onclick="current=${i};render()">${a.name}</button>`).join('');
+  document.getElementById('row').innerHTML = VARIANTS.map(v => `<div class="col"><h2>${v.name}</h2><p>${v.note}</p>
+    <div class="phone"><div class="hero">${v.render(ART[current])}</div><div class="tab"></div></div></div>`).join('');
+}
+render();
+</script>
+</body>
+</html>

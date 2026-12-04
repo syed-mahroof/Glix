@@ -24,7 +24,6 @@ import {
   ListChecks,
   NotebookPen,
   Settings,
-  Sparkles,
   Star,
   Trophy,
   Tv2,
@@ -66,6 +65,8 @@ import { monoLabelStyle, monoValueStyle } from '../../lib/typography';
 import { useListsStore } from '../../store/listsStore';
 import { useWatchStore } from '../../store/watchStore';
 import HaloGlow from '../../components/HaloGlow';
+import ToriiIcon from '../../components/ToriiIcon';
+import EndCreditsBanner from '../../components/EndCreditsBanner';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -519,7 +520,7 @@ export default function ProfileScreen() {
         <PressableScale onPress={() => router.push('/profile/anime' as any)}>
           <GlassSurface radius={14} style={styles.settingsRow}>
             <View style={styles.rowLeft}>
-              <Sparkles color={c.accentInk} size={18} strokeWidth={1.75} />
+              <ToriiIcon color={c.accentInk} size={18} strokeWidth={1.75} />
               <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>My Anime</Text>
               <View style={[styles.countBadge, { backgroundColor: c.accentDim, borderColor: c.accentDim }]}>
                 <Text style={[styles.countBadgeText, monoValueStyle, { color: c.accentInk }]}>{totalAnime}</Text>
@@ -596,15 +597,18 @@ export default function ProfileScreen() {
             <ChevronRight color={c.textTertiary} size={18} />
           </GlassSurface>
         </PressableScale>
-        <PressableScale onPress={() => router.push('/year-review')}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <Star color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>Year in Review</Text>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
+        {/* In End Credits season this row becomes the End Credits card. */}
+        <EndCreditsBanner variant="profile" fallback={
+          <PressableScale onPress={() => router.push('/year-review')}>
+            <GlassSurface radius={14} style={styles.settingsRow}>
+              <View style={styles.rowLeft}>
+                <Star color={c.accentInk} size={18} strokeWidth={1.75} />
+                <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>Year in Review</Text>
+              </View>
+              <ChevronRight color={c.textTertiary} size={18} />
+            </GlassSurface>
+          </PressableScale>
+        } />
         <PressableScale onPress={() => router.push('/profile/reviews' as any)}>
           <GlassSurface radius={14} style={styles.settingsRow}>
             <View style={styles.rowLeft}>
@@ -724,7 +728,6 @@ export default function ProfileScreen() {
         visible={syncSnackbarVisible}
         message="Stats synced."
         onDismiss={() => setSyncSnackbarVisible(false)}
-        bottomOffset={100}
         durationMs={2000}
       />
 

@@ -1,0 +1,183 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Plan your watch — 3 options</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #fff; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+  body.light { background: #d9dad5; }
+  .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; color: #aaa; font-size: 13px; }
+  .bar button { background: #E4FA1A; color: #000; border: 0; border-radius: 16px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+  .wrap { display: flex; gap: 24px; flex-wrap: wrap; }
+  .col h2 { font-size: 15px; margin-bottom: 4px; color: #E4FA1A; }
+  body.light .col h2 { color: #434F08; }
+  .col p.note { font-size: 12px; color: #999; width: 360px; margin-bottom: 10px; line-height: 1.45; }
+
+  .phone { --bg:#000; --glass:rgba(30,30,30,.65); --hair:rgba(255,255,255,.12); --ink:#E4FA1A; --fill:#E4FA1A; --on:#000; --dim:rgba(228,250,26,.14); --t1:#fff; --t2:rgba(255,255,255,.6); --t3:rgba(255,255,255,.38); --track:rgba(255,255,255,.1);
+    width: 360px; height: 760px; overflow-y: auto; background: var(--bg); color: var(--t1); border-radius: 34px; border: 8px solid #2a2a2a; position: relative; scrollbar-width: none; }
+  body.light .phone { --bg:#EDEEEA; --glass:#fbfbf8; --hair:rgba(17,19,8,.1); --ink:#434F08; --dim:rgba(67,79,8,.1); --t1:#111308; --t2:rgba(17,19,8,.6); --t3:rgba(17,19,8,.38); --track:rgba(17,19,8,.08); border-color:#bbb; }
+  .wash { height: 150px; background: linear-gradient(180deg, #2b4a5e 0%, #1c2f3b 55%, var(--bg) 100%); position: relative; }
+  body.light .wash { background: linear-gradient(180deg, #8fb3c7 0%, #c4d6df 55%, var(--bg) 100%); }
+  .head { position: absolute; left: 18px; bottom: 6px; right: 18px; }
+  .head .t { font-size: 24px; font-weight: 800; }
+  .head .s { font-size: 13px; color: var(--t2); margin-top: 4px; }
+  .card { margin: 14px 16px; background: var(--glass); border: 1px solid var(--hair); border-radius: 18px; padding: 16px; }
+  body.light .card { box-shadow: 0 6px 20px rgba(17,19,8,.07); }
+  .title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  .cap { font-size: 13px; color: var(--t2); line-height: 1.45; }
+  .lab { font-size: 12px; font-weight: 700; color: var(--t2); text-transform: uppercase; letter-spacing: .06em; margin: 16px 0 8px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { min-height: 40px; padding: 0 14px; border-radius: 14px; background: var(--track); border: 1px solid transparent; color: var(--t1); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .chip.on { background: var(--dim); color: var(--ink); border-color: var(--ink); }
+  .chip.solid.on { background: var(--fill); color: var(--on); border-color: var(--fill); }
+  .tag { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: var(--fill); color: var(--on); letter-spacing: .04em; }
+  .seg { display: flex; background: var(--track); border-radius: 14px; padding: 3px; }
+  .seg div { flex: 1; text-align: center; padding: 10px 4px; border-radius: 11px; font-size: 13px; font-weight: 700; cursor: pointer; color: var(--t2); }
+  .seg div.on { background: var(--fill); color: var(--on); }
+  .days { display: flex; justify-content: space-between; }
+  .day { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--track); color: var(--t3); cursor: pointer; }
+  .day.on { background: var(--fill); color: var(--on); }
+  .result { margin-top: 16px; padding: 16px; border-radius: 16px; background: var(--dim); }
+  .big { font-size: 30px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .stats { display: flex; gap: 16px; margin-top: 10px; }
+  .stats b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .stats span { font-size: 11px; color: var(--t2); }
+  .line { font-size: 13px; color: var(--t1); margin-top: 10px; line-height: 1.45; }
+  .track { display: flex; gap: 3px; margin-top: 14px; align-items: flex-end; height: 26px; }
+  .track i { flex: 1; border-radius: 3px; background: var(--ink); height: 100%; }
+  .track i.up { background: transparent; border: 1.5px dashed var(--ink); opacity: .7; }
+  .legend { display: flex; justify-content: space-between; font-size: 11px; color: var(--t2); margin-top: 6px; }
+  .sentence { font-size: 22px; line-height: 1.55; font-weight: 700; }
+  .tok { color: var(--ink); border-bottom: 2px solid var(--ink); cursor: pointer; white-space: nowrap; }
+  .menu { margin-top: 12px; }
+  .cards { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; scrollbar-width: none; }
+  .pc { flex: none; width: 132px; padding: 12px; border-radius: 16px; background: var(--track); border: 1px solid transparent; cursor: pointer; }
+  .pc.on { background: var(--dim); border-color: var(--ink); }
+  .pc .k { font-size: 12px; color: var(--t2); font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  .pc .d { font-size: 19px; font-weight: 800; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .pc.on .d { color: var(--ink); }
+  .pc .m { font-size: 11px; color: var(--t2); margin-top: 3px; }
+  .stub { height: 70px; margin: 14px 16px; border-radius: 18px; background: var(--glass); border: 1px solid var(--hair); opacity: .6; }
+</style>
+</head>
+<body>
+<div class="bar"><button onclick="document.body.classList.toggle('light')">Toggle light / dark</button>
+  Sample: "Northline" · S1 watched, S2 4 of 9, S3 airing every Thursday (3 out, 7 to come, last 2 runtimes unknown). Today = Wed 2 Dec. Everything is clickable.</div>
+<div class="wrap">
+  <div class="col"><h2>A · Scope + drop track</h2><p class="note">Three-way scope control, season chips when "Season" is on, time chips, day picker. Result shows the finish date, a bar per episode (solid = out, dashed = still to air) and when you'd be caught up with what's out.</p><div class="phone" id="A"></div></div>
+  <div class="col"><h2>B · Sentence</h2><p class="note">One readable line you edit by tapping the lime words; the options for the tapped word open underneath. Compact when collapsed, reads like a plan. Same maths, plainer result.</p><div class="phone" id="B"></div></div>
+  <div class="col"><h2>C · Compare cards</h2><p class="note">Every scope's finish date at once in a swipe row (next season, each season, what's left, rewatch), so you pick by comparing. Shared time and days below; the selected card expands into the detail.</p><div class="phone" id="C"></div></div>
+</div>
+<script>
+// ---- sample data -------------------------------------------------------
+const TODAY = new Date(2026, 11, 2, 20, 0);
+const eps = [];
+for (let e = 1; e <= 8; e++) eps.push({ s: 1, e, min: 52, at: new Date(2024, 0, e * 7), w: true });
+for (let e = 1; e <= 9; e++) eps.push({ s: 2, e, min: 50 + e, at: new Date(2025, 2, e * 7), w: e <= 4 });
+for (let e = 1; e <= 10; e++) eps.push({ s: 3, e, min: e >= 9 ? null : 58, at: new Date(2026, 10, 12 + (e - 1) * 7, 21), w: false });
+const known = eps.filter((x) => x.min); const AVG = Math.round(known.reduce((a, x) => a + x.min, 0) / known.length);
+
+// ---- the release-aware plan (what lib/watchPlan.ts would do) ------------
+const mid = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+function plan(list, budget, days) {
+  let day = mid(TODAY), i = 0, carry = 0, watchDays = 0, finish = null, caught = null;
+  for (let n = 0; n < 3650 && i < list.length; n++, day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
+    if (!days[(day.getDay() + 6) % 7]) continue;
+    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    let left = budget, used = false;
+    while (i < list.length && list[i].at < end && left > 0) {
+      const need = (list[i].min || AVG) - carry, take = Math.min(need, left);
+      left -= take; carry += take; used = true;
+      if (carry >= (list[i].min || AVG)) { i++; carry = 0; }
+    }
+    if (used) { watchDays++; finish = day; if (!caught && (i === list.length || list[i].at > TODAY)) caught = day; }
+  }
+  const minutes = list.reduce((a, x) => a + (x.min || AVG), 0);
+  const upcoming = list.filter((x) => x.at > TODAY).length;
+  return { watchDays, finish, caught, minutes, count: list.length, upcoming, estimated: list.filter((x) => !x.min).length, finale: list.length ? list[list.length - 1].at : null };
+}
+const scopes = {
+  next: () => eps.filter((x) => x.s === 2 && !x.w),
+  season: (s) => { const all = eps.filter((x) => x.s === s); return all.some((x) => !x.w) ? all.filter((x) => !x.w) : all; },
+  left: () => eps.filter((x) => !x.w),
+  whole: () => eps,
+};
+const fmt = (d) => d ? d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '—';
+const short = (d) => d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—';
+const hm = (m) => `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}`;
+const BUDGETS = [30, 45, 60, 90, 120];
+const bl = (m) => m < 60 ? m + 'm' : hm(m).replace(' ', '');
+const DAY = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const head = `<div class="wash"><div class="head"><div class="t">Northline</div><div class="s">3 seasons · Returning · 12 of 27 watched</div></div></div>`;
+
+function result(p, label, track = true) {
+  if (!p.count) return `<div class="result"><div class="big">All caught up</div><div class="line">Nothing left in ${label}.</div></div>`;
+  const bars = track ? `<div class="track">${(p.list).map((x) => `<i class="${x.at > TODAY ? 'up' : ''}" style="height:${40 + ((x.min || AVG) - 45) * 3}%"></i>`).join('')}</div><div class="legend"><span>Out now · ${p.count - p.upcoming}</span>${p.upcoming ? `<span>To air · ${p.upcoming}</span>` : ''}</div>` : '';
+  const paced = p.upcoming ? `<div class="line">Caught up with what's out by <b>${fmt(p.caught)}</b>, then one a week. Finale airs ${short(p.finale)}.</div>` : '';
+  return `<div class="result"><div class="cap">Finish ${label}</div><div class="big">${fmt(p.finish)}</div>
+    <div class="stats"><div><b>${p.count}</b><span>episodes</span></div><div><b>${hm(p.minutes)}</b><span>watch time</span></div><div><b>${p.watchDays}</b><span>watch days</span></div></div>
+    ${paced}${bars}</div>${p.estimated ? `<div class="cap" style="margin-top:10px">${p.estimated} runtimes not announced yet, counted as ${AVG} min.</div>` : ''}`;
+}
+
+// ---- A -----------------------------------------------------------------
+const A = { scope: 'season', season: 3, budget: 60, days: [1, 1, 1, 1, 1, 1, 1] };
+function renderA() {
+  const list = A.scope === 'season' ? scopes.season(A.season) : A.scope === 'left' ? scopes.left() : scopes.whole();
+  const p = { ...plan(list, A.budget, A.days), list };
+  const label = A.scope === 'season' ? `season ${A.season}` : A.scope === 'left' ? 'everything left' : 'the series';
+  document.getElementById('A').innerHTML = head + `<div class="card">
+    <div class="title">▦ Plan your watch</div>
+    <div class="lab">What</div>
+    <div class="seg">${[['season', 'Season'], ['left', "What's left"], ['whole', 'Whole series']].map(([k, t]) => `<div class="${A.scope === k ? 'on' : ''}" onclick="A.scope='${k}';renderA()">${t}</div>`).join('')}</div>
+    ${A.scope === 'season' ? `<div class="chips" style="margin-top:10px">${[1, 2, 3].map((s) => `<div class="chip ${A.season === s ? 'on' : ''}" onclick="A.season=${s};renderA()">S${s}${s === 1 ? ' ✓' : ''}${s === 2 ? ' <span class="tag">NEXT</span>' : ''}${s === 3 ? ' <span class="tag">AIRING</span>' : ''}</div>`).join('')}</div>` : ''}
+    <div class="lab">Time per watch day</div>
+    <div class="chips">${BUDGETS.map((m) => `<div class="chip ${A.budget === m ? 'on' : ''}" onclick="A.budget=${m};renderA()">${bl(m)}</div>`).join('')}<div class="chip">Custom</div></div>
+    <div class="lab">Watch days</div>
+    <div class="days">${DAY.map((d, i) => `<div class="day ${A.days[i] ? 'on' : ''}" onclick="A.days[${i}]^=1;renderA()">${d}</div>`).join('')}</div>
+    ${result(p, label)}
+  </div>`;
+}
+
+// ---- B -----------------------------------------------------------------
+const B = { scope: 'next', budget: 60, days: 'every', open: null };
+const DAYSETS = { every: ['every day', [1, 1, 1, 1, 1, 1, 1]], week: ['weeknights', [1, 1, 1, 1, 1, 0, 0]], end: ['weekends', [0, 0, 0, 0, 0, 1, 1]], fri: ['Fri to Sun', [0, 0, 0, 0, 1, 1, 1]] };
+const BSCOPES = { next: ['season 2', 'Season 2 · next up'], s3: ['season 3', 'Season 3 · airing'], left: ["everything left", "Everything left · 15"], whole: ['the whole series', 'Whole series · rewatch'] };
+function renderB() {
+  const list = B.scope === 'next' ? scopes.next() : B.scope === 's3' ? scopes.season(3) : scopes[B.scope]();
+  const p = { ...plan(list, B.budget, DAYSETS[B.days][1]), list };
+  const menu = B.open === 'scope' ? Object.entries(BSCOPES).map(([k, v]) => `<div class="chip solid ${B.scope === k ? 'on' : ''}" onclick="B.scope='${k}';B.open=null;renderB()">${v[1]}</div>`)
+    : B.open === 'budget' ? BUDGETS.map((m) => `<div class="chip solid ${B.budget === m ? 'on' : ''}" onclick="B.budget=${m};B.open=null;renderB()">${bl(m)}</div>`)
+    : B.open === 'days' ? Object.entries(DAYSETS).map(([k, v]) => `<div class="chip solid ${B.days === k ? 'on' : ''}" onclick="B.days='${k}';B.open=null;renderB()">${v[0]}</div>`).concat('<div class="chip">Pick days…</div>') : [];
+  const tok = (k, t) => `<span class="tok" onclick="B.open=B.open==='${k}'?null:'${k}';renderB()">${t}</span>`;
+  document.getElementById('B').innerHTML = head + `<div class="card">
+    <div class="title">▦ Plan your watch</div>
+    <div class="sentence" style="margin-top:14px">Watch ${tok('scope', BSCOPES[B.scope][0])}, ${tok('budget', bl(B.budget))} a day, ${tok('days', DAYSETS[B.days][0])}.</div>
+    ${menu.length ? `<div class="chips menu">${menu.join('')}</div>` : ''}
+    ${p.count ? `<div class="result"><div class="cap">You'll finish</div><div class="big">${fmt(p.finish)}</div>
+      <div class="line">${p.count} episodes · ${hm(p.minutes)} over ${p.watchDays} watch days${p.upcoming ? `<br>${p.count - p.upcoming} are out now; caught up by <b>${short(p.caught)}</b>, then the rest as they air (finale ${short(p.finale)}).` : '.'}</div></div>` : result(p, '')}
+    ${p.estimated ? `<div class="cap" style="margin-top:10px">${p.estimated} runtimes estimated at ${AVG} min.</div>` : ''}
+  </div>`;
+}
+
+// ---- C -----------------------------------------------------------------
+const C = { pick: 'next', budget: 60, days: [1, 1, 1, 1, 1, 1, 1] };
+function renderC() {
+  const opts = [['next', 'Next up', 'Season 2', scopes.next()], ['s3', 'Airing', 'Season 3', scopes.season(3)], ['left', "What's left", 'All unwatched', scopes.left()], ['s1', 'Rewatch', 'Season 1', scopes.season(1)], ['whole', 'Rewatch', 'Whole series', scopes.whole()]];
+  const plans = opts.map(([k, tagline, name, list]) => ({ k, tagline, name, list, ...plan(list, C.budget, C.days) }));
+  const sel = plans.find((x) => x.k === C.pick);
+  document.getElementById('C').innerHTML = head + `<div class="card">
+    <div class="title">▦ Plan your watch</div>
+    <div class="cap" style="margin-top:4px">At ${bl(C.budget)} a day, ${C.days.reduce((a, b) => a + b)} days a week</div>
+    <div class="cards" style="margin-top:12px">${plans.map((x) => `<div class="pc ${x.k === C.pick ? 'on' : ''}" onclick="C.pick='${x.k}';renderC()"><div class="k">${x.tagline}${x.upcoming ? ' <span class="tag">' + x.upcoming + ' TO AIR</span>' : ''}</div><div style="font-size:14px;font-weight:700;margin-top:6px">${x.name}</div><div class="d">${short(x.finish)}</div><div class="m">${x.count} eps · ${hm(x.minutes)}</div></div>`).join('')}</div>
+    <div class="lab">Time per watch day</div>
+    <div class="chips">${BUDGETS.map((m) => `<div class="chip ${C.budget === m ? 'on' : ''}" onclick="C.budget=${m};renderC()">${bl(m)}</div>`).join('')}</div>
+    <div class="lab">Watch days</div>
+    <div class="days">${DAY.map((d, i) => `<div class="day ${C.days[i] ? 'on' : ''}" onclick="C.days[${i}]^=1;renderC()">${d}</div>`).join('')}</div>
+    ${result(sel, sel.name.toLowerCase())}
+  </div>`;
+}
+renderA(); renderB(); renderC();
+</script>
+</body>
+</html>

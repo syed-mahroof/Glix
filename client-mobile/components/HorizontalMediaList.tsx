@@ -7,10 +7,13 @@ import { useRouter } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import EdgeFade from './EdgeFade';
 import PressableScale from './PressableScale';
 import { useAppTheme } from '../lib/theme';
+import type { WatchProvider } from '../store/discoverStore';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
+const LOGO_BASE_URL = 'https://image.tmdb.org/t/p/w92';
 
 export interface MediaItem {
   tmdb_id: number;
@@ -29,6 +32,8 @@ export interface MediaItem {
    *  caller (trending/popular/genre rows), so plain feed cards are
    *  untouched. */
   reason?: string;
+  /** Only set by the release rail: platform tiles in the poster corner. */
+  providers?: WatchProvider[];
 }
 
 interface Props {
@@ -66,6 +71,9 @@ function HorizontalMediaList({ title, subtitle, items }: Props) {
             return (
               <PressableScale
                 style={styles.card}
+                accessibilityLabel={item.providers?.length
+                  ? `${item.title}, on ${item.providers[0].provider_name}${item.providers.length > 1 ? ` and ${item.providers.length - 1} more` : ''}`
+                  : undefined}
                 onPress={() => {
                   if (item.media_type === 'movie') {
                     router.push({ pathname: `/movie/${item.tmdb_id}` as any, params });
@@ -94,6 +102,7 @@ function HorizontalMediaList({ title, subtitle, items }: Props) {
                   <View style={styles.ratingBadge}>
                     <Text style={styles.ratingText}>★ {item.vote_average.toFixed(1)}</Text>
                   </View>
+                  {!!item.providers?.length && <ProviderCorner providers={item.providers} />}
                 </View>
                 <Text style={[styles.mediaTitle, { color: c.textPrimary }]} numberOfLines={2}>
                   {item.title}
@@ -107,7 +116,30 @@ function HorizontalMediaList({ title, subtitle, items }: Props) {
             );
           }}
         />
+        <EdgeFade color={c.bg} />
       </View>
+    </View>
+  );
+}
+
+// Sits on the poster photo, so like the rating badge it keeps fixed colours
+// in both themes. Spec: docs/superpowers/specs/2026-12-04-release-platform-logos-design.md
+function ProviderCorner({ providers }: { providers: WatchProvider[] }) {
+  const tiles = providers.filter((p) => p.logo_path).slice(0, 2);
+  const more = providers.length - tiles.length;
+  return (
+    <View style={styles.corner} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {tiles.length === 0 ? (
+        <View style={styles.scrimPill}><Text style={styles.pillText} numberOfLines={1}>{providers[0].provider_name}</Text></View>
+      ) : (
+        <>
+          {tiles.map((p, i) => (
+            <Image key={p.provider_id} source={{ uri: `${LOGO_BASE_URL}${p.logo_path}` }}
+              style={[styles.logoTile, i > 0 && styles.logoTileBehind]} contentFit="cover" cachePolicy="memory-disk" />
+          ))}
+          {more > 0 && <View style={[styles.scrimPill, { marginRight: 4 }]}><Text style={styles.pillText}>+{more}</Text></View>}
+        </>
+      )}
     </View>
   );
 }
@@ -155,6 +187,46 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.2)',
+  },
+  corner: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+  },
+  logoTile: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.35)',
+    shadowColor: '#000',
+    shadowOpacity: 0.5,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  // row-reverse paints later children on top, so the second tile is pulled
+  // under the first by zIndex rather than order.
+  logoTileBehind: {
+    marginRight: -9,
+    transform: [{ scale: 0.88 }],
+    zIndex: -1,
+  },
+  scrimPill: {
+    maxWidth: 84,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  pillText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   // Gold rating star — pre-existing non-token color, unrelated to light/dark
   // (same precedent as profile/movies.tsx's rating style and its "watched" green).

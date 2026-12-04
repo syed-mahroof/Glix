@@ -43,8 +43,10 @@ function BarChart({ data, labelKey, valueKey, c }: {
                   ]}
                 />
               </View>
-              <Text style={[chartStyles.barLabel, { color: c.textTertiary }]} numberOfLines={1}>
-                {item[labelKey]?.slice(0, 5) ?? ''}
+              {/* Two short lines ("Week" / "49") fit the 28pt column; cutting
+                  to 5 characters left "Week " and "Dec 0". */}
+              <Text style={[chartStyles.barLabel, { color: c.textTertiary }]} numberOfLines={2}>
+                {item[labelKey]?.replace(' ', '\n') ?? ''}
               </Text>
             </View>
           );
@@ -82,6 +84,7 @@ const chartStyles = StyleSheet.create({
   barLabel: {
     fontSize: 8,
     fontWeight: '600',
+    textAlign: 'center',
   },
 });
 
@@ -119,7 +122,7 @@ export default function StatisticsScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.headerRow}>
-          <PressableScale onPress={() => router.back()} hitSlop={8}>
+          <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft color={c.textPrimary} size={22} />
           </PressableScale>
           <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Statistics</Text>
@@ -175,6 +178,8 @@ export default function StatisticsScreen() {
                   key={tab}
                   style={[styles.tab, activeTab === tab && { backgroundColor: c.accentFill }]}
                   onPress={() => setActiveTab(tab)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: activeTab === tab }}
                 >
                   <Text style={[styles.tabText, { color: activeTab === tab ? c.onAccent : c.textSecondary }, activeTab === tab && styles.tabTextActive]}>
                     {tab}

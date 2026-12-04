@@ -17,14 +17,15 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import CalendarGrid from '../../components/CalendarGrid';
 import CascadeModal from '../../components/CascadeModal';
+import EaseIn from '../../components/EaseIn';
 import FilterPill from '../../components/FilterPill';
 import GlassSurface from '../../components/GlassSurface';
 import HaloGlow from '../../components/HaloGlow';
+import EndCreditsBanner from '../../components/EndCreditsBanner';
 import HistoryRow from '../../components/HistoryRow';
 import HubHeadingSwitch, { HubKind } from '../../components/HubHeadingSwitch';
 import LayoutToggle from '../../components/LayoutToggle';
@@ -40,14 +41,14 @@ import { isAnimeByGenresAndLanguage } from '../../lib/anime';
 import {
   formatCountdown,
   formatDaysAgo,
-  hasAired,
+  hasAiredAt,
   pad,
   resolveAirInstant,
   resolveDisplayDateIso,
   todayLocalIso,
 } from '../../lib/dateFormat';
 import { clearFlashListLayoutCacheOnChange } from '../../lib/flashListLayout';
-import { staggerEntering, useIntroWindow } from '../../lib/motion';
+import { useIntroWindow } from '../../lib/motion';
 import { useScreenActive } from '../../lib/useScreenActive';
 import { useCardHighlight } from '../../lib/useCardHighlight';
 import { useAppTheme } from '../../lib/theme';
@@ -214,7 +215,7 @@ function buildRows(entries: WatchlistEntry[], filter: FilterKey): ShowEpisodeRow
       showTitle: entry.show.title,
       posterPath: entry.show.poster_path,
       episode,
-      isAired: hasAired(displayAirDate),
+      isAired: hasAiredAt(episode?.air_date, episode?.air_datetime, entry.show.airs_time, entry.show.airs_timezone),
       displayAirDate,
       lastWatchedAt: entry.last_watched_at,
     });
@@ -328,16 +329,6 @@ function ZombieRow({
   );
 }
 
-/** First-load wave wrapper: only the first 8 rows, only while the list's
- *  intro window is open (see useIntroWindow). */
-function EaseIn({ index, active, children }: { index: number; active: boolean; children: React.ReactNode }) {
-  return (
-    <Animated.View entering={active && index < 8 ? staggerEntering(index, 45, 280) : undefined}>
-      {children}
-    </Animated.View>
-  );
-}
-
 // ─── Upcoming Row (Upcoming > List tab) ────────────────────────────────────────
 
 function UpcomingRow({
@@ -360,7 +351,7 @@ function UpcomingRow({
   const target = resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
   const { formatted, isImminent, dayOfWeek } = formatCountdown(target, now);
   const displayDateIso = resolveDisplayDateIso(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
-  const isAired = hasAired(item.airDate, now);
+  const isAired = hasAiredAt(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone, now);
   // Distinct from isAired: a TODAY item is technically "aired" (markable —
   // WatchStateToggleView's own gate is air_date <= today) but still shows
   // its normal countdown text; only a genuinely past date (Phase G's
@@ -506,6 +497,7 @@ export default function ShowsScreen() {
   const error = useWatchStore((s) => s.error);
   const fetchWatchlist = useWatchStore((s) => s.fetchWatchlist);
   const fetchHistory = useWatchStore((s) => s.fetchHistory);
+  const fetchNextHistoryPage = useWatchStore((s) => s.fetchNextHistoryPage);
   const clearError = useWatchStore((s) => s.clearError);
   const toggleWatchState = useWatchStore((s) => s.toggleWatchState);
   const bulkToggleWatchState = useWatchStore((s) => s.bulkToggleWatchState);
@@ -565,6 +557,12 @@ export default function ShowsScreen() {
     () => buildUpcomingItems([...watchlist.to_watch.results, ...watchlist.up_to_date.results]),
     [watchlist]
   );
+  // Resolved once per watchlist change; the countdown tick below and the
+  // release-refetch timer used to re-resolve every item on every tick.
+  const upcomingInstants = useMemo(
+    () => upcomingItems.map((item) => resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone).getTime()),
+    [upcomingItems]
+  );
 
   // Phase 75.8: ticked at a flat 1s whenever the Upcoming List view was
   // active, regardless of whether anything was actually about to air —
@@ -589,8 +587,9 @@ export default function ShowsScreen() {
   const isUpcomingListTicking = screenActive && activeTab === 'upcoming' && upcomingView === 'list';
   let soonestFutureMs = Infinity;
   if (isUpcomingListTicking) {
-    for (const item of upcomingItems) {
-      const delta = resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone).getTime() - Date.now();
+    const nowMs = Date.now();
+    for (const instant of upcomingInstants) {
+      const delta = instant - nowMs;
       if (delta > 0 && delta < soonestFutureMs) soonestFutureMs = delta;
     }
   }
@@ -630,14 +629,13 @@ export default function ShowsScreen() {
     if (!screenActive) return;
     let nextRelease = Infinity;
     const currentTime = Date.now();
-    for (const item of upcomingItems) {
-      const instant = resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone).getTime();
+    for (const instant of upcomingInstants) {
       if (instant > currentTime) nextRelease = Math.min(nextRelease, instant);
     }
     if (!Number.isFinite(nextRelease)) return;
     const timeout = setTimeout(() => { void fetchWatchlist(); }, Math.min(2_147_483_647, nextRelease - currentTime + 1000));
     return () => clearTimeout(timeout);
-  }, [screenActive, upcomingItems, fetchWatchlist]);
+  }, [screenActive, upcomingInstants, fetchWatchlist]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -1000,7 +998,7 @@ export default function ShowsScreen() {
       const item = entry.type === 'group' ? entry.items[0] : entry.data;
       const displayDateIso = resolveDisplayDateIso(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
       const isOverdue = displayDateIso < todayLocalIso(now);
-      const isAired = hasAired(item.airDate, now);
+      const isAired = hasAiredAt(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone, now);
       const target = resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
       const { formatted, isImminent, dayOfWeek } = formatCountdown(target, now);
       if (entry.type === 'group')
@@ -1080,6 +1078,9 @@ export default function ShowsScreen() {
         </PressableScale>
       )}
 
+      {/* ── End Credits: 1 Dec – 15 Jan only, when the year has watches ── */}
+      <EndCreditsBanner variant="shows" style={styles.endCredits} />
+
       {/* ── Top-level Tabs: Watch List / Upcoming ── */}
       <View style={styles.topTabsWrapper}>
         <SegmentedControl
@@ -1141,6 +1142,8 @@ export default function ShowsScreen() {
                    </EaseIn>
                  )}
                  contentContainerStyle={styles.listContent}
+                 onEndReached={fetchNextHistoryPage}
+                 onEndReachedThreshold={0.5}
                  refreshControl={
                    <RefreshControl
                      refreshing={isRefreshing}
@@ -1348,6 +1351,7 @@ export default function ShowsScreen() {
         previousCount={catchup.previousCount}
         onConfirm={catchup.confirm}
         onCancel={catchup.cancel}
+        onDismiss={catchup.dismiss}
         onNeverForThisShow={catchup.neverForShow}
       />
 
@@ -1357,7 +1361,6 @@ export default function ShowsScreen() {
         actionLabel="UNDO"
         onAction={catchup.performUndo}
         onDismiss={catchup.dismissUndo}
-        bottomOffset={100}
       />
       <Snackbar
         // keyed per episode so each untick gets its own full undo window
@@ -1371,13 +1374,13 @@ export default function ShowsScreen() {
         actionLabel="UNDO"
         onAction={undoHistoryUntick}
         onDismiss={commitPendingUntick}
-        bottomOffset={100}
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  endCredits: { marginHorizontal: 20, marginBottom: 12 },
   container: {
     flex: 1,
   },
@@ -1388,11 +1391,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 8,
     paddingBottom: 12,
-  },
-  headerTitle: {
-    fontSize: 32,
-    fontWeight: '700',
-    letterSpacing: -0.8,
   },
   headerRight: {
     flexDirection: 'row',

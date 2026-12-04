@@ -3,6 +3,7 @@ import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'ax
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { deviceTimeZone } from './dateFormat';
 
 // Determine the correct backend host:
 //   - Web (browser):        localhost — same machine
@@ -206,18 +207,44 @@ type RefreshOutcome =
   | { status: 'expired' }
   | { status: 'transient_failure' };
 
+// The refresh POST bypasses `api`, so it gets its own bound (axios's default
+// is none). Longer than the shared 15s: a sleeping backend must be able to
+// wake without turning a still-valid session into a failed request.
+const REFRESH_TIMEOUT_MS = 30000;
+
 async function performRefresh(): Promise<RefreshOutcome> {
-  const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+  let refreshToken: string | null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    // Same hang guard as readAccessTokenFromStore. A keychain error or hang
+    // says nothing about the token itself, so it is a transient failure.
+    refreshToken = await Promise.race([
+      SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('SecureStore timeout')), TOKEN_READ_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return { status: 'transient_failure' };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
   if (!refreshToken) return { status: 'expired' };
 
+  // A login or logout while the refresh is on the wire bumps the version;
+  // then this refresh belongs to the old session and must not touch tokens.
+  const version = tokenCacheVersion;
   try {
     // Deliberately bypass the shared `api` instance here so this call
     // never re-enters the response interceptor below.
-    const response = await axios.post(`${API_BASE_URL}/auth/refresh/`, {
-      refresh: refreshToken,
-    });
+    const response = await axios.post(
+      `${API_BASE_URL}/auth/refresh/`,
+      { refresh: refreshToken },
+      { timeout: REFRESH_TIMEOUT_MS }
+    );
     const newAccessToken: string = response.data.access;
     const newRefreshToken: string | undefined = response.data.refresh;
+    if (version !== tokenCacheVersion) return { status: 'transient_failure' };
     await setTokens(newAccessToken, newRefreshToken);
     return { status: 'success', token: newAccessToken };
   } catch (err) {
@@ -232,6 +259,7 @@ async function performRefresh(): Promise<RefreshOutcome> {
     // not proof the session is over, so the stored tokens survive it and
     // the next natural request just retries the whole flow fresh.
     const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+    if (version !== tokenCacheVersion) return { status: 'transient_failure' };
     if (status === 401 || status === 403) {
       await clearTokens();
       return { status: 'expired' };
@@ -241,6 +269,9 @@ async function performRefresh(): Promise<RefreshOutcome> {
 }
 
 api.interceptors.request.use(async (config) => {
+  // The backend counts streak days in this zone; older builds send none and
+  // keep UTC (see backend core/request_zone.py).
+  config.headers['X-Timezone'] = deviceTimeZone();
   try {
     const token = await getAccessToken();
     if (token) {
@@ -306,9 +337,14 @@ api.interceptors.response.use(
     }
 
     isRefreshing = true;
-    const outcome = await performRefresh();
-    isRefreshing = false;
-    resolveQueue(outcome.status === 'success' ? outcome.token : null);
+    let outcome: RefreshOutcome = { status: 'transient_failure' };
+    try {
+      outcome = await performRefresh();
+    } finally {
+      // Always released: a stuck flag would queue every later 401 forever.
+      isRefreshing = false;
+      resolveQueue(outcome.status === 'success' ? outcome.token : null);
+    }
 
     if (outcome.status !== 'success') {
       // Only a genuine rejection ends the session — a transient failure

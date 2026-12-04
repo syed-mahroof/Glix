@@ -51,7 +51,7 @@ export default function PublicProfileScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <HaloGlow variant="subtle" />
       <View style={styles.header}>
-        <PressableScale onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
+        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
           <ArrowLeft color={c.textPrimary} size={22} />
         </PressableScale>
         <Text style={[styles.headerTitle, { color: c.textPrimary }]} numberOfLines={1}>
@@ -178,6 +178,7 @@ export default function PublicProfileScreen() {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.posterRow}>
                 {profile.recent_movies.map((movie) => (
                   <PressableScale
+                    accessibilityLabel={movie.title}
                     key={movie.tmdb_id}
                     style={styles.posterCard}
                     onPress={() => router.push(`/movie/${movie.tmdb_id}` as any)}

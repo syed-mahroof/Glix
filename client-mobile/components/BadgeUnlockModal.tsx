@@ -1,8 +1,9 @@
 import { BlurView } from 'expo-blur';
 import { X, Award } from 'lucide-react-native';
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import PressableScale from './PressableScale';
+import TiltBadge from './TiltBadge';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -53,6 +54,16 @@ export function BadgeUnlockModal({
     return () => cancelAnimation(glowOpacity);
   }, [visible, reducedMotion, glowOpacity]);
 
+  // An overlay, not a Modal: Android back has to be wired by hand.
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
+
   const glowStyle = useAnimatedStyle(() => ({
     opacity: glowOpacity.value,
   }));
@@ -64,6 +75,7 @@ export function BadgeUnlockModal({
       entering={reducedMotion ? undefined : FadeIn.duration(300)}
       exiting={reducedMotion ? undefined : FadeOut.duration(200)}
       style={StyleSheet.absoluteFill}
+      accessibilityViewIsModal
     >
       <BlurView intensity={80} tint={theme.blurTint} style={StyleSheet.absoluteFill}>
         <View style={styles.overlay}>
@@ -77,9 +89,9 @@ export function BadgeUnlockModal({
               <X color={c.textPrimary} size={24} />
             </PressableScale>
 
-            <View style={[styles.iconContainer, { backgroundColor: c.accentFill, shadowColor: c.accentFill }]}>
+            <TiltBadge size={90} style={[styles.iconContainer, { backgroundColor: c.accentFill, shadowColor: c.accentFill }]}>
               <Award color={c.onAccent} size={48} />
-            </View>
+            </TiltBadge>
 
             <Text style={[styles.title, { color: c.textSecondary }]}>Achievement Unlocked!</Text>
             <Text style={[styles.badgeName, { color: c.textPrimary }]}>{badgeName}</Text>

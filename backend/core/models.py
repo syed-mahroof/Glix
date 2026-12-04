@@ -482,7 +482,7 @@ class Comment(models.Model):
     Deletion is soft (`is_deleted`) rather than a real DELETE, so a
     removed comment's replies aren't orphaned — the row survives with
     its body replaced client-side by a placeholder (see
-    CommentSerializer.get_body).
+    CommentSerializer.to_representation).
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -1055,6 +1055,53 @@ class CustomListItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.list.name}: {self.media_type}#{self.tmdb_id}"
+
+
+class TheaterVisit(models.Model):
+    """
+    One trip to the cinema for a movie ("Theater watches"). Not a
+    CustomListItem: a list holds each title once and only knows when it was
+    added, while a theater log needs repeat visits and the real date.
+
+    Both the date and the format are optional — people often log a film
+    days later, or don't remember the screen. An undated visit belongs to
+    the year it was logged (created_at). `screen` is the premium format, and
+    `is_3d` is separate so IMAX 3D / PXL 3D / 4DX 3D / plain 3D all fit.
+    """
+
+    class Screen(models.TextChoices):
+        STANDARD = "", "Standard"
+        IMAX = "imax", "IMAX"
+        PXL = "pxl", "PXL"
+        FOUR_DX = "4dx", "4DX"
+        DOLBY = "dolby", "Dolby Cinema"
+        SCREENX = "screenx", "ScreenX"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="theater_visits",
+    )
+    movie = models.ForeignKey(
+        MovieCache,
+        on_delete=models.CASCADE,
+        related_name="theater_visits",
+        db_column="movie_id",
+    )
+    watched_on = models.DateField(null=True, blank=True)
+    screen = models.CharField(max_length=10, choices=Screen.choices, blank=True, default="")
+    is_3d = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "theater_visit"
+        indexes = [
+            models.Index(fields=["user", "watched_on"], name="idx_theater_user_date"),
+            models.Index(fields=["user", "movie"], name="idx_theater_user_movie"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user.username} saw {self.movie_id} in theater"
 
 
 class ShowReview(models.Model):

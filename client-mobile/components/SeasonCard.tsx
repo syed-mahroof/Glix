@@ -4,6 +4,7 @@ import { Check } from 'lucide-react-native';
 import React, { memo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { isSeasonFullyWatched } from '../lib/seasonToggle';
 import { useAppTheme } from '../lib/theme';
 import PressableScale from './PressableScale';
 import { ProgressRing } from './ProgressRing';
@@ -38,7 +39,7 @@ function SeasonCardComponent({
   const c = theme.colors;
   const hasCounts = typeof episodeCount === 'number' && episodeCount > 0;
   const progress = hasCounts ? Math.round(((watchedCount ?? 0) / episodeCount!) * 1000) / 10 : 0;
-  const isFullyWatched = hasCounts && watchedCount === episodeCount;
+  const isFullyWatched = isSeasonFullyWatched(episodeCount, watchedCount);
   // Only known-disableable when the count is already cached locally (a
   // season with zero aired episodes yet). For an uncached season the tap
   // handler fetches it fresh and no-ops itself if there's nothing to mark —

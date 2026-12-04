@@ -26,7 +26,7 @@ export default function FollowButton({ username, isFollowing, size = 'medium' }:
   const handlePress = async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
-    await toggleFollow(username);
+    await toggleFollow(username, isFollowing);
     setIsSubmitting(false);
   };
 

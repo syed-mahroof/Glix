@@ -18,7 +18,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { isEpisodeWatched, useWatchStore } from '../store/watchStore';
+import { filterUnwatchedEpisodeIds, useWatchStore } from '../store/watchStore';
 
 interface CatchupCheckResponse {
   has: boolean;
@@ -51,8 +51,7 @@ const FAILED_CHECK: CatchupCheckResponse = { has: false, ids: [], count: 0 };
  *  can already see marked watched. getState(), not the reactive hook: this
  *  runs after an await, outside any render. */
 function filterStillUnwatched(ids: number[]): number[] {
-  const watchlist = useWatchStore.getState().watchlist;
-  return ids.filter((id) => !isEpisodeWatched(watchlist, id));
+  return filterUnwatchedEpisodeIds(useWatchStore.getState().watchlist, ids);
 }
 
 interface UndoState {
@@ -83,7 +82,12 @@ interface Prompt {
  * need one "set these ids to this watched state" code path regardless of
  * which button was tapped.
  */
-export function useCatchupCascade(onFinalize: (ids: number[], watched: boolean) => void) {
+export function useCatchupCascade(
+  onFinalize: (ids: number[], watched: boolean) => void,
+  /** Called with the tapped ids when the prompt is closed unanswered, for a
+   *  screen that ticked them before the check and has to take that back. */
+  onDismiss?: (ids: number[]) => void
+) {
   const setCatchupPreference = useWatchStore((state) => state.setCatchupPreference);
 
   // Latched so confirm/cancel/neverForShow/checkEpisode/checkSeason can stay
@@ -95,6 +99,8 @@ export function useCatchupCascade(onFinalize: (ids: number[], watched: boolean) 
   // memo() on the row/card components below it.
   const onFinalizeRef = useRef(onFinalize);
   onFinalizeRef.current = onFinalize;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
   const [visible, setVisible] = useState(false);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -209,6 +215,13 @@ export function useCatchupCascade(onFinalize: (ids: number[], watched: boolean) 
     onFinalizeRef.current(pending.current.finalIds, true);
   }, []);
 
+  /** Closed without answering: nothing is finalized. */
+  const dismiss = useCallback(() => {
+    setVisible(false);
+    inFlight.current = false;
+    onDismissRef.current?.(pending.current.finalIds);
+  }, []);
+
   const neverForShow = useCallback(() => {
     setVisible(false);
     inFlight.current = false;
@@ -236,12 +249,13 @@ export function useCatchupCascade(onFinalize: (ids: number[], watched: boolean) 
       checkSeason,
       confirm,
       cancel,
+      dismiss,
       neverForShow,
       undoVisible: undo.visible,
       undoCount: undo.count,
       dismissUndo,
       performUndo,
     }),
-    [visible, prompt, checkEpisode, checkSeason, confirm, cancel, neverForShow, undo, dismissUndo, performUndo]
+    [visible, prompt, checkEpisode, checkSeason, confirm, cancel, dismiss, neverForShow, undo, dismissUndo, performUndo]
   );
 }

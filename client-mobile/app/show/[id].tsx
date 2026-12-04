@@ -1,6 +1,7 @@
 // client-mobile/app/show/[id].tsx
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   CheckCircle,
@@ -36,9 +37,10 @@ import Animated, {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AddToListSheet from '../../components/AddToListSheet';
+import ArtworkWash from '../../components/ArtworkWash';
 import CascadeModal from '../../components/CascadeModal';
 import { CastCard } from '../../components/CastCard';
-import GlassBlur from '../../components/GlassBlur';
+import ProgressiveBlur from '../../components/ProgressiveBlur';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
 import TrailerButton from '../../components/TrailerButton';
@@ -50,9 +52,10 @@ import SeriesWatchCalculator from '../../components/SeriesWatchCalculator';
 import Snackbar from '../../components/Snackbar';
 import { useDiscoverStore } from '../../store/discoverStore';
 import { api } from '../../lib/api';
-import { hasAired } from '../../lib/dateFormat';
+import { hasAired, hasAiredAt } from '../../lib/dateFormat';
 import { extractErrorMessage } from '../../lib/errors';
 import { goBack } from '../../lib/navigation';
+import { isSeasonFullyWatched, planSeasonToggle } from '../../lib/seasonToggle';
 import { useAppTheme } from '../../lib/theme';
 import { useCatchupCascade } from '../../lib/useCatchupCascade';
 import { Episode, RemovedShowSnapshot, Show, useWatchStore } from '../../store/watchStore';
@@ -294,6 +297,7 @@ export default function ShowDetailScreen() {
     const success = await addShowToWatchlist(tmdbId);
     setIsAddingToWatchlist(false);
     if (success) {
+      setRemoveSnackbarVisible(false);
       setAddedSnackbarVisible(true);
     }
   };
@@ -310,6 +314,7 @@ export default function ShowDetailScreen() {
     setIsRemoving(false);
     if (snapshot) {
       setRemoveSnapshot(snapshot);
+      setAddedSnackbarVisible(false);
       setRemoveSnackbarVisible(true);
     } else {
       setSectionError('Could not remove from watchlist — try again.');
@@ -373,15 +378,17 @@ export default function ShowDetailScreen() {
         setTogglingSeasonNumber(null);
         return;
       }
-      await bulkToggleWatchState(ids, watched);
+      const ok = await bulkToggleWatchState(ids, watched);
       setTogglingSeasonNumber(null);
+      if (!ok) setSectionError(useWatchStore.getState().error ?? "Couldn't save. Check your connection and try again.");
       fetchProfile();
       fetchWatchlist();
     },
     [bulkToggleWatchState, fetchProfile, fetchWatchlist]
   );
 
-  const catchup = useCatchupCascade(finalizeSeasonWatch);
+  const releaseSeasonToggle = useCallback(() => setTogglingSeasonNumber(null), []);
+  const catchup = useCatchupCascade(finalizeSeasonWatch, releaseSeasonToggle);
 
   /** SeasonCard's outside-row toggle. Always fetches the season fresh
    *  (same GET the season screen itself makes) rather than trusting
@@ -392,22 +399,26 @@ export default function ShowDetailScreen() {
    *  and batched toggle the season screen uses — no second implementation
    *  of "mark season watched". */
   const handleToggleSeasonOutside = useCallback(
-    async (seasonNumber: number) => {
+    async (seasonNumber: number, cardFullyWatched: boolean) => {
       if (togglingSeasonNumber !== null || Number.isNaN(tmdbId)) return;
       setTogglingSeasonNumber(seasonNumber);
       try {
         const res = await api.get<Episode[]>(`/shows/${tmdbId}/season/${seasonNumber}/`);
-        const aired = res.data.filter((ep) => hasAired(ep.air_date));
-        if (aired.length === 0) {
+        // Mark-watched gate: the real air instant (season-card counts above
+        // stay date-based to match the server's aired_episode_count).
+        const aired = res.data.filter((ep) =>
+          hasAiredAt(ep.air_date, ep.air_datetime, displayShow?.airs_time, displayShow?.airs_timezone)
+        );
+        const plan = planSeasonToggle(aired, cardFullyWatched);
+        if (!plan) {
           setTogglingSeasonNumber(null);
           return;
         }
-        const allWatched = aired.every((ep) => ep.is_watched);
-        if (allWatched) {
-          await finalizeSeasonWatch(aired.map((ep) => ep.tmdb_id), false);
+        if (!plan.watched) {
+          await finalizeSeasonWatch(plan.ids, false);
           return;
         }
-        const unwatchedIds = aired.filter((ep) => !ep.is_watched).map((ep) => ep.tmdb_id);
+        const unwatchedIds = plan.ids;
         const shown = await catchup.checkSeason(
           tmdbId,
           seasonNumber,
@@ -516,7 +527,13 @@ export default function ShowDetailScreen() {
                 transition={200}
               />
             </Animated.View>
-            <View style={styles.backdropOverlay} />
+            {/* Top scrim for the white icons only; the bottom is left clear so
+                the photo meets ArtworkWash's colour with no darkened step. */}
+            <LinearGradient
+              colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0)']}
+              locations={[0, 0.5, 1]}
+              style={StyleSheet.absoluteFill}
+            />
           </Animated.View>
           <View style={styles.headerFloating}>
             <PressableScale
@@ -593,6 +610,11 @@ export default function ShowDetailScreen() {
             </View>
           </View>
         </View>
+
+        {/* Ambient wash: the backdrop's colour carries on under the poster,
+            progress, seasons and the first sections (after the photo so its
+            blur band sits over the photo's edge; before the content). */}
+        <ArtworkWash path={displayShow?.backdrop_path} artHeight={BACKDROP_HEIGHT} washHeight={340} />
 
         <View style={styles.heroRow}>
           <Animated.View entering={POSTER_ENTER}>
@@ -740,6 +762,7 @@ export default function ShowDetailScreen() {
               tmdbId={tmdbId}
               onSaved={setReviewSnackbarMessage}
               canReview={(watchlistEntry?.watched_episode_count ?? 0) > 0}
+              share={displayShow ? { kind: 'show', title: displayShow.title, year: displayShow.first_air_date ? Number(displayShow.first_air_date.slice(0, 4)) : null, posterPath: displayShow.poster_path, backdropPath: displayShow.backdrop_path } : undefined}
             />
           </View>
         )}
@@ -789,7 +812,11 @@ export default function ShowDetailScreen() {
                   // screen's per-episode rewatch ticks.
                   onToggleWatched={
                     watchlistEntry && !watchlistEntry.active_rewatch
-                      ? () => handleToggleSeasonOutside(seasonNumber)
+                      ? () =>
+                          handleToggleSeasonOutside(
+                            seasonNumber,
+                            isSeasonFullyWatched(progress?.episodeCount, progress?.watchedCount)
+                          )
                       : undefined
                   }
                   isTogglingWatched={togglingSeasonNumber === seasonNumber}
@@ -879,8 +906,7 @@ export default function ShowDetailScreen() {
           as movie/[id].tsx). Inert while invisible so it never eats taps on
           the backdrop buttons underneath. */}
       <Animated.View style={[styles.stickyHeader, stickyStyle]} pointerEvents={stickyInteractive ? 'auto' : 'none'}>
-        <GlassBlur intensity={90} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.hairline }]} />
+        <ProgressiveBlur tint={theme.blurTint} fill={c.glassFill} bg={c.bg} active={stickyInteractive} />
         <SafeAreaView edges={['top']} style={styles.stickyRow}>
           <PressableScale
             onPress={() => goBack(router)}
@@ -905,10 +931,12 @@ export default function ShowDetailScreen() {
         previousCount={catchup.previousCount}
         onConfirm={catchup.confirm}
         onCancel={catchup.cancel}
+        onDismiss={catchup.dismiss}
         onNeverForThisShow={catchup.neverForShow}
       />
 
       <Snackbar
+        thumb={displayShow?.poster_path}
         visible={catchup.undoVisible}
         message={`Marked ${catchup.undoCount} episode${catchup.undoCount !== 1 ? 's' : ''} watched`}
         actionLabel="UNDO"
@@ -917,7 +945,8 @@ export default function ShowDetailScreen() {
       />
 
       <Snackbar
-        visible={removeSnackbarVisible}
+        thumb={displayShow?.poster_path}
+        visible={removeSnackbarVisible && !catchup.undoVisible}
         message="Removed from Watchlist"
         actionLabel="UNDO"
         onAction={handleUndoRemove}
@@ -925,13 +954,15 @@ export default function ShowDetailScreen() {
       />
 
       <Snackbar
-        visible={addedSnackbarVisible}
+        thumb={displayShow?.poster_path}
+        visible={addedSnackbarVisible && !catchup.undoVisible && !removeSnackbarVisible}
         message="Added to Watchlist"
         onDismiss={() => setAddedSnackbarVisible(false)}
       />
 
       <Snackbar
-        visible={!!reviewSnackbarMessage}
+        thumb={displayShow?.poster_path}
+        visible={!!reviewSnackbarMessage && !catchup.undoVisible && !removeSnackbarVisible && !addedSnackbarVisible}
         message={reviewSnackbarMessage ?? ''}
         onDismiss={() => setReviewSnackbarMessage(null)}
       />
@@ -1011,10 +1042,6 @@ const styles = StyleSheet.create({
   },
   // Photo-caption overlay — fixed dark scrim over the backdrop photo,
   // theme-invariant by design (see comment at the call site).
-  backdropOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-  },
   headerFloating: {
     flexDirection: 'row',
     justifyContent: 'space-between',

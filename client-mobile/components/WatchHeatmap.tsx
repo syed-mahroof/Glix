@@ -16,6 +16,7 @@ import Svg, { G, Rect, Text as SvgText } from 'react-native-svg';
 import type { HeatmapDay, HeatmapYear } from '../store/watchStore';
 import { useWatchStore } from '../store/watchStore';
 import { useAppTheme } from '../lib/theme';
+import { todayLocalIso } from '../lib/dateFormat';
 import PressableScale from './PressableScale';
 
 const CELL_SIZE = 11;
@@ -40,20 +41,60 @@ function isoDate(d: Date): string {
 // week/month-label layout logic below expects a dense day-by-day run, so
 // this fills the gaps with zero-activity entries for the selected
 // calendar year (Jan 1 → Dec 31, or → today for the current year).
-function buildDenseYearDays(year: HeatmapYear): HeatmapDay[] {
+// Day keys are plain calendar dates; the cursor walks them in UTC so no
+// device offset can shift them. "Today" is the device's local date — the
+// server buckets days in the same zone (?timezone=).
+export function buildDenseYearDays(year: HeatmapYear): HeatmapDay[] {
   const byDate = new Map(year.days.map((d) => [d.date, d]));
-  const start = new Date(Date.UTC(year.year, 0, 1));
-  const now = new Date();
-  const end = year.year === now.getUTCFullYear() ? now : new Date(Date.UTC(year.year, 11, 31));
+  const today = todayLocalIso();
+  const endIso = year.year === Number(today.slice(0, 4)) ? today : `${year.year}-12-31`;
 
   const result: HeatmapDay[] = [];
-  const cursor = new Date(start);
-  while (cursor <= end) {
+  const cursor = new Date(Date.UTC(year.year, 0, 1));
+  while (isoDate(cursor) <= endIso) {
     const iso = isoDate(cursor);
     result.push(byDate.get(iso) ?? { date: iso, episodes_watched: 0, minutes_watched: 0, intensity: 0 });
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return result;
+}
+
+// `new Date('YYYY-MM-DD')` is UTC midnight, so weekday/month must be read
+// with the UTC getters — local getters put every cell a day early west of UTC.
+export function buildGrid(effectiveData: HeatmapDay[]) {
+  if (!effectiveData || effectiveData.length === 0) return { weeks: [], monthLabels: [] };
+
+  // Pad data so it starts on a Sunday
+  const firstDate = new Date(effectiveData[0].date);
+  const startDow = firstDate.getUTCDay(); // 0=Sun
+  const paddedData: (HeatmapDay | null)[] = [
+    ...Array(startDow).fill(null),
+    ...effectiveData,
+  ];
+
+  // Chunk into weeks (columns of 7)
+  const weeksArr: (HeatmapDay | null)[][] = [];
+  for (let i = 0; i < paddedData.length; i += 7) {
+    weeksArr.push(paddedData.slice(i, i + 7));
+  }
+
+  // Month labels: place label at first column of each new month
+  const labels: { col: number; label: string }[] = [];
+  let lastMonth = -1;
+  weeksArr.forEach((week, colIdx) => {
+    for (const day of week) {
+      if (day) {
+        const m = new Date(day.date).getUTCMonth();
+        if (m !== lastMonth) {
+          labels.push({ col: colIdx, label: MONTH_ABBR[m] });
+          lastMonth = m;
+        }
+        break;
+      }
+    }
+  });
+
+  return { weeks: weeksArr, monthLabels: labels };
 }
 
 interface WatchHeatmapProps {
@@ -91,43 +132,10 @@ export default function WatchHeatmap({ data }: WatchHeatmapProps) {
   };
 
   const selectedYear = mode === 'full' ? heatmapAll[selectedYearIdx] : undefined;
-  const effectiveData = selectedYear ? buildDenseYearDays(selectedYear) : data;
+  // Memoized: a fresh dense array each render made buildGrid's memo miss.
+  const effectiveData = useMemo(() => (selectedYear ? buildDenseYearDays(selectedYear) : data), [selectedYear, data]);
 
-  const { weeks, monthLabels } = useMemo(() => {
-    if (!effectiveData || effectiveData.length === 0) return { weeks: [], monthLabels: [] };
-
-    // Pad data so it starts on a Sunday
-    const firstDate = new Date(effectiveData[0].date);
-    const startDow = firstDate.getDay(); // 0=Sun
-    const paddedData: (HeatmapDay | null)[] = [
-      ...Array(startDow).fill(null),
-      ...effectiveData,
-    ];
-
-    // Chunk into weeks (columns of 7)
-    const weeksArr: (HeatmapDay | null)[][] = [];
-    for (let i = 0; i < paddedData.length; i += 7) {
-      weeksArr.push(paddedData.slice(i, i + 7));
-    }
-
-    // Month labels: place label at first column of each new month
-    const labels: { col: number; label: string }[] = [];
-    let lastMonth = -1;
-    weeksArr.forEach((week, colIdx) => {
-      for (const day of week) {
-        if (day) {
-          const m = new Date(day.date).getMonth();
-          if (m !== lastMonth) {
-            labels.push({ col: colIdx, label: MONTH_ABBR[m] });
-            lastMonth = m;
-          }
-          break;
-        }
-      }
-    });
-
-    return { weeks: weeksArr, monthLabels: labels };
-  }, [effectiveData]);
+  const { weeks, monthLabels } = useMemo(() => buildGrid(effectiveData), [effectiveData]);
 
   const svgWidth = (weeks.length * CELL_STEP) + DAY_LABEL_WIDTH;
   const svgHeight = MONTH_LABEL_HEIGHT + 7 * CELL_STEP;
@@ -139,7 +147,7 @@ export default function WatchHeatmap({ data }: WatchHeatmapProps) {
     <View style={[styles.container, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
       <View style={styles.headerRow}>
         <Text style={[styles.sectionLabel, { color: c.textPrimary }]}>Watch Activity</Text>
-        <PressableScale onPress={handleToggleMode} hitSlop={6}>
+        <PressableScale onPress={handleToggleMode} hitSlop={14}>
           <Text style={[styles.toggleLink, { color: c.accentInk }]}>
             {mode === 'recent' ? 'Full history' : 'Recent'}
           </Text>
@@ -154,6 +162,8 @@ export default function WatchHeatmap({ data }: WatchHeatmapProps) {
               <PressableScale
                 key={y.year}
                 onPress={() => setSelectedYearIdx(idx)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
                 style={[
                   styles.yearChip,
                   { borderColor: c.hairline },

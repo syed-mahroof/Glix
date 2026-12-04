@@ -6,12 +6,13 @@
 // signal — the exact failure mode behind the "Discover just goes blank,
 // no error, no spinner" report (2026-08-03). This is the app's only
 // safety net for that class of bug.
+import { router } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import PressableScale from './PressableScale';
 import { useAppTheme } from '../lib/theme';
 
-function ErrorFallback({ message, onRetry }: { message: string; onRetry: () => void }) {
+function ErrorFallback({ message, onRetry, onHome }: { message: string; onRetry: () => void; onHome: () => void }) {
   const { theme } = useAppTheme();
   const c = theme.colors;
   return (
@@ -23,6 +24,9 @@ function ErrorFallback({ message, onRetry }: { message: string; onRetry: () => v
         onPress={onRetry}
       >
         <Text style={[styles.retryText, { color: c.accentInk }]}>Try again</Text>
+      </PressableScale>
+      <PressableScale onPress={onHome} hitSlop={12}>
+        <Text style={[styles.retryText, { color: c.textSecondary }]}>Go home</Text>
       </PressableScale>
     </View>
   );
@@ -53,6 +57,11 @@ export default class ErrorBoundary extends React.Component<Props, State> {
         <ErrorFallback
           message={this.state.error.message || 'An unexpected error occurred.'}
           onRetry={() => this.setState({ error: null })}
+          onHome={() => {
+            // "Try again" alone loops when the screen itself is what crashes.
+            this.setState({ error: null });
+            router.replace('/(tabs)');
+          }}
         />
       );
     }

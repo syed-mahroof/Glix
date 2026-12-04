@@ -19,6 +19,7 @@ import calendar
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db.models import Avg, Count, F, Min, Q, Sum
 from django.db.models.functions import ExtractMonth, ExtractYear
@@ -174,7 +175,7 @@ def _heatmap_for_user(user, days: int = 365) -> list[dict]:
     Build a heatmap of watch activity over the past `days` calendar days.
     Returns a list of dicts: {date, episodes_watched, minutes_watched, intensity}.
     """
-    end_date = timezone.now().date()
+    end_date = timezone.localdate()
     start_date = end_date - timedelta(days=days - 1)
 
     # Single query: group WatchState rows by date, annotating episode count
@@ -248,8 +249,8 @@ def _heatmap_all_time_for_user(user) -> dict:
     if earliest is None:
         return {"years": []}
 
-    end_date = timezone.now().date()
-    start_date = earliest.date()
+    end_date = timezone.localdate()
+    start_date = timezone.localdate(earliest)
     earliest_allowed = end_date.replace(year=end_date.year - HEATMAP_ALL_TIME_MAX_YEARS_BACK)
     if start_date < earliest_allowed:
         start_date = earliest_allowed
@@ -613,6 +614,19 @@ class AnalyticsDashboardView(APIView):
         return Response(serialized)
 
 
+def _zoned_cache_get(key, zone):
+    """One cache entry per user holding a payload per viewer zone, so the
+    existing signal busts (which delete the key) clear every zone."""
+    cached = safe_cache_get(key)
+    return cached.get("zones", {}).get(zone.key) if isinstance(cached, dict) else None
+
+
+def _zoned_cache_set(key, zone, data, ttl):
+    cached = safe_cache_get(key)
+    zones = cached.get("zones", {}) if isinstance(cached, dict) else {}
+    safe_cache_set(key, {"zones": {**zones, zone.key: data}}, ttl)
+
+
 class AnalyticsStatisticsView(APIView):
     """
     GET /api/analytics/statistics/
@@ -625,8 +639,14 @@ class AnalyticsStatisticsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        # Days, weeks, months and years are the viewer's (?timezone=), UTC if absent.
+        zone = _viewer_zone(request)
+        with timezone.override(zone):
+            return self._get(request, zone)
+
+    def _get(self, request, zone):
         cache_key = analytics_statistics_cache_key(request.user.id)
-        cached = safe_cache_get(cache_key)
+        cached = _zoned_cache_get(cache_key, zone)
         if cached is not None:
             return Response(cached)
 
@@ -635,7 +655,7 @@ class AnalyticsStatisticsView(APIView):
         total_minutes = profile.total_time_watched
 
         # Daily stats (last 30 days)
-        end_date = timezone.now().date()
+        end_date = timezone.localdate()
         start_30 = end_date - timedelta(days=29)
         daily_qs = (
             WatchState.objects.filter(user=request.user, watched_at__date__gte=start_30)
@@ -671,22 +691,22 @@ class AnalyticsStatisticsView(APIView):
                 user=request.user,
                 watched_at__date__gte=end_date - timedelta(weeks=12),
             )
-            .values("watched_at__week", "watched_at__year")
+            .values("watched_at__week", "watched_at__iso_year")
             .annotate(
                 episodes_watched=Count("id"),
                 minutes_watched=Sum("episode__runtime_minutes"),
             )
-            .order_by("watched_at__year", "watched_at__week")
+            .order_by("watched_at__iso_year", "watched_at__week")
         )
         weekly_map: dict[tuple, dict] = {
-            (row["watched_at__year"], row["watched_at__week"]): {
+            (row["watched_at__iso_year"], row["watched_at__week"]): {
                 "episodes_watched": row["episodes_watched"],
                 "minutes_watched": row["minutes_watched"] or 0,
             }
             for row in weekly_qs
         }
         for key, extra in _rewatch_period_counts(
-            request.user, end_date - timedelta(weeks=12), ["watched_at__year", "watched_at__week"]
+            request.user, end_date - timedelta(weeks=12), ["watched_at__iso_year", "watched_at__week"]
         ).items():
             bucket = weekly_map.setdefault(key, {"episodes_watched": 0, "minutes_watched": 0})
             bucket["episodes_watched"] += extra["episodes_watched"]
@@ -812,7 +832,7 @@ class AnalyticsStatisticsView(APIView):
             "most_watched_day": most_watched_day,
         }
         serialized = StatisticsSerializer(data).data
-        safe_cache_set(cache_key, serialized, ANALYTICS_STATISTICS_CACHE_TTL_SECONDS)
+        _zoned_cache_set(cache_key, zone, serialized, ANALYTICS_STATISTICS_CACHE_TTL_SECONDS)
         return Response(serialized)
 
 
@@ -990,9 +1010,15 @@ class AnalyticsMoviesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        # Days, weeks, months and years are the viewer's (?timezone=), UTC if absent.
+        zone = _viewer_zone(request)
+        with timezone.override(zone):
+            return self._get(request, zone)
+
+    def _get(self, request, zone):
         user = request.user
         cache_key = analytics_movies_cache_key(user.id)
-        cached = safe_cache_get(cache_key)
+        cached = _zoned_cache_get(cache_key, zone)
         if cached is not None:
             return Response(cached)
 
@@ -1011,7 +1037,7 @@ class AnalyticsMoviesView(APIView):
         avg_runtime = round(runtime_agg["avg"], 1) if runtime_agg["avg"] else 0.0
 
         watched_this_year = MovieWatchState.objects.filter(
-            user=user, watched_at__year=timezone.now().year
+            user=user, watched_at__year=timezone.localdate().year
         ).count()
 
         longest_ws = (
@@ -1141,7 +1167,7 @@ class AnalyticsMoviesView(APIView):
                 "watched_at": ws.watched_at,
             }
             for ws in (
-                MovieWatchState.objects.filter(user=user, watched_at__year=timezone.now().year)
+                MovieWatchState.objects.filter(user=user, watched_at__year=timezone.localdate().year)
                 .select_related("movie")
                 .order_by("-watched_at")[:60]
             )
@@ -1150,7 +1176,7 @@ class AnalyticsMoviesView(APIView):
         # 12 fixed buckets (not just whatever months have activity) so the
         # client can render a full Jan-Dec strip without gap-filling itself.
         month_counts = dict(
-            MovieWatchState.objects.filter(user=user, watched_at__year=timezone.now().year)
+            MovieWatchState.objects.filter(user=user, watched_at__year=timezone.localdate().year)
             .annotate(watch_month=ExtractMonth("watched_at"))
             .values("watch_month")
             .annotate(count=Count("id"))
@@ -1198,8 +1224,21 @@ class AnalyticsMoviesView(APIView):
             "rating_distribution": rating_distribution,
         }
         serialized = AnalyticsMoviesSerializer(data).data
-        safe_cache_set(cache_key, serialized, ANALYTICS_MOVIES_CACHE_TTL_SECONDS)
+        _zoned_cache_set(cache_key, zone, serialized, ANALYTICS_MOVIES_CACHE_TTL_SECONDS)
         return Response(serialized)
+
+
+def _viewer_zone(request) -> ZoneInfo:
+    """
+    The viewer's IANA zone from ?timezone= (e.g. Asia/Kolkata), so a day on
+    the heatmap is the viewer's calendar day, not the server's UTC day.
+    Missing or unknown values fall back to UTC: older app builds that don't
+    send it keep getting exactly what they got before.
+    """
+    try:
+        return ZoneInfo(request.query_params.get("timezone") or "UTC")
+    except (ValueError, TypeError, OSError, ZoneInfoNotFoundError):  # OSError: over-long names
+        return ZoneInfo("UTC")
 
 
 class AnalyticsHeatmapView(APIView):
@@ -1212,13 +1251,16 @@ class AnalyticsHeatmapView(APIView):
     history (Phase 74/Group G), cached 900s under a separate key. Two
     genuinely different response shapes on one endpoint rather than a
     second URL, since both are "the heatmap, at different zoom levels."
+
+    Both take ?timezone=<IANA name>; days are bucketed in that zone.
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        zone = _viewer_zone(request)
         if request.query_params.get("range") == "all":
-            return self._all_time(request.user)
+            return self._all_time(request.user, zone)
 
         try:
             days = int(request.query_params.get("days", 365))
@@ -1226,30 +1268,33 @@ class AnalyticsHeatmapView(APIView):
         except (ValueError, TypeError):
             days = 365
 
-        heatmap_data = _heatmap_for_user(request.user, days=days)
+        with timezone.override(zone):
+            heatmap_data = _heatmap_for_user(request.user, days=days)
         serializer = HeatmapDaySerializer(heatmap_data, many=True)
         return Response(serializer.data)
 
-    def _all_time(self, user) -> Response:
-        cache_key = analytics_heatmap_all_cache_key(user.id)
+    def _all_time(self, user, zone) -> Response:
+        cache_key = analytics_heatmap_all_cache_key(user.id, zone.key)
         cached = safe_cache_get(cache_key)
         if cached is not None:
             return Response(cached)
 
-        payload = _heatmap_all_time_for_user(user)
+        with timezone.override(zone):
+            payload = _heatmap_all_time_for_user(user)
         data = HeatmapAllTimeSerializer(payload).data
         safe_cache_set(cache_key, data, ANALYTICS_HEATMAP_ALL_CACHE_TTL_SECONDS)
         return Response(data)
 
 
 class AnalyticsStreakView(APIView):
-    """GET /api/analytics/streak/"""
+    """GET /api/analytics/streak/?timezone=<IANA name>"""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         streak = _get_streak(request.user)
-        recent = _heatmap_for_user(request.user, days=30)
+        with timezone.override(_viewer_zone(request)):
+            recent = _heatmap_for_user(request.user, days=30)
 
         data = {
             "current_streak": streak.current_streak,
@@ -1294,14 +1339,20 @@ class AnalyticsMonthlySummaryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        current_year = timezone.now().year
+        # Days, weeks, months and years are the viewer's (?timezone=), UTC if absent.
+        zone = _viewer_zone(request)
+        with timezone.override(zone):
+            return self._get(request, zone)
+
+    def _get(self, request, zone):
+        current_year = timezone.localdate().year
         try:
             year = int(request.query_params.get("year", current_year))
         except (ValueError, TypeError):
             year = current_year
 
         cache_key = analytics_monthly_summary_cache_key(request.user.id, year)
-        cached = safe_cache_get(cache_key)
+        cached = _zoned_cache_get(cache_key, zone)
         if cached is not None:
             return Response(cached)
 
@@ -1320,7 +1371,7 @@ class AnalyticsMonthlySummaryView(APIView):
             for m in range(1, 13)
         }
         for ws in year_qs:
-            bucket = months[ws.watched_at.month]
+            bucket = months[timezone.localtime(ws.watched_at).month]
             bucket["eps"] += 1
             bucket["mins"] += ws.episode.runtime_minutes or 0
             show = ws.episode.show
@@ -1362,7 +1413,7 @@ class AnalyticsMonthlySummaryView(APIView):
             )
 
         serialized = MonthlySummaryItemSerializer(results, many=True).data
-        safe_cache_set(cache_key, serialized, ANALYTICS_MONTHLY_SUMMARY_CACHE_TTL_SECONDS)
+        _zoned_cache_set(cache_key, zone, serialized, ANALYTICS_MONTHLY_SUMMARY_CACHE_TTL_SECONDS)
         return Response(serialized)
 
 

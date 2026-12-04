@@ -50,6 +50,20 @@ describe('getAccessToken / setTokens / clearTokens', () => {
     }));
   });
 
+  // Streak days are counted in the viewer's zone (backend RequestTimeZoneMiddleware).
+  it('sends the device time zone on every request', async () => {
+    mockGetItemAsync.mockResolvedValue(null);
+    const { api } = require('../lib/api');
+    const { deviceTimeZone } = require('../lib/dateFormat');
+    let sent: unknown;
+    api.defaults.adapter = async (config: any) => {
+      sent = config.headers['X-Timezone'];
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    await api.get('/ping/');
+    expect(sent).toBe(deviceTimeZone());
+  });
+
   it('single-flights concurrent reads into one keychain call', async () => {
     mockGetItemAsync.mockResolvedValue('tok-1');
     const { getAccessToken } = require('../lib/api');
@@ -68,6 +82,56 @@ describe('getAccessToken / setTokens / clearTokens', () => {
     await getAccessToken();
     await getAccessToken();
     expect(mockGetItemAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed refresh-token read never leaves later 401s waiting forever', async () => {
+    mockGetItemAsync.mockImplementation((key: string) =>
+      key === 'refresh_token' ? Promise.reject(new Error('keystore')) : Promise.resolve('tok')
+    );
+    const { api } = require('../lib/api');
+    api.defaults.adapter = async (config: any) => {
+      throw Object.assign(new Error('401'), { config, response: { status: 401, config }, isAxiosError: true });
+    };
+    const settle = (p: Promise<unknown>) =>
+      Promise.race([p.then(() => 'ok', () => 'rejected'), new Promise((r) => setTimeout(() => r('hung'), 300))]);
+
+    expect(await settle(api.get('/a/'))).toBe('rejected');
+    expect(await settle(api.get('/b/'))).toBe('rejected');
+  });
+
+  // Audit #14: a refresh started by the previous session must not write its
+  // tokens (or clear them on a 401) after a login or logout happened meanwhile.
+  const startRefreshThen = async (answer: Promise<unknown>) => {
+    mockGetItemAsync.mockImplementation((key: string) => Promise.resolve(key === 'refresh_token' ? 'old-refresh' : 'old-access'));
+    const lib = require('../lib/api');
+    const post = jest.spyOn(require('axios'), 'post').mockReturnValue(answer as any);
+    lib.api.defaults.adapter = async (config: any) => {
+      throw Object.assign(new Error('401'), { config, response: { status: 401, config }, isAxiosError: true });
+    };
+    const request = lib.api.get('/a/').catch(() => undefined);
+    for (let i = 0; i < 50 && !post.mock.calls.length; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(post).toHaveBeenCalled();
+    return { lib, request };
+  };
+
+  it('a refresh that finishes after a new login keeps the new session', async () => {
+    let finish!: (v: unknown) => void;
+    const { lib, request } = await startRefreshThen(new Promise((r) => { finish = r; }));
+    await lib.setTokens('new-access', 'new-refresh');
+    finish({ data: { access: 'old-session-access', refresh: 'old-session-refresh' } });
+    await request;
+    expect(await lib.getAccessToken()).toBe('new-access');
+    expect(mockSetItemAsync).not.toHaveBeenCalledWith('access_token', 'old-session-access');
+  });
+
+  it('a refresh rejected after a new login does not log the new session out', async () => {
+    let fail!: (e: unknown) => void;
+    const { lib, request } = await startRefreshThen(new Promise((_, reject) => { fail = reject; }));
+    await lib.setTokens('new-access', 'new-refresh');
+    fail(Object.assign(new Error('401'), { response: { status: 401 }, isAxiosError: true }));
+    await request;
+    expect(await lib.getAccessToken()).toBe('new-access');
+    expect(mockDeleteItemAsync).not.toHaveBeenCalled();
   });
 
   it('does not poison the cache on a rejected read', async () => {

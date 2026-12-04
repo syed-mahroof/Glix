@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · End Credits shared to a story</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #ddd; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+  .top { font-size: 13px; color: #999; margin-bottom: 16px; max-width: 900px; line-height: 1.55; }
+  .top b { color: #E4FA1A; }
+  .wrap { display: flex; gap: 32px; flex-wrap: wrap; }
+  .col h2 { font-size: 14px; color: #E4FA1A; margin-bottom: 4px; }
+  .col p { font-size: 12px; color: #888; width: 340px; margin-bottom: 10px; line-height: 1.5; }
+  .phone { width: 340px; height: 720px; border-radius: 34px; border: 8px solid #2a2a2a; overflow: hidden; position: relative; background: #000; }
+
+  /* generic story chrome (not any app's branding) */
+  .bars { position: absolute; top: 12px; left: 10px; right: 10px; display: flex; gap: 3px; z-index: 3; }
+  .bars i { flex: 1; height: 2px; background: rgba(255,255,255,.35); border-radius: 1px; }
+  .bars i.on { background: #fff; }
+  .who { position: absolute; top: 24px; left: 12px; right: 12px; display: flex; align-items: center; gap: 8px; z-index: 3; color: #fff; font-size: 13px; font-weight: 600; }
+  .who .av { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #555, #222); border: 1.5px solid #fff; }
+  .who .t { color: rgba(255,255,255,.7); font-weight: 400; }
+  .who .x { margin-left: auto; font-size: 20px; }
+  .reply { position: absolute; bottom: 14px; left: 12px; right: 12px; display: flex; gap: 10px; align-items: center; z-index: 3; }
+  .reply div { flex: 1; height: 42px; border-radius: 21px; border: 1px solid rgba(255,255,255,.6); color: rgba(255,255,255,.8); font-size: 13px; display: flex; align-items: center; padding: 0 16px; }
+  .reply span { color: #fff; font-size: 22px; }
+
+  .poster { border-radius: 6px; background: #222 center/cover; }
+  .ey { font-size: 10px; font-weight: 800; letter-spacing: 2px; }
+  .fact { background: rgba(30,30,30,.65); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 9px 10px; }
+  .fact .v { font-size: 17px; font-weight: 800; color: #fff; }
+  .fact .l { font-size: 10px; color: rgba(255,255,255,.7); margin-top: 1px; }
+
+  /* A: today — the captured card, placed on a colour gradient the story app picks */
+  .gradbg { position: absolute; inset: 0; background: linear-gradient(180deg, #5b4a1c 0%, #2f3a18 50%, #1a2410 100%); }
+  .card { position: absolute; left: 22px; right: 22px; top: 50%; transform: translateY(-50%) rotate(-2deg); border-radius: 18px; overflow: hidden; background: #000; border: 1px solid rgba(255,255,255,.12); padding: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  .card .wash { position: absolute; inset: -40px; background-size: cover; background-position: center; filter: blur(30px) saturate(1.4); opacity: .55; }
+  .card .fade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent, rgba(0,0,0,.6) 60%, #000); }
+  .card > *:not(.wash):not(.fade) { position: relative; }
+  .row { display: flex; gap: 5px; margin: 10px 0; }
+  .row .poster { flex: 1; aspect-ratio: 2/3; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .line { font-size: 11px; color: rgba(255,255,255,.7); margin-top: 10px; }
+  .sticker { position: absolute; z-index: 3; bottom: 80px; left: 50%; transform: translateX(-50%) rotate(3deg); background: #fff; color: #000; font-size: 12px; font-weight: 800; padding: 6px 12px; border-radius: 8px; }
+
+  /* B: proposed — a full-screen 9:16 share image built for stories */
+  .full { position: absolute; inset: 0; padding: 74px 22px 80px; display: flex; flex-direction: column; }
+  .full .wash { position: absolute; inset: -60px; background-size: cover; background-position: center; filter: blur(40px) saturate(1.5); opacity: .7; }
+  .full .fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.2), rgba(0,0,0,.65) 55%, #000); }
+  .full > *:not(.wash):not(.fade) { position: relative; }
+  .full .yr { font-size: 92px; font-weight: 900; letter-spacing: -5px; line-height: .9; color: #E4FA1A; margin-top: 6px; }
+  .full .h { font-size: 20px; font-weight: 800; color: #fff; }
+  .hero { display: flex; gap: 12px; align-items: flex-end; margin: 14px 0 12px; }
+  .hero .poster { width: 96px; height: 144px; flex: none; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+  .hero .n { color: #fff; font-size: 17px; font-weight: 800; }
+  .hero .s { color: rgba(255,255,255,.7); font-size: 11px; margin-top: 4px; line-height: 1.4; }
+  .type { color: #E4FA1A; font-size: 24px; font-weight: 900; letter-spacing: -.6px; margin-top: 10px; }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: rgba(255,255,255,.6); }
+  .foot b { color: #E4FA1A; letter-spacing: 2px; font-size: 11px; }
+</style>
+</head>
+<body>
+<p class="top">
+  <b>End Credits → story share</b> — mockup with sample data. The story chrome is generic, standing in for any story app.<br>
+  <b>A · How it works today:</b> Share captures the finale card as a PNG and opens the phone's share sheet. A story app places the near-square card in the middle and fills the rest with a colour gradient it picks from the image. You can pinch, move or rotate it and add stickers.<br>
+  <b>B · Possible upgrade:</b> render a separate 1080×1920 image for sharing, so it fills the story edge to edge (what Spotify and Apple do). Same data, bigger art, a big year number, and a Glix sign-off at the bottom.
+</p>
+<div class="wrap">
+  <div class="col">
+    <h2>A · Today's card in a story</h2>
+    <p>Card floats on the app's own gradient. The user can resize and move it.</p>
+    <div class="phone" id="A"></div>
+  </div>
+  <div class="col">
+    <h2>B · Full-screen story image (proposal)</h2>
+    <p>Fills the whole story. Nothing is left for the app to fill in.</p>
+    <div class="phone" id="B"></div>
+  </div>
+</div>
+<script>
+const P = 'https://image.tmdb.org/t/p/w342';
+const posters = ['/anFx9aTOOYqgS3v7x3R84Kz67ly.jpg', '/1VC3sEFxYXYDqQUCAnvWfUsYg1s.jpg', '/87C0wecB8bHb1PsrKBI4kJiEkgV.jpg', '/dqZENchTd7lp5zht7BdlqM7RBhD.jpg', '/hlLXt2tOPT6RRnjiUmoxyG1LTFi.jpg'];
+const img = (p) => `background-image:url(${P}${p})`;
+const chrome = `<div class="bars"><i class="on"></i></div>
+  <div class="who"><div class="av"></div>your_name <span class="t">2m</span><span class="x">✕</span></div>
+  <div class="reply"><div>Send message</div><span>♡</span><span>➤</span></div>`;
+const stats = [['214h', 'watched'], ['186', 'episodes'], ['19', 'films'], ['12 days', 'longest streak']];
+const facts = stats.map(([v, l]) => `<div class="fact"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+
+document.getElementById('A').innerHTML = `<div class="gradbg"></div>${chrome}
+  <div class="card"><div class="wash" style="${img(posters[0])}"></div><div class="fade"></div>
+    <div style="display:flex;justify-content:space-between"><span class="ey" style="color:#E4FA1A">GLIX · 2026</span><span class="ey" style="color:#fff">END CREDITS</span></div>
+    <div class="row">${posters.map((p) => `<div class="poster" style="${img(p)}"></div>`).join('')}</div>
+    <div class="grid">${facts}</div>
+    <div class="line">#1 Breaking Bad · Drama · The Night Owl</div>
+  </div>
+  <div class="sticker">my year 🍿</div>`;
+
+document.getElementById('B').innerHTML = `<div class="full"><div class="wash" style="${img(posters[0])}"></div><div class="fade"></div>
+    <span class="ey" style="color:#E4FA1A">MY END CREDITS</span>
+    <div class="yr">2026</div>
+    <div class="h">214 hours of stories</div>
+    <div class="hero"><div class="poster" style="${img(posters[0])}"></div>
+      <div><span class="ey" style="color:#E4FA1A">#1 SHOW</span><div class="n">Breaking Bad</div><div class="s">62 episodes · 51h<br>30% of my series time</div></div></div>
+    <div class="row">${posters.slice(1).map((p) => `<div class="poster" style="${img(p)}"></div>`).join('')}</div>
+    <div class="grid">${facts}</div>
+    <div class="type">The Night Owl</div>
+    <div class="foot"><span>Drama · Sundays · 10 pm prime time</span><b>GLIX</b></div>
+  </div>${chrome}`;
+</script>
+</body>
+</html>

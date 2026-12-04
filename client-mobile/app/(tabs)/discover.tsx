@@ -30,6 +30,7 @@ import Animated, {
   FadeIn,
   FadeOut,
   interpolate,
+  type SharedValue,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -281,7 +282,7 @@ function SearchResultCard({ item }: { item: DiscoverMediaItem }) {
         {item.title}
       </Text>
       <Text style={[src.year, { color: c.textTertiary }]} numberOfLines={1}>
-        {item.release_date ? new Date(item.release_date).getFullYear() : '​'}
+        {item.release_date ? item.release_date.slice(0, 4) : '​'}
       </Text>
     </View>
   );
@@ -416,12 +417,17 @@ function DiscoverSearchHeader({
       pointerEvents="box-none"
       onLayout={(e) => onHeightChange(e.nativeEvent.layout.height)}
     >
-      {/* Blur background (fades in on scroll) */}
-      <Animated.View style={[StyleSheet.absoluteFill, headerBlurStyle]}>
-        <GlassBlur intensity={80} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill }]} />
-        <View style={[styles.headerBorder, { backgroundColor: c.hairline }]} />
-      </Animated.View>
+      {/* Blur background (fades in on scroll), dark theme only. In light its
+          fill is 88% paper, which read as an opaque white strip across the
+          top once you scrolled (2026-12-01). Light keeps just the pills
+          below, each with its own glass (blur + heroGlassFill). */}
+      {theme.name === 'dark' && (
+        <Animated.View style={[StyleSheet.absoluteFill, headerBlurStyle]}>
+          <GlassBlur intensity={80} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill }]} />
+          <View style={[styles.headerBorder, { backgroundColor: c.hairline }]} />
+        </Animated.View>
+      )}
 
       {/* Full-bleed hero (Discover redesign): this header floats at the
           screen's top edge, `position: 'absolute'`, with the hero rendering
@@ -568,12 +574,16 @@ interface DiscoverFeedBodyProps {
   currentFeed: DiscoverFeedResponse | null;
   feedFetchedAt: number | null;
   forYouItems: ForYouItem[];
+  forYouError: string | null;
+  onRetryForYou: () => void;
   isLoadingFeed: boolean;
   feedError: string | null;
   isWakingBackend: boolean;
   isRefreshing: boolean;
   onRefresh: () => void;
   scrollHandler: ReturnType<typeof useAnimatedScrollHandler>;
+  /** Same offset scrollHandler writes; drives the hero's pinned wash. */
+  scrollY: SharedValue<number>;
   onSelectGenre: (genreId: number) => void;
   onRetry: () => void;
   /** Measured height of the floating header (see DiscoverScreen's
@@ -593,12 +603,15 @@ function DiscoverFeedBodyComponent({
   currentFeed,
   feedFetchedAt,
   forYouItems,
+  forYouError,
+  onRetryForYou,
   isLoadingFeed,
   feedError,
   isWakingBackend,
   isRefreshing,
   onRefresh,
   scrollHandler,
+  scrollY,
   onSelectGenre,
   onRetry,
   headerHeight,
@@ -665,6 +678,8 @@ function DiscoverFeedBodyComponent({
         />
       }
     >
+      {/* A cached feed is showing, so the full error card is skipped; still say the refresh failed. */}
+      {feedError && <PressableScale accessibilityRole="button" onPress={onRetry} style={{ padding: 20 }}><Text style={{ color: c.textSecondary }}>Couldn't refresh. Tap to retry.</Text></PressableScale>}
       {isRevalidatingStaleSnapshot && (
         <View style={styles.updatingBadge}>
           <ActivityIndicator size="small" color={c.textTertiary} />
@@ -674,22 +689,30 @@ function DiscoverFeedBodyComponent({
 
       {/* Hero Carousel */}
       {currentFeed?.hero && currentFeed.hero.length > 0 && (
-        <HeroCarousel items={currentFeed.hero} />
+        <HeroCarousel items={currentFeed.hero} pageScrollY={scrollY} />
       )}
 
       {/* For You — cross-library recommendations, scoped to the active
           tv/movie segment (2026-07-31: previously mixed both media types
           into one shared list regardless of segment). */}
       <HorizontalMediaList title="For You" items={forYouItems} />
+      {forYouError && forYouItems.length === 0 && <PressableScale accessibilityRole="button" onPress={onRetryForYou} style={{ padding: 20 }}><Text style={{ color: c.textSecondary }}>Recommendations unavailable. Tap to retry.</Text></PressableScale>}
 
       {releases && <HorizontalMediaList title={releases.title} subtitle={`${releases.subtitle}${releases.is_stale ? ' · Saved results' : ''}`} items={releases.items} />}
-      {!!releases?.sources?.some((source) => source !== 'tmdb') && <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap: 12 }}>
-        {releases.sources.filter((source) => source !== 'tmdb').map((source) => <PressableScale key={source}
+      {!!releases && (releases.sources?.some((source) => source !== 'tmdb') || releases.items.some((item) => item.providers?.length)) && <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap: 12 }}>
+        {(releases.sources ?? []).filter((source) => source !== 'tmdb').map((source) => <PressableScale key={source}
           accessibilityRole="link" accessibilityLabel={`Data source: ${source === 'tvmaze' ? 'TVmaze' : 'Watchmode'}`}
           style={{ minHeight: 48, justifyContent: 'center' }}
           onPress={() => { void Linking.openURL(source === 'tvmaze' ? 'https://www.tvmaze.com' : 'https://www.watchmode.com').catch(() => {}); }}>
           <Text style={{ fontSize: 11, color: c.textTertiary }}>Data: {source === 'tvmaze' ? 'TVmaze' : 'Watchmode'}</Text>
         </PressableScale>)}
+        {/* TMDB's terms require crediting JustWatch for the platform tiles (2026-12-04). */}
+        {releases.items.some((item) => item.providers?.length) && <PressableScale
+          accessibilityRole="link" accessibilityLabel="Streaming data: JustWatch"
+          style={{ minHeight: 48, justifyContent: 'center' }}
+          onPress={() => { void Linking.openURL('https://www.justwatch.com').catch(() => {}); }}>
+          <Text style={{ fontSize: 11, color: c.textTertiary }}>Streaming data: JustWatch</Text>
+        </PressableScale>}
       </View>}
       {releasesError && <PressableScale accessibilityRole="button" onPress={onRetryReleases} style={{ padding: 20 }}><Text style={{ color: c.textSecondary }}>Streaming releases unavailable. Tap to retry.</Text></PressableScale>}
 
@@ -729,6 +752,7 @@ export default function DiscoverScreen() {
   const feedFetchedAt = useDiscoverStore((s) => s.feedFetchedAt);
   const isLoadingFeed = useDiscoverStore((s) => s.isLoadingFeed);
   const feedError = useDiscoverStore((s) => s.feedError);
+  const forYouError = useDiscoverStore((s) => s.forYouError);
   const searchResults = useDiscoverStore((s) => s.searchResults);
   const isSearching = useDiscoverStore((s) => s.isSearching);
   const isLoadingMoreSearch = useDiscoverStore((s) => s.isLoadingMoreSearch);
@@ -859,6 +883,7 @@ export default function DiscoverScreen() {
     void fetchFeed(activeSegment, true);
   }, [activeSegment, fetchFeed]);
   const handleRetryReleases = useCallback(() => { void fetchReleases(activeSegment, true); }, [activeSegment, fetchReleases]);
+  const handleRetryForYou = useCallback(() => { void fetchForYou(activeSegment, true); }, [activeSegment, fetchForYou]);
 
   // ── Animated styles ────────────────────────────────────────────────────────
 
@@ -1002,12 +1027,15 @@ export default function DiscoverScreen() {
           currentFeed={currentFeed}
           feedFetchedAt={feedFetchedAt[activeSegment]}
           forYouItems={forYou[activeSegment]}
+          forYouError={forYouError}
+          onRetryForYou={handleRetryForYou}
           isLoadingFeed={isLoadingFeed}
           feedError={feedError}
           isWakingBackend={isWakingBackend}
           isRefreshing={isRefreshing}
           onRefresh={handleRefresh}
           scrollHandler={scrollHandler}
+          scrollY={scrollY}
           onSelectGenre={setSelectedGenreId}
           onRetry={handleRetryFeed}
           headerHeight={headerHeight}

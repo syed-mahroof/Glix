@@ -71,7 +71,7 @@ export default function AchievementsScreen() {
       <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
         <HaloGlow variant="subtle" />
         <View style={styles.headerRow}>
-          <PressableScale onPress={() => router.back()} hitSlop={8}>
+          <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft color={c.textPrimary} size={22} />
           </PressableScale>
           <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Achievements</Text>
@@ -106,7 +106,7 @@ export default function AchievementsScreen() {
           <>
             {/* Header */}
             <View style={styles.headerRow}>
-              <PressableScale onPress={() => router.back()} hitSlop={8}>
+              <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8}>
                 <ArrowLeft color={c.textPrimary} size={22} />
               </PressableScale>
               <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Achievements</Text>
@@ -149,6 +149,8 @@ export default function AchievementsScreen() {
                     activeTab === tab && { backgroundColor: c.accentFill, borderColor: c.accentFill },
                   ]}
                   onPress={() => setActiveTab(tab)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: activeTab === tab }}
                 >
                   <Text style={[styles.tabText, { color: activeTab === tab ? c.onAccent : c.textSecondary }]}>
                     {CATEGORY_LABELS[tab]}

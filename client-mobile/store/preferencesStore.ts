@@ -24,6 +24,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { readPersistedString } from '../lib/persistStorage';
+import type { WatchPace } from '../lib/watchPlan';
 
 export type LayoutMode = 'list' | 'grid';
 /** One entry per screen that owns its own list/grid choice. */
@@ -43,12 +45,23 @@ interface PreferencesState {
   /** True once the one-time read out of the legacy watchStore blob has been
    *  attempted (successfully or not), so it never runs a second time. */
   seededFromLegacyStore: boolean;
+  /** Show page "Plan your watch" pace, shared by every show: minutes per
+   *  watch day and which days (Monday first). */
+  watchPace: WatchPace;
+  /** Year whose End Credits banner the user closed on the Shows tab; it
+   *  stays hidden for that year only, so next December it comes back. */
+  endCreditsHiddenYear: number | null;
+  /** One-time "New" tips the user has closed, by tip id. */
+  seenTips: Record<string, true>;
 
   /** Sets the app-wide default AND clears every per-screen override, so a
    *  Settings change is felt everywhere immediately rather than being masked
    *  by whatever overrides happen to already exist. */
   setDefaultLayout: (mode: LayoutMode) => void;
   setLayoutForScope: (scope: LayoutScope, mode: LayoutMode) => void;
+  setWatchPace: (pace: WatchPace) => void;
+  hideEndCredits: (year: number) => void;
+  markTipSeen: (id: string) => void;
 }
 
 export const usePreferencesStore = create<PreferencesState>()(
@@ -57,6 +70,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       defaultLayout: 'list',
       layoutOverrides: {},
       seededFromLegacyStore: false,
+      watchPace: { minutes: 60, days: [true, true, true, true, true, true, true] },
 
       setDefaultLayout: (mode) =>
         set({ defaultLayout: mode, layoutOverrides: {}, seededFromLegacyStore: true }),
@@ -65,6 +79,11 @@ export const usePreferencesStore = create<PreferencesState>()(
           layoutOverrides: { ...state.layoutOverrides, [scope]: mode },
           seededFromLegacyStore: true,
         })),
+      setWatchPace: (pace) => set({ watchPace: pace }),
+      endCreditsHiddenYear: null,
+      hideEndCredits: (year) => set({ endCreditsHiddenYear: year }),
+      seenTips: {},
+      markTipSeen: (id) => set((state) => ({ seenTips: { ...state.seenTips, [id]: true } })),
     }),
     {
       name: 'watchtracker-prefs',
@@ -113,7 +132,7 @@ export function parseLegacyLayoutFromBlob(
 
 async function seedFromLegacyWatchStore(): Promise<void> {
   try {
-    const raw = await AsyncStorage.getItem(LEGACY_WATCH_STORE_KEY);
+    const raw = await readPersistedString(LEGACY_WATCH_STORE_KEY);
     const { defaultLayout, layoutOverrides } = parseLegacyLayoutFromBlob(raw);
     usePreferencesStore.setState({ defaultLayout, layoutOverrides, seededFromLegacyStore: true });
   } catch (error) {

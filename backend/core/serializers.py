@@ -159,6 +159,11 @@ class CachedEpisodeSerializer(serializers.ModelSerializer):
         prefetched = getattr(obj, "prefetched_watch_states", None)
         if prefetched is not None:
             return len(prefetched) > 0
+        # A view that serializes many episodes passes the user's watched ids
+        # in one query instead of one EXISTS per row.
+        watched_ids = self.context.get("watched_episode_ids")
+        if watched_ids is not None:
+            return obj.tmdb_id in watched_ids
 
         request = self.context.get("request")
         if request is None or not request.user.is_authenticated:
@@ -432,6 +437,9 @@ class MovieCacheSerializer(serializers.ModelSerializer):
         ]
 
     def get_is_watched(self, obj: MovieCache) -> bool:
+        watched_ids = self.context.get("watched_movie_ids")
+        if watched_ids is not None:
+            return obj.tmdb_id in watched_ids
         request = self.context.get("request")
         if request is None or not request.user.is_authenticated:
             return False

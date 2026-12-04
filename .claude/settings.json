@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Glix rule: call Skill karpathy-guidelines first, before any other skill or tool, then open the reply with \"Karpathy: <reading> -> verify: <check> · skills: ...\".'"
+          }
+        ]
+      }
+    ]
+  }
+}

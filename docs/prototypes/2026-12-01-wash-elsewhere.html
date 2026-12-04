@@ -1,0 +1,113 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Ambient wash on other screens</title>
+<style>
+  :root { --lime: #E4FA1A; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #fff; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 0; }
+  .phone { width: 360px; height: 740px; position: relative; overflow: hidden; background: #000; }
+  .blur { position: absolute; background-size: cover; background-position: center; filter: blur(22px); }
+  .muted { color: rgba(255,255,255,.62); }
+  .t1 { font-size: 24px; font-weight: 800; line-height: 1.1; }
+  .t2 { font-size: 17px; font-weight: 700; }
+  .s { font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 18px; border-radius: 20px; font-size: 14px; font-weight: 700; }
+  .lime { background: var(--lime); color: #000; }
+  .glass { background: rgba(30,30,30,.55); border: 1px solid rgba(255,255,255,.14); }
+  .card { background: rgba(30,30,30,.55); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 14px; }
+  .row { display: flex; gap: 10px; }
+  .poster { border-radius: 10px; background-size: cover; background-position: center; flex: none; }
+  .back { position: absolute; top: 34px; left: 16px; width: 36px; height: 36px; border-radius: 18px; background: rgba(30,30,30,.55); z-index: 9; }
+  .tag { position: absolute; top: 8px; right: 10px; z-index: 20; font: 700 11px sans-serif; padding: 4px 8px; border-radius: 8px; background: var(--lime); color: #000; }
+</style>
+</head>
+<body>
+<div class="phone" id="phone"></div>
+<script>
+const IMG = 'https://image.tmdb.org/t/p/';
+const B = { dune: '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg', opp: '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg', spider: '/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg', inter: '/xJHokMbljvjADYdit5fK5VQsXEG.jpg' };
+const P = { dune: '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg', opp: '/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg', inter: '/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', inside: '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg', spider: '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg', dead: '/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg', top: '/62HCnUTziyWcpDaBO2i1DX17ljH.jpg', bat: '/74xTEgt7R36Fpooo50r9T25onhq.jpg', joker: '/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg' };
+const smooth = (t) => t * t * (3 - 2 * t);
+const fade = (from) => Array.from({ length: 13 }, (_, i) => `rgba(0,0,0,${(from + (1 - from) * smooth(i / 12)).toFixed(3)}) ${(i / 12 * 100).toFixed(1)}%`).join(',');
+
+// The same recipe as the Discover hero: optional sharp art of height `h`,
+// a 12-strip blur band over its bottom, then the blurred art continuing
+// `wash` px below and easing to black. With h = 0 it's a pure wash from a
+// poster (no sharp art), for screens that only have a poster.
+function wash(src, h, washLen, opts = {}) {
+  const small = IMG + 'w300' + src, big = IMG + 'w1280' + src;
+  const tall = h + washLen + 60, band = Math.min(140, h * 0.45);
+  let html = `<div style="position:absolute;left:0;right:0;top:0;height:${h + washLen}px;overflow:hidden">
+    <div class="blur" style="left:-40px;right:-40px;top:-30px;height:${tall}px;background-image:url(${small});${opts.dim ? `opacity:${opts.dim}` : ''}"></div></div>`;
+  if (h) {
+    html += `<div style="position:absolute;left:0;right:0;top:0;height:${h}px;background:url(${big}) center/cover"></div>`;
+    for (let i = 0; i < 12; i++) {
+      const t = h - band + (i * band) / 12;
+      html += `<div style="position:absolute;left:0;right:0;top:${t}px;height:${band / 12 + 1}px;overflow:hidden"><div class="blur" style="left:-40px;right:-40px;top:${-t - 30}px;height:${tall}px;background-image:url(${small});opacity:${Math.pow((i + 1) / 12, 1.2)}"></div></div>`;
+    }
+  }
+  html += `<div style="position:absolute;left:0;right:0;top:${h}px;height:${washLen}px;background:linear-gradient(${fade(opts.from ?? 0.14)})"></div>`;
+  return html;
+}
+
+const S = {
+  movie: () => `${wash(B.dune, 230, 330)}<div class="back"></div>
+    <div style="position:absolute;top:170px;left:18px;right:18px">
+      <div class="row" style="align-items:flex-end"><div class="poster" style="width:96px;height:144px;background-image:url(${IMG}w342${P.dune});box-shadow:0 10px 24px rgba(0,0,0,.5)"></div>
+        <div style="padding-bottom:6px"><div class="t1">Dune: Part Two</div><div class="s muted" style="margin-top:6px">★ 8.2 · 2024 · 2h 47m</div></div></div>
+      <div class="row" style="margin-top:16px"><span class="pill lime" style="flex:1">✓ Watched</span><span class="pill glass">Add to list</span></div>
+      <div class="card" style="margin-top:16px"><div class="t2">Where to watch</div><div class="row" style="margin-top:10px">${['#E50914', '#00A8E1', '#1F80E0'].map(c => `<div style="width:40px;height:40px;border-radius:10px;background:${c}"></div>`).join('')}</div></div>
+      <div class="s muted" style="margin-top:16px;line-height:1.5">Paul Atreides unites with Chani and the Fremen while on a warpath of revenge against the conspirators who destroyed his family…</div>
+      <div class="t2" style="margin-top:18px">Cast</div>
+      <div class="row" style="margin-top:10px">${[0,1,2,3,4].map(() => '<div style="width:56px;height:56px;border-radius:28px;background:#2a2a2a"></div>').join('')}</div></div>`,
+  show: () => `${wash(B.spider, 220, 320)}<div class="back"></div>
+    <div style="position:absolute;top:160px;left:18px;right:18px">
+      <div class="row" style="align-items:flex-end"><div class="poster" style="width:92px;height:138px;background-image:url(${IMG}w342${P.spider});box-shadow:0 10px 24px rgba(0,0,0,.5)"></div>
+        <div style="padding-bottom:6px"><div class="t1">Spider-Verse: The Series</div><div class="s muted" style="margin-top:6px">2 seasons · Returning</div></div></div>
+      <div class="card" style="margin-top:16px;display:flex;align-items:center;gap:14px"><div style="width:54px;height:54px;border-radius:27px;border:5px solid var(--lime);border-right-color:rgba(255,255,255,.12)"></div><div><div class="t2">14 of 20 watched</div><div class="s muted">Next: S2 · E5 "Canon Event"</div></div></div>
+      <div class="t2" style="margin-top:18px">Seasons</div>
+      <div class="row" style="margin-top:10px">${[1,2].map(n => `<div class="card" style="flex:1"><div class="t2">Season ${n}</div><div class="s muted">${n === 1 ? '10 / 10' : '4 / 10'}</div></div>`).join('')}</div>
+      <div class="t2" style="margin-top:18px">Up next</div>
+      <div class="card" style="margin-top:10px"><div class="s">S2 · E5 · Canon Event</div><div class="s muted">Tomorrow, 9:00 PM</div></div></div>`,
+  season: () => `${wash(P.spider, 0, 520, { dim: 0.9, from: 0.25 })}<div class="back"></div>
+    <div style="position:absolute;top:84px;left:18px;right:18px">
+      <div class="row" style="align-items:center"><div class="poster" style="width:84px;height:126px;background-image:url(${IMG}w342${P.spider});box-shadow:0 10px 24px rgba(0,0,0,.5)"></div>
+        <div><div class="t1">Season 2</div><div class="s muted" style="margin-top:6px">4 of 10 watched · 2026</div><span class="pill glass" style="margin-top:10px;height:34px">Mark all watched</span></div></div>
+      ${[1,2,3,4,5,6].map(n => `<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center"><div><div class="s" style="font-weight:700">E${n} · Episode title ${n}</div><div class="s muted">Nov ${n * 3}, 2026 · 42m</div></div><div style="width:26px;height:26px;border-radius:13px;${n <= 4 ? 'background:var(--lime)' : 'border:2px solid rgba(255,255,255,.4)'}"></div></div>`).join('')}</div>`,
+  year: () => `${wash(B.opp, 0, 560, { dim: 0.95, from: 0.2 })}<div class="back"></div>
+    <div style="position:absolute;top:84px;left:18px;right:18px">
+      <div style="font:800 12px sans-serif;letter-spacing:2px;color:var(--lime)">GLIX · 2026</div>
+      <div class="s muted" style="margin-top:6px;letter-spacing:1px">MY YEAR IN WATCHES</div>
+      <div style="font-size:58px;font-weight:900;margin-top:4px">412h</div>
+      <div class="s" style="margin-top:2px">1,204 episodes · 86 movie watches</div>
+      <div class="card" style="margin-top:16px;display:flex;gap:12px;align-items:center"><div class="poster" style="width:54px;height:80px;background-image:url(${IMG}w185${P.opp})"></div><div><div class="s muted">Most watched film</div><div class="t2">Oppenheimer</div><div class="s muted">Seen 3× · your top colour</div></div></div>
+      <div class="row" style="margin-top:12px">${['Drama', 'Sci-Fi', 'Thriller'].map(g => `<span class="pill glass" style="height:32px;font-size:12px">${g}</span>`).join('')}</div>
+      <div class="card" style="margin-top:12px"><div class="t2">Your big screen year</div><div class="row" style="margin-top:10px">${[P.dune, P.opp, P.spider, P.dead, P.inside].map(p => `<div class="poster" style="width:48px;height:72px;background-image:url(${IMG}w185${p})"></div>`).join('')}</div></div></div>`,
+  theater: () => `${wash(P.dune, 0, 520, { dim: 0.9, from: 0.22 })}<div class="back"></div>
+    <div style="position:absolute;top:34px;left:0;right:0;text-align:center" class="t2">Theater watches</div>
+    <div style="position:absolute;top:84px;left:18px;right:18px">
+      <div class="row">${['2026', '2025', 'All time'].map((y, i) => `<span class="pill ${i === 0 ? 'lime' : 'glass'}" style="height:36px">${y}</span>`).join('')}</div>
+      <div class="card" style="margin-top:14px;padding:18px"><div style="font-size:52px;font-weight:900;color:var(--lime)">10</div><div class="t2">films on the big screen in 2026</div><div class="s muted" style="margin-top:6px">12 visits · 31h in the dark · Mostly on Saturdays</div></div>
+      <div class="s muted" style="margin-top:14px">Colour from your latest visit: Dune: Part Two, IMAX 3D</div>
+      <div class="t2" style="margin-top:14px">November 2026</div>
+      <div class="row" style="margin-top:10px">${[P.dune, P.opp, P.dead].map(p => `<div class="poster" style="width:100px;height:150px;background-image:url(${IMG}w342${p})"></div>`).join('')}</div></div>`,
+  list: () => `${wash(P.inter, 0, 440, { dim: 0.9, from: 0.22 })}<div class="back"></div>
+    <div style="position:absolute;top:84px;left:18px;right:18px">
+      <div class="t1">Movies 2026</div><div class="s muted" style="margin-top:6px">8 films · colour from the first poster</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px">${[P.inter, P.inside, P.spider, P.dead, P.top, P.joker, P.opp, P.dune, P.bat].map(p => `<div class="poster" style="aspect-ratio:2/3;background-image:url(${IMG}w342${p})"></div>`).join('')}</div></div>`,
+  profile: () => `${wash(B.inter, 0, 460, { dim: 0.9, from: 0.25 })}<div class="back"></div>
+    <div style="position:absolute;top:84px;left:18px;right:18px;text-align:center">
+      <div style="width:88px;height:88px;border-radius:44px;margin:0 auto;background:#555;border:3px solid rgba(255,255,255,.2)"></div>
+      <div class="t1" style="margin-top:12px">@cinephile</div><div class="s muted" style="margin-top:4px">Favourite: Interstellar</div>
+      <div class="row" style="margin-top:16px;justify-content:center">${[['412h', 'watched'], ['86', 'films'], ['120', 'followers']].map(([v, l]) => `<div class="card" style="flex:1"><div class="t2">${v}</div><div class="s muted">${l}</div></div>`).join('')}</div>
+      <span class="pill lime" style="margin-top:16px;width:100%">Follow</span>
+      <div class="t2" style="margin-top:18px;text-align:left">Recently watched</div>
+      <div class="row" style="margin-top:10px">${[P.inter, P.dune, P.opp].map(p => `<div class="poster" style="width:100px;height:150px;background-image:url(${IMG}w342${p})"></div>`).join('')}</div></div>`,
+};
+const key = new URLSearchParams(location.search).get('s') || 'movie';
+document.getElementById('phone').innerHTML = S[key]();
+</script>
+</body>
+</html>

@@ -1,0 +1,758 @@
+# Glix Project Context
+
+## 2026-12-05 — Final audit: backend scale (N+1), #11a/#11d/#11f, streak time zone
+
+1. **N+1 `is_watched` (#11f, scale).** Four endpoints ran one `EXISTS` per row: Movies watchlist (unpaginated, ~170 queries for 170 movies), Watch History (per page), season episodes, show detail (every episode). `CachedEpisodeSerializer`/`MovieCacheSerializer.get_is_watched` now read `watched_episode_ids` / `watched_movie_ids` from serializer context when a view supplies it (fallback query unchanged). `MovieWatchlistView` passes the set it already built; `WatchHistoryView` derives it from the page (every row is a WatchState); `ShowDetailView`/`SeasonEpisodesView` load it in one query. Query count no longer grows with rows (`core/tests/test_is_watched_queries.py`, 4 tests, all failed first).
+2. **OTP guess race (#11f, security).** Attempts were a read-modify-write on the OTP entry, so parallel guesses each saw `attempts=0`. Each guess now takes a number from an atomic `cache.incr` counter (`otp:...:attempts`) before the code is checked; the counter is never deleted on lockout (a new code resets it). Test reproduces stale parallel reads (`test_verify_otp_parallel_guesses_cannot_exceed_max_attempts`).
+3. **Bulk toggle input (#11f).** `episode_ids` with a non-integer 500'd and size was unbounded; now 400 unless ≤ 5,000 integers (`core/tests/test_bulk_toggle_input.py`).
+4. **#11d admin login limit.** `/admin/login/` POSTs lock a username for 15 min after 5 failures (case-folded, local throttling cache, no new dependency). Per username, not per IP, because the client IP is spoofable until #11a is configured (`core/tests/test_admin_login_throttle.py`).
+5. **#11a proxy throttling.** `REST_FRAMEWORK["NUM_PROXIES"]` now comes from env `DRF_NUM_PROXIES`; unset keeps today's behaviour. **Action for you:** check one real request's `REMOTE_ADDR` / `X-Forwarded-For` on Render, then set `DRF_NUM_PROXIES` (likely 1). A wrong value can bucket many users behind one proxy IP.
+6. **Streak counts the viewer's day.** New `core/request_zone.py`: `RequestTimeZoneMiddleware` reads the optional `X-Timezone` header into a contextvar; the WatchState signal computes the streak day in that zone. No header (older builds, Celery imports, admin recalculation) keeps UTC. The app sends `X-Timezone: deviceTimeZone()` on every request (`lib/api.ts`), and CORS allows the header for the web build. No migration (`core/tests/test_streak_timezone.py`, 4 tests).
+7. **Client:** `EpisodeRow` still image gets `recyclingKey` + `cachePolicy` (a recycled season row briefly showed the previous episode's still).
+- **Re-checked, not bugs:** review note length (model `max_length=2000` is enforced by DRF's ModelSerializer). Leak sweep, image sizes (w185/w342 in lists, no `original`), FlashList/blur usage: fine.
+- **Still open from #11f (not re-confirmed this pass):** import SoftTimeLimitExceeded handling, duplicate import jobs, Redis delete storm on show removal, Redis TLS `CERT_NONE`, analytics stale after bulk mark/import, 500s on other bad ids/years. Android release minification (ProGuard/resource shrinking) is off; enabling needs `expo-build-properties` and a device check.
+- **Verified:** backend pytest 328 passed (`--create-db`), `npm run typecheck` clean, jest 64 suites / 298 tests.
+
+## 2026-12-05 — Persisted watchlist split across rows (Android 2 MB read limit)
+
+**Problem:** the whole watchlist, every episode included, persisted as one AsyncStorage row (~3 MB for ~200 shows). Android's SQLite-backed AsyncStorage can't read back a row over ~2 MB (CursorWindow), so `getItem` threw, the store hydrated to empty defaults, and a cold start waited on the network (20–50 s when the free Render dyno is asleep). The widget's fallback reader and the layout-preference seed read the same row and failed the same way.
+
+**Fix (user chose "split across keys"), all in `client-mobile/lib/persistStorage.ts`, shared by the watch, discover, lists and social stores:**
+- `writePersisted(name, json)`: values up to `CHUNK_CHARS` (400k chars, under 2 MB even at 3-byte UTF-8) keep today's plain single-row `setItem`, unchanged and still synchronous. Larger values go to `${name}::chunk::${gen}:${i}` rows plus a short marker `__chunked__:${gen}:${count}` in the main row, all in one `multiSet`, so the marker never points at a half-written generation. Older generations are removed afterwards. `gen` is monotonic per process, so an older write's cleanup can't delete a newer one.
+- `readPersistedString(name)`: reads plain rows (including ones written by older builds) unchanged; for a marker it reads each chunk with its own `getItem` and joins them. A missing chunk throws, and the store falls back to defaults with a warning (same as before).
+- `removeItem` (logout / `clearStorage`) also deletes the chunk rows. Shrinking back under one chunk deletes the old chunks.
+- `widgets/android/WidgetProvider.tsx` and `store/preferencesStore.ts` (legacy layout seed) now read through `readPersistedString`.
+- **Not backward-compatible on downgrade:** a build older than this can't read a chunked blob (it falls back to defaults and refetches, as it already did for the oversized row).
+- **Tests:** `__tests__/persistStorage.test.ts` +6 (round trip with every row ≤ chunk size, shrink cleanup, newest generation only, legacy read, removeItem, missing chunk → null; all failed first). `__tests__/widgetProvider.test.tsx` +1 (chunked fallback; confirmed failing against the old raw read).
+- **Verified:** `npm run typecheck` clean; jest 64 suites / 297 tests pass. Backend untouched.
+- **Unverified on a device:** cold start with a big library on Android (the saved watchlist should now show immediately), and the widget's fallback with no snapshot.
+
+## 2026-12-05 — Perf batch: catch-up lookup, Upcoming instants, heatmap memo
+
+From audit P4 #18 (`docs/audit/2026-12-04-remaining-fixes.md`), each item re-read against the code first.
+1. **Catch-up re-check was O(ids × every cached episode).** `filterStillUnwatched` (`lib/useCatchupCascade.ts`) called `isEpisodeWatched` per id, and each call linear-scanned all buckets/entries/episodes. New `filterUnwatchedEpisodeIds(buckets, ids)` in `store/watchStore.ts` builds one first-match `Map` (same bucket/entry order as `findEntryAndEpisode`). `isEpisodeWatched` had no other caller and was removed.
+2. **Upcoming re-resolved air instants far too often.** `buildUpcomingItems` sorted with `resolveAirInstant` twice per comparison (~2n·log n Date builds) on every watchlist change; it now resolves each item once. Home (`app/(tabs)/index.tsx`) memoizes `upcomingInstants` per watchlist change and reuses them in the countdown tick-rate loop (which ran every tick) and in the release-refetch timer.
+3. **Heatmap "Full history" rebuilt its grid every render.** `buildDenseYearDays` returned a new array each render, so `buildGrid`'s memo always missed. `effectiveData` is now memoized (`components/WatchHeatmap.tsx`).
+- **Checked and skipped:** show page `watchlistEntry` (an O(shows) `find` with a stable result) and the SeasonCard memo (≤ ~20 cards, inline callbacks): too small to be worth the churn. Upcoming rows still re-render each second inside the <1 h window (needed for the countdown).
+- **Files:** `client-mobile/store/watchStore.ts`, `client-mobile/lib/useCatchupCascade.ts`, `client-mobile/lib/upcoming.ts`, `client-mobile/app/(tabs)/index.tsx`, `client-mobile/components/WatchHeatmap.tsx`. Test: `__tests__/perfLookups.test.ts` (new: first-match lookup, and an ordering pin that passed before the sort change and after).
+- **Verified:** `npm run typecheck` clean; jest 64 suites / 290 tests pass. Backend untouched.
+- **Open, needs a decision:** the persisted watchlist (~3 MB for ~200 shows) exceeds Android's ~2 MB per-row read limit, so the cache fails to load on cold start.
+
+## 2026-12-05 — Audit P2 items 9–14 and P3 items 15–17
+
+From `docs/audit/2026-12-04-remaining-fixes.md`.
+
+**P2: wrong data or risky UX**
+- **#9 Spoilers:** hidden spoiler text is no longer read by screen readers; a recycled comment/reply row hides its spoiler again.
+- **#10 One-taps (part):** deleting a review that has a note now asks first. Tapping outside the catch-up prompt, or Android back, now means *cancel* (new `onDismiss` / `useCatchupCascade.dismiss`), not "Just this one". Season screen reverts its early tick; show page releases the season circle. On Home the tapped episode was already saved at tap time and stays watched.
+- **#11 b, c, e:** catch-up check rejects a non-number season (400) and caps it at 100; `is_private: "false"` is read as false (create with a string was a 500); stats resync includes rewatch minutes, and every watch-time subtraction is floored at 0 (was a Postgres check-constraint 500).
+- **#12 Error vs empty:** My Lists hub (plus a create-failure toast), season screen, Year in Review, Community, My Reviews, Theater and Discover now show an error with retry instead of "nothing here".
+- **#13 Time zone:** statistics, monthly summary and movie stats bucket days in the viewer's zone (client sends `timezone`; older builds stay UTC; one cache entry per user holds all zones so signal busts still clear it). Monthly recap's always-zero "Finished" stat removed; Year in Review's current year is read on render.
+- **#14 Races:** show search and people search drop stale answers; movie ticks ignore re-taps and roll back only their own movie; remove-show and catch-up preference roll back only that show; episode ticks wait for the rewatch detail when a rewatch is active; the shared analytics loading/error flag drops only when the last request ends.
+
+**P3: accessibility, motion, polish**
+- **#15:** `PressableScale` defaults to the button role; icon-only buttons are labelled; episode ticks report checked; tabs report selected; small targets enlarged with `hitSlop`; badge popup is modal for screen readers and closes on Android back; star rating is adjustable in half steps.
+- **#16 Reduce Motion:** only the time-watched counter needed a fix. The other three places the audit named use Reanimated 4.1.7, which follows the system setting by default.
+- **#17:** one toast at a time on the show page; toast timer restarts on a new message; tapping the share preview no longer closes the sheet; add-to-list sheet closes on Android back; comment post errors in plain words; trailer button reports a failed open; release years read from the date string; boot `?next=` only accepts `/onboarding`; tapping a new-episode push opens the show; crash screen has "Go home".
+
+- **Files:** backend `core/analytics_views.py`, `lists_views.py`, `views.py`, `profile_views.py`, `rewatch_views.py`; client screens under `app/`, `components/`, `store/watchStore.ts`, `store/socialStore.ts`, `lib/useCatchupCascade.ts`, `lib/notifications.ts`. Tests added with each item.
+- **Verified:** `npm run typecheck` clean; jest 63 suites / 288 tests pass on two full runs (the first run printed a "worker failed to exit gracefully" warning, the second did not); pytest 314 passed.
+- **Not covered by a test:** show page one-toast-at-a-time, release-year string reading, tap-target sizes, labels on most icon buttons.
+- **Unverified on a device:** all of it. Not tried with VoiceOver/TalkBack. Push-tap opening cannot be checked until pushes arrive.
+- **Still open:** #10 undo for season unmark (needs a decision); #11 a (proxy throttle count), d (admin login limit) and f; streak counter still counts UTC days (needs the zone stored server-side); #18 performance; #8 unique email skipped at user's request.
+
+## 2026-12-05 — Tab bar pill froze mid-slide; End Credits loops ran off-screen
+
+1. **Tab bar pill stuttered on every switch** (user screen recording, frame-by-frame at 74 fps): the pill moved ~14 px, froze ~130 ms, then jumped to the new tab in the same frame the new screen appeared. Cause: on Android, React committing the new tab screen pauses Reanimated's own shadow-tree commits (`ReanimatedCommitHook` → `pauseReanimatedCommits` until mount), and attaching the screen also busies the UI thread, so a slide that overlaps the swap cannot render.
+   - Fix in `components/LiquidTabBar.tsx`: the pill now starts on press-in (`Gesture.Tap().onBegin`, UI thread, 240 ms strong ease-out `bezier(0.23,1,0.32,1)`), slides back on cancel/long-press (`onFinalize`), and the navigation is held until 140 ms after press-in (`navDelay`), when the pill is ~95% there. Typical tap holds ~100 ms, so content arrives ~40 ms later than before. Reduced motion, accessibility taps and web navigate at once. A newer tab press cancels a pending one.
+   - Rejected: Reanimated's `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` static flag. Its documented side effect (RN `Pressable` inside a Reanimated-transformed view can drop `onPress`) is too risky with this app's many animated sheets/cards, and it needs a native rebuild.
+2. **End Credits banner animated forever off-screen.** It is on both the Shows and Profile tabs and in season now: 4 drift columns + shine = 5 infinite `withRepeat` loops per banner, never cancelled, still committing every frame on blurred tabs and under pushed screens (and competing with tab-switch commits). `DriftColumn`/`Shine` now run only while `useScreenActive()` (focused + foreground) and motion is allowed, and cancel on cleanup. `EndCreditsStory` `Halo` also cancels its loop on unmount.
+- **Files:** `client-mobile/components/LiquidTabBar.tsx`, `client-mobile/components/EndCreditsBanner.tsx`, `client-mobile/components/EndCreditsStory.tsx`. Tests: `__tests__/tabBarNavDelay.test.ts` (new, 5), `__tests__/posterWallPause.test.tsx` (new, 2; failed first).
+- **Verified:** `npm run typecheck` clean; jest 63 suites / 288 tests pass. Backend untouched; pytest 313 passed, 1 failed (`test_discover_filter_genre_and_anime_compose`, IntegrityError) — passes alone with `--create-db` and with its whole file, so it is an order-dependent pre-existing flake, not this change.
+- **Leak sweep (client):** every `setInterval`, effect `setTimeout` and listener is cleaned up; no bare zustand hooks. Only module-level listener is the intentional reduce-motion singleton in `lib/motion.ts`.
+- **Unverified on a device:** tab switch feel. Judge in a release build (`npx expo run:android --variant release`), not a dev build. No native rebuild needed for this change.
+- **Still open (perf, from `docs/audit/2026-12-04-remaining-fixes.md` P4 #18):** slim persisted watchlist (>2 MB), Upcoming rows re-rendering every second, show page memo, heatmap rebuild, catch-up O(n²).
+
+## 2026-12-05 — Watch History paging (#7) and login/refresh race (#14)
+
+1. **#7 Watch History only ever showed 20 items.** Re-checked: `fetchHistory(page)` already appended for page > 1 (the audit was wrong on that part); the Home history `FlashList` simply never asked for page 2.
+   - New `watchStore.fetchNextHistoryPage()`: loads `current_page + 1`, skipped while loading or on the last page. Wired to the history list's `onEndReached` (threshold 0.5) in `app/(tabs)/index.tsx`.
+   - Appended pages skip rows already in the list (a watch added after page 1 shifts the server pages by one, which would repeat a row and duplicate a FlashList key).
+   - Existing `historyFetchSeq` / mutation guards unchanged: a page-1 refetch during a page-2 load still wins.
+2. **#14 (part): a token refresh could restore the old session or log out the new one.** `performRefresh` in `lib/api.ts` now captures `tokenCacheVersion` before the refresh POST. If a login or logout bumped it meanwhile, the result is dropped as a transient failure: no `setTokens` (old session coming back) and no `clearTokens` on a 401 (new session logged out). The old request fails; the session-expiry handler does not fire.
+- **Files:** `client-mobile/store/watchStore.ts`, `client-mobile/app/(tabs)/index.tsx`, `client-mobile/lib/api.ts`. Tests: `__tests__/watchStore.test.ts` (+3), `__tests__/apiTokenCache.test.ts` (+2).
+- **Verified:** new tests failed first, then passed. `npm run typecheck` clean; jest 244/244 on two full runs. Backend untouched (last pytest 308 passed).
+- **Unverified on a device:** scrolling a long history; the login-during-refresh timing.
+- **Skipped on purpose:** #8 unique email (user said skip).
+
+## 2026-12-05 — Small P1 batch: week 53, follow state, Google sign-out, episode region, trend chip
+
+Audit P1 items 1, 3, 4, 5 and 6 (`docs/audit/2026-12-04-remaining-fixes.md`).
+
+1. **#1 Weekly stats split ISO week 53 (28 Dec 2026 – 3 Jan 2027).** `AnalyticsStatisticsView` grouped by calendar year + ISO week; now `watched_at__iso_year` + `watched_at__week` in the query, its sort and the `_rewatch_period_counts` call. Backend only. Statistics cache TTL is 300 s, so old payloads age out on their own.
+2. **#3 Follow button could unfollow while showing "Following".** `socialStore.toggleFollow(username, isFollowing?)`: the button's visible state wins, the old cache guess is the fallback. After the server answers (the endpoint flips), every row is set to the server's `following` value. `FollowButton` passes its `isFollowing` prop (only caller).
+3. **#4 Google stayed signed in after logout.** New `signOutGoogle()` in `lib/socialAuth.ts` (errors swallowed: not signed in, or web). `resetAccountStores()` calls it first, so logout (`settings.tsx`) and session expiry (`_layout.tsx`) both get it.
+4. **#5 Episode page showed US providers.** `app/episode/[id].tsx` now sends `region` from `useDiscoverStore`, as `show/[id].tsx` does.
+5. **#6 Trend chip compared Dec with Nov.** Logic moved to `lib/hoursTrend.ts`: this month (local date) vs last month by key; no chip in January (last year's payload isn't loaded) or when last month had 0 hours. `app/analytics.tsx` uses it.
+6. **Test hygiene.** `seasonTick` and `ratingReviewCard` tests left a 600 ms persist timer running past teardown, which made a random other suite fail on full runs (seen before this batch too). Both now `afterEach(() => flushPersist())`, as `watchStore.test.ts` does.
+- **Files:** `backend/core/analytics_views.py`, `client-mobile/{store/socialStore.ts, components/FollowButton.tsx, lib/socialAuth.ts, lib/sessionReset.ts, app/episode/[id].tsx, lib/hoursTrend.ts (new), app/analytics.tsx}`. Tests: `backend/core/tests/test_analytics_views.py` (+1), `__tests__/{followToggle.test.ts, hoursTrend.test.ts, episodeProvidersRegion.test.tsx}` (new), `__tests__/sessionReset.test.ts` (+2), `__tests__/{seasonTick,ratingReviewCard}.test.tsx` (flush only).
+- **Older app builds:** #1 is server-side; the other fixes ship with the next app build. `toggleFollow`'s new argument is optional.
+- **Verified:** every new test failed first, then passed. pytest 308 passed; `npm run typecheck` clean; jest 239/239 on two full runs.
+- **Unverified on a device:** the Google account picker after logout (#4), and the follow rows in a real followers list (#3).
+
+## 2026-12-05 — Comments saved with no text; edits could move a comment
+
+1. **Every comment and reply was saved with an empty body (found in triage, not in the audit).**
+   - Cause: `CommentSerializer.body` was a `SerializerMethodField`, which is read-only, so DRF dropped `body` from every POST and PATCH. Creates returned 201 with `''`; edits changed nothing. This has been the case since the first commit.
+   - Fix: `body` is now the model's own writable field (`TextField(max_length=2000)`, so it's required, non-blank and at most 2000 characters on create). `to_representation` still swaps in "[This comment was deleted]" for deleted comments.
+   - Comments already saved in production are empty and can't be recovered.
+2. **Audit P1 #2: a comment edit could move it to another show or thread.**
+   - Fix: `CommentSerializer.update()` drops `show`, `episode` and `parent`, so an edit only changes `body` and `is_spoiler`.
+- **Files:** `backend/core/comment_serializers.py`, `backend/core/models.py` (docstring reference), new `backend/core/tests/test_comment_write.py` (6 tests).
+- **Callers checked:** all 4 comment views; client payloads (`show/[id]/comments.tsx`, `CommentCard.tsx`, `ReplyCard.tsx`) already send `body`, so older app builds work unchanged. No caches involved.
+- **Verified:** the new tests failed first (5 of 6; the placeholder test guards existing behaviour) and pass now. pytest 307 passed (301 baseline + 6 new), `npm run typecheck` clean; jest 229/230, where the one failure is the uncommitted `__tests__/loginLogo.test.tsx`, unrelated.
+- **Unverified:** not tried on a device.
+
+## 2026-12-04 — Native splash hand-off (halo)
+
+Cold start now goes from the native splash into the app with no size jump and no spinner, with a short halo motion on capable phones. Spec: `docs/superpowers/specs/2026-12-04-splash-halo-handoff-design.md`. Mockups: `docs/splash-handoff/`, `docs/prototypes/2026-12-04-splash-motion-options.html`.
+
+1. **Native splash logo was the wrong size.**
+   - Cause: `app.json` used the legacy top-level `splash` key, so Expo fell back to legacy sizing: iOS drew the logo full screen (393 pt on an iPhone 15), Android 12+ drew it at 200 dp and cropped the glow to the 192 dp icon circle.
+   - Fix: `expo-splash-screen` plugin entry, `glix-logo.png` at `imageWidth: 156` on `#000000` (156 = the logo size the JS splash uses). Needs a new native build.
+2. **Spinner (grey for light-theme users) between the splash and Home.**
+   - Cause: `_layout.tsx` hid the native splash as soon as the font loaded. If the auth check was still running, the boot spinner showed on the theme background.
+   - Fix: the native splash is now hidden only once fonts and the auth check are both done.
+3. **Hard cut into the app.**
+   - Fix: new `components/ColdStartHandoff.tsx`, mounted by `_layout.tsx` over the freshly mounted Stack. It draws the native splash's exact frame, hides the native splash on its first layout, then animates:
+     - full tier (signed in, capable phone): the lime halo blooms behind the logo (200 ms), then rises off the top edge where Home's HaloGlow sits while the logo recedes and the overlay fades (560 ms, First Light's exit values). About 760 ms.
+     - lite tier: a 250 ms cross-fade; the halo is never mounted. Used under Reduce Motion, on low-spec phones (`isLowEndDevice` in `lib/motion.ts`: under 3 GB RAM or Android below API 28), and when signed out (login has no HaloGlow).
+   - Taps pass through (`pointerEvents="none"`). A 4 s watchdog ends it if `hideAsync` or an animation callback never arrives.
+- First Light (`AnimatedSplash`, shown only after login/register) is unchanged.
+- Files: `app.json`, `app/_layout.tsx`, `components/ColdStartHandoff.tsx` (new), `lib/motion.ts`, `__tests__/coldStartHandoff.test.tsx` (new).
+- Verification: 10 new tests (low-spec rule, hide only after first layout, all three lite triggers, failed hide, hung hide ends at 4 s and not before) failed before the code existed and pass now. `npm run typecheck` clean. Full jest: 228 of 229; the one failure is the pre-existing flaky timer leak below, and every suite passes on its own. Web preview: the overlay's first frame matches the native frame; measured motion: bloom, rise to −517 px at 1.7×, gone at 811 ms. With the preview tab hidden (browser throttling), the watchdog cleared it at 4 s.
+- Not verified: anything on a device. The native size and the Android 12 icon need a dev or EAS build; the feel needs a release build on the slowest Android. Old binaries that get this JS through `eas update` keep the old native splash, so their size jump stays until the next build.
+- New finding 🟡: `lib/persistStorage.ts`'s debounce timer (line 72) fires after Jest has torn a test down, failing a random suite in parallel runs (seen: googleSignInButton, watchStore, easeIn, releaseProviderTile). Not fixed here.
+
+## 2026-12-04 — Audit top 12 fixes
+
+Fixes for the 12 highest-ranked findings of today's full audit (`full-audit-2026-12-04.md` in the session notes). Each one got a test that failed on the old code first.
+
+1. **Season circle could unmark a whole season.**
+   - Cause: on the show page, the season card counts progress by air date, but the tap re-checked using the exact air time. On the day a new episode airs, before it airs, the card read "5 of 6" with an empty circle, and the tap saw every aired episode watched and unmarked them all.
+   - Fix: the card's own state now decides mark vs unmark (`lib/seasonToggle.ts`: `planSeasonToggle`, `isSeasonFullyWatched`, shared with `SeasonCard`). A tap never does the opposite of its label.
+2. **A failed review load could wipe a saved note.**
+   - Cause: any failed GET was treated as "no review", so the next star tap posted `note: ''` over the real note.
+   - Fix: only a 404 means "no review". Any other failure shows "Couldn't load your review." with Retry, and no stars (`RatingReviewCard`).
+3. **Logout left the previous account's data.**
+   - Fix: a new `lib/sessionReset.ts` `resetAccountStores()` clears the widgets, then resets watch, discover, social and lists stores in memory (`getInitialState`) and on disk.
+   - It is used by Settings → Log Out and by the session-expired handler in `_layout.tsx`, which used to clear nothing.
+   - Kept on purpose: the device-wide theme and preferences stores, and the per-account highlight store.
+4. **List screen showed the previous list.**
+   - Cause: until a list loaded (or for good if offline), it showed the last opened list's name and posters, and X on one of them added it to the new list.
+   - Fix: the screen's selector only returns this list's detail.
+5. **Removing from a list moved the hub count the wrong way (5 became 6).**
+   - Fix: `toggleListItem` takes an optional `isInList`. The list screen passes `true`. The add-to-list sheet still uses the membership cache.
+6. **An older watchlist load could undo add, remove or the catch-up setting.**
+   - Fix: these now bump `watchMutationVersion`, so an in-flight `fetchWatchlist` discards itself, the same way episode ticks already did.
+7. **Token refresh could lock up for good.**
+   - Causes: the refresh-token read had no try or timeout, the refresh POST had no timeout, and `isRefreshing` was not released in a `finally`.
+   - Fix:
+     - A keychain error or hang (2 s) now counts as a transient failure.
+     - The POST times out at 30 s.
+     - The flag and queue are always released.
+8. **Pushes kept going to the old account.**
+   - Backend: registering a device token clears it from any other account (`NotificationPreferenceView.patch`). Logout accepts an optional `push_token` and clears it only if it matches this account's (`LogoutView`).
+   - Client: logout sends the last registered token (`getLastPushToken()` in `lib/notifications.ts`).
+   - Older builds: they get the registration de-dupe, and their logout is unchanged.
+9. **A password reset didn't end other sessions.**
+   - Fix: `confirm_reset` now blacklists every outstanding refresh token for the user. Access tokens still run out on their short lifetime.
+10. **Failed ticks showed no error.**
+    - The reconciliation refetch after a failed tick or bulk mark no longer wipes the error it is reconciling. This also keeps the "N episode(s) haven't aired" message.
+    - `bulkToggleWatchState` now resolves `false` on failure. The season, episode and show pages roll back their own copy and show the error.
+11. **iOS "System" appearance never went dark.**
+    - `app.json` `userInterfaceStyle` changed from `light` to `automatic`.
+    - Android is unchanged: the setting needs `expo-system-ui` there, which isn't installed, and Android already follows the system.
+    - This needs a new native build; an OTA update won't apply it.
+12. **Statistics bar labels were cut to 5 characters ("Week ", "Dec 0").** Labels now show in full on two short lines ("Week" / "49").
+
+- **Files:**
+  - Client:
+    - `client-mobile/lib/seasonToggle.ts` (new)
+    - `client-mobile/lib/sessionReset.ts` (new)
+    - `client-mobile/lib/api.ts`
+    - `client-mobile/lib/notifications.ts`
+    - `client-mobile/components/SeasonCard.tsx`
+    - `client-mobile/components/RatingReviewCard.tsx`
+    - `client-mobile/app/show/[id].tsx`
+    - `client-mobile/app/show/[id]/season/[season].tsx`
+    - `client-mobile/app/episode/[id].tsx`
+    - `client-mobile/app/lists/[id].tsx`
+    - `client-mobile/app/settings.tsx`
+    - `client-mobile/app/_layout.tsx`
+    - `client-mobile/app/statistics.tsx`
+    - `client-mobile/app.json`
+    - `client-mobile/store/watchStore.ts`
+    - `client-mobile/store/listsStore.ts`
+  - Backend:
+    - `backend/core/auth_views.py`
+    - `backend/core/views.py`
+    - `backend/core/password_reset.py`
+  - Tests:
+    - New: `seasonToggle`, `sessionReset`, `listDetailScreen`, `statisticsScreen`
+    - Extended: `ratingReviewCard`, `watchStore`, `apiTokenCache`
+    - Backend: `test_push_token.py` (new, 3 tests); `test_password_reset.py` (+1)
+- **Verification:**
+  - `npm run typecheck`: clean.
+  - `npx jest`: 44 suites / 220 pass (was 38 / 202).
+  - pytest: 301 pass (was 297; +3 `test_push_token.py`, +1 password reset).
+  - The session-reset test was mutation-checked: it fails if the watch store is left out.
+  - The existing "no review yet" test now mocks a real 404 instead of a bare Error.
+- **Not verified / known:**
+  - Nothing was run on a device.
+  - Timing races were traced in code only:
+    - a request already in flight at logout could still write account A's profile after the reset;
+    - an older list-detail fetch landing late can replace the newer one in the store (the screen now shows it as loading or empty instead of the wrong list).
+  - Discarding a stale fetch (fix 6) can also drop a history fetch that started at the same moment, until the next focus.
+  - The season and episode rollback is covered by the store contract test, not a screen test.
+  - The existing ratingReviewCard suite prints a debounced-write error after teardown. That predates these changes.
+  - No commit (shared working tree).
+- **Next:** the remaining audit items are ranked with fixes in `docs/audit/2026-12-04-remaining-fixes.md`. The full audit with evidence is in `docs/audit/2026-12-04-full-audit.md`. Start a fresh chat from there.
+
+## 2026-12-04 — Google sign-in button in the Sign In shape
+
+- **What:** the "Sign in with Google" button on login and register is now a custom button in the Sign In shape (full width, 52 tall, radius 14) instead of Google's native `GoogleSigninButton`, which drew its own square corners and inset on Android and never matched. Colours follow Google's branding guidelines, not the app accent (user chose option A of three): dark theme `#131314` fill, `#8E918F` 1px stroke, `#E3E3E3` text; light theme white, `#747775`, `#1F1F1F`; standard four-colour G drawn with react-native-svg. Lime was rejected: it would duplicate Sign In as a second main action and Google's guidelines forbid recolouring.
+- **States:** press uses `PressableScale` (respects Reduce Motion); while Google sign-in runs the spinner shows inside the same button; while another sign-in or the form is busy it dims to 0.6 and is disabled. Accessible name "Sign in with Google", role button, busy/disabled state.
+- **Unchanged:** `signInWithGoogle()` flow and the native Google sign-in module, the Apple button, the divider. JS-only, so it ships with `eas update`.
+- **Files:** `client-mobile/components/SocialSignInButtons.tsx`, `client-mobile/__tests__/googleSignInButton.test.tsx` (new, 2).
+- **Verification:** new tests failed on the old component (no button named "Sign in with Google") and pass now. `npm run typecheck` clean; `npx jest` 40 suites / 205 pass.
+- **Not verified / known:** not yet seen on a device in either theme. Label uses the system font (Roboto on Android, SF on iOS) at 16/600 to match Sign In; Google's kit suggests Roboto Medium 14. No commit (shared working tree).
+
+## 2026-12-04 — Round clean logo on login and native splash
+
+- **What:** the login screen and the native splash now show the same round, tile-less orbit logo as the preloader (`assets/glix-logo.png`), replacing the rounded-square black-tile artwork. On the login screen's light theme the rings sit on a 72 pt black disc, so the white glass rings stay visible on `#EDEEEA` (the user chose this). Dark theme shows the rings bare on black, like the preloader.
+- **Not changed:** app icon (`icon.png`), Android adaptive icon and favicon keep the tile, because the OS crops app icons into its own shape. `Glix.png` (the source art the icons were resized from) and `splash-icon.png` stay on disk, unused by code.
+- **Files:** `client-mobile/app/login.tsx` (logo wrapped in a round `View`, 60 pt image inside), `client-mobile/app.json` (`splash.image` → `./assets/glix-logo.png`), `client-mobile/__tests__/loginLogo.test.tsx` (new, 1).
+- **Verification:** new test failed on the old login screen and passes now. `npm run typecheck` clean; `npx jest` 39 suites / 203 pass.
+- **Not verified / known:**
+  - The native splash change only appears after a new EAS build. `eas update` ships the login change but not the splash.
+  - On the legacy `splash` config the image draws at 200 dp, so on the native splash the rings look slightly larger than the preloader's 156 pt logo. Not yet seen on a device.
+  - Login logo not yet checked on a device in either theme.
+  - No commit (shared working tree).
+
+## 2026-12-04 — Platform logos on the release rail
+
+- **What:** each card on Discover's "New on Streaming" / "New Digital Releases" rail shows the platform(s) it streams on as a 26 pt logo tile in the poster's top-right corner (direction A of three, picked by the user from `docs/prototypes/2026-12-04-release-platform-logos.html`). Two tiles at most, then a `+N` pill; a platform with no logo shows a name pill; no platform data shows nothing (card unchanged).
+- **Backend:** `recent_release_items` adds `providers: [{provider_id, provider_name, logo_path}]` to each capped item, from the existing `get_watch_providers` / `get_movie_watch_providers` (per-title 12 h cache, live TMDB fetch on miss, 8-thread pool; user chose live fetch). Only platforms matching the selected platform filter and access types are kept, in flatrate → free → ads → rent → buy order. Any fetch error gives that item `[]`; the rail never fails for it. Rail cache key `release_rail:v2` → `v3`. The field is optional, so older app builds ignore it.
+- **Client:** `DiscoverMediaItem.providers?` / `MediaItem.providers?`; `HorizontalMediaList` draws `ProviderCorner` only when an item has providers (only release items do, so For You, trending, genre and analytics rails are unchanged). Fixed colours in both themes (it sits on the photo, like the rating badge). The corner is hidden from screen readers; the card label becomes "Arcane, on Netflix" / "…on Crunchyroll and 2 more". The source row under the rail adds a "Streaming data: JustWatch" link (TMDB terms).
+- **Files:** `backend/core/release_sources.py`, `backend/core/tests/test_release_sources.py` (+4), `client-mobile/store/discoverStore.ts`, `client-mobile/components/HorizontalMediaList.tsx`, `client-mobile/app/(tabs)/discover.tsx`, `client-mobile/__tests__/releaseProviderTile.test.tsx` (new, 4). Spec `docs/superpowers/specs/2026-12-04-release-platform-logos-design.md`, plan `docs/superpowers/plans/2026-12-04-release-platform-logos.md`.
+- **Verification:** new tests watched failing first (backend `KeyError: 'providers'`/v2 key; client 3 of 4). `npm run typecheck` clean; `npx jest` 38 suites / 202 pass (was 37 / 198); pytest 297 pass (was 293). `test_discover_prewarm` failed once in a baseline run that ran alongside jest and passed alone and in the final full run: timing-sensitive, unrelated.
+- **Not verified / known:**
+  - Not seen on a device in dark/light; cold-rail latency against live TMDB not measured (up to 40 provider calls, 8 at a time, once per 30-min rail cache).
+  - Minor, left as is: when every platform lacks a logo and there are several, the pill shows only the first name (no `+N`); the screen-reader label still gives the full count.
+  - No commit (shared working tree).
+
+## 2026-12-04 — Watch heatmap days follow the viewer's time zone
+
+- **Problem (two parts):**
+  - The backend grouped heatmap activity by UTC day. Late-night watching therefore landed on the wrong day for anyone outside UTC. In Kolkata, 00:00–05:30 counted as the day before; in the US, evenings counted as the next day.
+  - The client parsed `YYYY-MM-DD` as UTC midnight and then read `getDay()`/`getMonth()` in local time. West of UTC (the Americas), every cell sat one weekday row off, and month labels could show the previous month.
+- **Diagnosis note:** the first guess (`isoDate` using UTC) was wrong. The cursor is UTC on purpose and matched the backend. It was re-checked against the code before any change was made.
+- **Fix (backend):**
+  - `GET /analytics/heatmap/` (dense and `?range=all`) and `GET /analytics/streak/` now take `?timezone=<IANA>`, the same parameter Year Review already uses.
+  - The views run the existing helpers under `timezone.override(zone)`, so every `watched_at__date` bucket and "today" is the viewer's day. The helpers now use `timezone.localdate()`.
+  - A missing, unknown or malformed zone (including over-long names, which raise `OSError`) falls back to UTC, so older app builds get exactly the old response and bad input never causes a 500.
+  - The all-time cache key now includes the zone (`analytics_heatmap_all:{user}:{zone}`). Old keys expire on their 900 s TTL; nothing else read or busted them.
+- **Fix (client):**
+  - The store sends `timezone: deviceTimeZone()` (new helper in `lib/dateFormat.ts`) on `fetchHeatmap`, `fetchHeatmapAll` and `fetchStreak`.
+  - `WatchHeatmap` reads weekday and month with the UTC getters.
+  - The full-year fill ends on the device's local today (`todayLocalIso`) instead of comparing against the UTC instant.
+  - The grid builder (`buildGrid`) and `buildDenseYearDays` are now exported for tests.
+- **Files:** `backend/core/analytics_views.py`, `backend/core/cache_keys.py`, `backend/core/tests/test_analytics_views.py` (+4 tests), `client-mobile/components/WatchHeatmap.tsx`, `client-mobile/lib/dateFormat.ts`, `client-mobile/store/watchStore.ts`, `client-mobile/__tests__/watchHeatmap.test.ts` (new, 5 tests).
+- **Tests:**
+  - Backend: a 22:00 UTC watch lands on day D in UTC and on D+1 for Kolkata; the window ends on Kolkata's today; a bad zone falls back to UTC; the all-time view never serves a cached UTC payload to another zone; the streak strip uses the zone.
+  - Client: New York, UTC and Kolkata offsets are emulated through the Date getters, because jest can't switch the process time zone per test. Sunday 1 March 2026 lands in the first row with a "Mar" label in all three zones, and the full year ends on the local today in a New York evening and just after midnight in Kolkata.
+  - Mutation check: the client test fails against both old behaviours (local getters, and a UTC "today").
+- **Rules:** a new "check twice, then a third time" rule for bug fixes was added to `CLAUDE.md` §1 and `WATCHTRACKER_AI_PLAYBOOK/AI_RULES.md` (user request).
+- **Verification:** `npm run typecheck` clean; `npx jest` 37 suites / 198 pass (was 36 / 193); pytest 293 pass (was 289).
+- **Not verified / left as is:**
+  - Not tested on a device.
+  - Existing gap, not changed: `AnalyticsYearReviewView` doesn't catch `OSError`, so an over-long `?timezone=` still returns a 500 there instead of a 400.
+  - Zone resolution in the production Docker image (`python:3.12-slim`) was not tested. Year Review already depends on it, and an unresolvable zone falls back to UTC.
+  - The streak *counter* (`WatchStreak`, updated in `signals._update_watch_streak`) still counts UTC days. Making it local needs the user's zone stored on the server; that is a separate change.
+
+## 2026-12-04 — Dead-code cleanup
+
+- **What:** repo-wide dead-code sweep (client-mobile + backend), then removed only items with zero references anywhere, confirmed by two independent searches (scripted scan + separate grep pass) and `git log -S` history. User approved the list before deletion.
+- **Removed (5):**
+  - `client-mobile/app/(tabs)/index.tsx` — `styles.headerTitle` (never used, also unused at HEAD; file never passes `styles` to children).
+  - `client-mobile/store/discoverStore.ts` — `setSortOrder`, `setSelectedLanguage`, `setAnimeOnly` (wrappers left behind when the filter sheet moved to `applyFilters` in 0b83a6d).
+  - `client-mobile/store/watchStore.ts` — `logInteraction` (never called; `app/episode/[id].tsx` posts `/episode/interaction/` itself) and `clearUnlockedBadges` (never called; the badge modal uses `popUnlockedBadge`).
+  - `backend/core/services.py` — `TMDBService.get_show_status` (never called).
+- **Already clean:** no unimported files, no unused assets, no unused imports/locals (tsconfig `noUnusedLocals` + flake8 F401/F841).
+- **Kept on purpose ("unsure"):**
+  - `listsStore.renameList` — no caller, but a ready action for the real `PATCH /lists/<id>/` rename and the lists area has uncommitted in-progress work.
+  - `discoverStore` write-only fields `forYouError`, `isLoadingForYou`, `isLoadingGenreCovers`, `isLoadingReleases` — not read or persisted, but they are the hooks for the missing loading/error UI.
+  - Small exact duplicates (`timeAgo`, `formatRuntime`, `plural`, `shortDate`, `widgetUri`, `pad`) — all copies live; merging is a refactor, not a deletion.
+  - Near-duplicates with different behaviour: `extractErrorMessage` in login/forgot-password vs `lib/errors`, `formatRuntime` in `movie/[id]`, `timeAgo` in ActivityRow.
+  - `/analytics/mvp-characters/` (no caller; kept per earlier AUDIT decision; removing endpoints can break old app builds) and `/moderation/reports/*` (staff API).
+  - Convention-wired code: admin classes, signal receivers, Celery `worker_ready` hook, settings, `plugins/withExcludeLegacySupportLibs.js` (app.json).
+- **Possible bug found (not changed):** `components/WatchHeatmap.tsx` `isoDate` uses `toISOString()` (UTC date), unlike `lib/theater.ts` (local date) — late-night activity may land on the wrong day for non-UTC users.
+- **Verification:** baseline before removal — `npm run typecheck` clean, `npx jest` 36 suites / 193 pass, pytest 289 pass. After — typecheck clean, jest 36 / 193 pass, pytest 289 pass.
+- **Not verified:** on a device (no behaviour change expected; removed code had no callers).
+
+## 2026-12-03 — Karpathy reminder hook
+
+- **What:** new project file `.claude/settings.json` with one `UserPromptSubmit` command hook. On every prompt it injects one line telling Claude to load the `karpathy-guidelines` skill first and open the reply with the `Karpathy: … → verify: …` line (CLAUDE.md §1). Requested from the Year Wrap session.
+- **Files:** `.claude/settings.json` (new). No app code touched.
+- **Verified:** the settings file parses; the stored command runs under bash and prints the reminder (exit 0).
+- **Unverified:** that it fires in a live session. UserPromptSubmit cannot be triggered mid-turn; it should apply from the next prompt, or from a new session if the settings watcher did not pick the new file up.
+
+## 2026-12-03 — Instant episode tick on the season screen
+
+- **Problem:** on `app/show/[id]/season/[season].tsx`, ticking an episode showed a spinner in the circle until three things finished one after another: the catch-up check (`POST /watch-state/catchup-check/`), the toggle (`POST /watch-state/toggle/`) and an awaited full watchlist refetch. On a slow connection that read as lag.
+- **Fix:** the tick shows the moment you tap. Every outcome of the catch-up check (nothing to catch up, Confirm, Just this one, Never for this show) ends with the tapped episode watched, so the check and the request now run behind the tick. The spinner is gone from this path; unticking was already optimistic and now has no spinner either.
+- A tap on the same episode while its request is on the wire is ignored (an `inFlightIds` ref, released as soon as the toggle POST lands rather than after the watchlist refetch). The server endpoint flips state, so an overlapping tap could otherwise send it the wrong way.
+- If the request fails, the tick reverts and the error shows (unchanged). Rewatch-mode taps still show the spinner (separate path, not touched).
+- Test: new `__tests__/seasonTick.test.tsx`. It renders the season screen, taps a tick, and checks that the tick is watched before the server answers and that a re-tap mid-request sends nothing. After the check answers, exactly one toggle is sent. The test fails against the old logic ("Unable to find … watched").
+- Verification: `npm run typecheck` clean; `npx jest` 36 suites / 193 tests pass. Two of five full runs had a different unrelated suite fail (`seriesWatchCalculator`, then `warmup`); both pass alone and on the other runs, so this looks like load timing, not this change.
+- Not verified on a phone (no device here).
+
+## 2026-12-03 — Header blur tiered per phone, heart pop on likes
+
+- **Header blur that fits the phone** (`lib/blurTier.ts`, `components/ProgressiveBlur.tsx`; used by the floating title bar on `app/show/[id].tsx` and `app/movie/[id].tsx`, replacing their GlassBlur/BlurView + flat tint and the show page's hairline). Each launch picks a tier:
+  - `full` (iPhone, web): one live blur behind the bar.
+  - `single` (Android 12+ with ≥ 5.5 GB usable RAM and year class ≥ 2020 or unknown): one real blur via expo-blur `dimezisBlurView` (RenderEffect on the GPU), mounted only while the bar is showing.
+  - `fade` (older / low-RAM Android, unknown hardware, or Reduce Transparency on): no blur, the screen colour.
+  - Every tier adds a 36 px tint tail under the bar, so content melts into the header instead of hitting a hard edge.
+- Tried and dropped: 4 then 8 stacked thin blur bands for a true blur ramp. Each strip samples only its own pixels, so zoomed screenshots showed streaks and hard lines. A smooth blur ramp needs `@react-native-masked-view/masked-view` (one blur + gradient mask); it is not in package.json and needs sign-off.
+- `AccessibilityInfo.isReduceTransparencyEnabled` doesn't exist on react-native-web; it is guarded (it crashed the header on web before the guard).
+- **Heart pop** (`components/LikeButton.tsx`, comments and replies): when a comment becomes liked, the heart squashes, springs past full size and settles, with a small spark (`SparkBurst`, accentInk). Unliking just settles. Under Reduce Motion there is no pop or spark. The heart now stays visible while the request runs (the button is still disabled) instead of being swapped for a spinner; both callers update optimistically, so the spinner was hiding the change.
+- Tests: `__tests__/premiumMotion.test.ts` +4 (`pickBlurTier`: iOS/web full, strong Android single, budget/old/unknown Android fade, Reduce Transparency always fade).
+- Verification: `npm run typecheck` clean; `npx jest` 35 suites / 192 tests pass. Headless Chrome at 3× zoom, temporary route with posters scrolling under a header, each tier forced via a temporary override (route and override removed): all three tiers in dark and light, plus the heart frames (outline, squash + spark, pop, settled).
+- Not verified: on real devices (the `single` tier's dimezis blur and its frame rate on an Android 12+ phone; the `fade` path on a real budget phone; iOS UIVisualEffectView look); the Android bar switches from the screen colour to blur partway through its fade-in (at the existing interactive threshold), which should be checked on a device.
+- Dev note: Metro on this machine kept serving a stale web bundle after edits; restart the dev server before trusting a re-shot.
+
+## 2026-12-03 — Premium motion pass: 15 picks from the UI library scout
+
+Built from `docs/research/2026-12-03-ui-library-scout.md` / `docs/prototypes/2026-12-03-ui-picks.html`. No new packages; StyleSheet + theme tokens, lucide, lime + red only. Every effect animates transform/opacity (or an SVG dash offset) on the UI thread and is still or instant under Reduce Motion.
+
+- **Theme circle reveal** (`components/ThemeReveal.tsx`, host in `app/_layout.tsx`, used by Settings > Appearance and the Dark-mode "Try it"): a solid circle in the new theme's background grows from the tap point, the theme switches while the screen is fully covered, then the circle fades. No screenshot/view-shot, so it stays cheap on low-end Android. Instant when Reduce Motion is on or the resolved theme doesn't change.
+- **Dynamic Island toast** (`components/Snackbar.tsx`): black pill under the status bar that springs open from a capsule, optional poster thumb (`thumb` prop, wired on show/movie pages) or a lime check. Same in both themes. `bottomOffset` prop removed (Shows/Profile callers updated). All Snackbars now sit at the top.
+- **Quick Peek** (`components/QuickPeek.tsx`, host in `_layout`): long-press a library poster/row (ShowRow, MovieRow, ShowPosterCard, MoviePosterCard) for a card with art, badge, progress, Mark watched, Open, Add to list. Steps aside on filters where long-press already toggles the neon highlight.
+- **Highlighter draw-in** (`components/Highlight.tsx`): lime sweep behind the light-theme review verdict and End Credits' "Marked".
+- **Rolling digits** (`components/CountUp.tsx`): odometer columns, staggered; 100+ shows as a whole number (columns can't shrink-to-fit). Used by Year Review and End Credits.
+- **Spoiler unscramble** (`lib/scramble.ts`, `components/ScrambleText.tsx`): tapping a hidden episode overview decrypts it (EpisodeRow). Screen readers get the real text.
+- **Border beam** (`components/BorderBeam.tsx`): lime light travelling round today's collapsed Upcoming group.
+- **Edge fade** (`components/EdgeFade.tsx`): Discover rails fade into the background at both edges.
+- **Smooth heights** (`components/AutoHeight.tsx`): Upcoming group expand and the review note/quote swap spring to their new height instead of jumping.
+- **Rotating search placeholder** (`app/search.tsx`): cycles "Try "Severance"" through the Discover feed's trending shows; plain "Search shows" before the feed loads or under Reduce Motion.
+- **Lime spark on tick** (`components/SparkBurst.tsx`): 8 rays burst when an episode flips to watched (EpisodeRow); never on mount/recycle.
+- **One-time "New" tips** (`components/IntroTip.tsx`, `preferencesStore.seenTips` / `markTipSeen`): first one is "Share it as a story" under a saved review; closes on X or on first Share. Hidden until prefs rehydrate so it never flashes back.
+- **Folder-style lists** (`app/lists/index.tsx`): the 2×2 cropped collage became up to 3 whole posters fanned like a folder, opening wider while the card is pressed (same 64px footprint, so no posters lost).
+- **Tilt + glare badge** (`components/TiltBadge.tsx` in `BadgeUnlockModal`): drag the medallion to tilt it in 3D with a moving glare; idle sway; springs back.
+- **Animated tab icons** (`components/LiquidTabBar.tsx`): on selection the TV hops, the film reel turns, the compass swings (existing), the person pops.
+- Skipped on purpose: progressive header blur (expo-blur on Android is the costly path the cheap-phone requirement rules out; edge fade covers the rails). Heart pop on LikeButton not done (not in the list).
+- Tests: new `__tests__/premiumMotion.test.ts` (5: scrambleFrame, coverRadius, formatCount, seenTips). `cardInteractions.test.tsx` mocks QuickPeek; `ratingReviewCard.test.tsx` lucide mock adds `X`; `yearReviewScreen.test.tsx` theme mock spreads the real module.
+- Verification: `npm run typecheck` clean; `npx jest` 35 suites / 188 tests pass. Web screenshots (headless Chrome, temporary sample-data route, deleted) in dark + light: gallery (odometer, highlight, spark, beam, edge fade, accordion, tip), island opening/open, Quick Peek, My Lists rest + pressed fan, search placeholder cycling, badge tilt + glare, theme reveal mid-sweep.
+- Not verified: frame rate on a real low-end Android; native haptics; tab icon motion on screen (tabs need a signed-in session); tilt gesture on a real touch screen (web used mouse drag). Border beam is faint on the light theme (lime on near-white) — by design, may want `accentInk` there.
+
+## 2026-12-03 — Premium reviews, story share (Poster / Card / Ticket) and Dark-mode hint
+
+- **Review card** (`components/RatingReviewCard.tsx`): "YOUR REVIEW" eyebrow, a verdict word for every half-star (`lib/reviewShare.ts` `verdict`, 4.5 = "Loved it"), 36px stars, a soft lime corner glow, the saved note shown as a tappable quote ("Edit · only you can see this"), "Reviewed {date}" from the review's `updated_at`, and a **Share review** button. Light theme: ink stars, lime highlighter behind the verdict, white card with a smaller glow. Save/delete/half-star logic unchanged.
+- **Story share** (`components/ReviewShareImage.tsx`, `components/ReviewShareSheet.tsx`): 360×640 view captured at 1080×1920 (view-shot + expo-sharing, same as End Credits). Three styles the user switches between in the sheet: **Poster** (poster on its blurred art, stars, verdict, quote, @user on GLIX), **Card** (glass review card on the art), **Ticket** (cinema ticket stub, "FROM MY SEAT"/"FROM MY COUCH"). "Include my review text" toggle; long notes cut at a word boundary (`fitNote`). Always the dark palette. Movie and show screens pass title/year/poster/backdrop via the new optional `share` prop.
+- **Settings > Appearance** (`app/settings.tsx`): when not in Dark, a small "Glix is made for the dark — True black, glowing artwork. Best in Dark. · Try it" card that switches to Dark; in Dark, one line "You're seeing Glix the way it was designed."
+- Mockup: `docs/prototypes/2026-12-02-review-share.html` (+ .png). Spec: `docs/superpowers/specs/2026-12-03-review-share-design.md`.
+- Tests: `__tests__/reviewShare.test.ts` (7), `__tests__/ratingReviewCard.test.tsx` (2: saved review → verdict/quote/date → sheet → Ticket → share called; unrated → "How was it?", no Share).
+- Verification: `npm run typecheck` clean; `npx jest` 34 suites / 183 tests pass. Web screenshots (temporary sample-data route, deleted) of the card dark + light, the sheet in both themes, all three images and both Settings states. No backend change.
+- Not verified: the actual capture + Instagram share on a real phone; the web Switch thumb shows the browser's default teal (native uses the black `thumbColor`).
+
+## 2026-12-02 — End Credits: light theme refinement
+
+- `components/EndCreditsStory.tsx`, light theme only (dark unchanged, re-checked):
+  - Hero words (year on the intro, hours, favourite genre, watcher type) sit on a lime highlighter block in black type (`Marked`, the Share button's lime/onAccent pairing); lime-ink text on paper read as muddy olive.
+  - Bars (series/movie split, genre bars, highlighted month, top-show ranks) in ink (`textPrimary`); other months at 14% ink instead of the near-invisible `trackRing`.
+  - Blurred washes lifted toward paper (50% page-colour scrim) so they read as a tint, not a grey smudge; intro poster wall stays vivid up top and fades to paper only behind the text (gradient instead of a flat 45% overlay).
+  - #1 show halo is a lime glow (50% `accentFill`) instead of an olive-grey disc; dimmed tease lines settle at 50% instead of 40%.
+- Verified: typecheck clean, client Jest 174/174; all 10 cards re-rendered light and dark in headless Chrome on a temporary sample-data route (deleted afterwards): `docs/prototypes/2026-12-02-end-credits-light.jpg`. Not verified on a device.
+
+## 2026-12-02 — End Credits: full-screen story share image
+
+- New `components/EndCreditsShareImage.tsx`: a 9:16 "movie poster" of the year, laid out at 360×640 and captured at 1080×1920 so it fills a story edge to edge (Spotify / Apple Replay style; the earlier near-square card floated on the story app's own gradient — compare `docs/prototypes/2026-12-02-end-credits-story-share.html`). Blurred #1-title art, a collage of the #1 poster with up to 4 more fanned behind, huge year, "N HOURS OF STORIES", episodes / films / day-streak strip, watcher type, and a film-poster billing block ("STARRING … ALSO FEATURING … GENRE … PRIME TIME … FAVOURITE DAY") signed GLIX. Always the dark palette, so a shared year looks the same in either theme.
+- `components/EndCreditsStory.tsx`: the finale card now shows that exact image scaled to fit (what you see is what you share); Share captures it at 3× (`captureRef` width/height). The old in-story share card and its styles were removed.
+- Verified: typecheck clean, client Jest 174/174; rendered in headless Chrome on a temporary sample-data route (deleted afterwards): `docs/prototypes/2026-12-02-end-credits-share-image.jpg` (image + finale). Not verified: the captured PNG on a device and how a story app crops it.
+
+## 2026-12-02 — End Credits: year-end story recap
+
+- New **End Credits**, a Spotify Wrapped / Apple Replay style story of the user's year, picked from `docs/prototypes/2026-12-02-year-wrapped.html` (option A · Stories). Spec: `docs/superpowers/specs/2026-12-02-end-credits-design.md`; research notes in the side-session notes folder.
+  - `app/end-credits.tsx` (route `?year=`, full-screen modal, fade) loads the year and plays `components/EndCreditsStory.tsx`: up to 10 full-screen cards over the year's own blurred artwork (`ArtworkWash`): intro (drifting poster wall), hours count-up, #1 show (tease → reveal with halo), top 5 shows, movies (poster fan, top rated, comfort rewatch), big screen (theater visits), taste (genre + growing bars), rhythm (month bars, streak, favourite day, biggest day, prime time), watcher type, finale share card (Share via view-shot / Full breakdown → Year in Review). Tap right/left, hold to pause, 6.5 s auto-advance (off on the last card and with a screen reader), light haptic per card. Reduce Motion: no entrances/drift, numbers land instantly.
+  - Season (`lib/endCredits.ts::endCreditsYear`): 1 Dec – 15 Jan, from the device date every time, no fixed year. December = this year (live: refetches after any watch via `analyticsDirtyAt`); 1–15 Jan = last year; otherwise gone. Re-checked when the app returns to the foreground (`lib/useEndCredits.ts`).
+  - Entry points: `components/EndCreditsBanner.tsx` — Shows tab card (closable per year: `preferencesStore.endCreditsHiddenYear` / `hideEndCredits`), Profile card that replaces the Year in Review row in season; both hidden when the year has no watches. Year in Review gets "Play your {year} End Credits" and accepts `?year=`.
+  - Logic in `lib/endCredits.ts`: `endCreditsYear`, `primeTime`, `daysAndHours`, `watcherType` (Night Owl / Comfort Rewatcher / Cinephile / Binge Voyager / Completionist / Explorer / Steady Viewer, first rule that fits, plus 3 facts), `creditCards` (drops cards with nothing to show).
+  - End Credits data is cached per year outside watchStore's single `yearReview` slot, so the Shows/Profile banners never overwrite the year Year in Review is browsing.
+- Backend: `core/year_review.py` adds `backdrop_path` per title and `hour_counts` (24 local-hour buckets) from the same `values()` pass, no new queries; `YearReviewSerializer.hour_counts`.
+- Tests: `__tests__/endCredits.test.ts` (5: window edges, prime time, days/hours, archetypes, card skipping), `test_year_review.py` +1 (backdrops, Kolkata hour buckets, API field); `yearReviewScreen.test.tsx` mocks updated (`useLocalSearchParams`, `Play`). Backend pytest 289 passed; client Jest 174/174; typecheck clean.
+- Verified in headless Chrome at 390×844 on a temporary sample-data route (deleted afterwards), dark and light: Shows banner, Profile card, all 10 cards (`docs/prototypes/2026-12-02-end-credits-dark.jpg` / `-light.jpg`). Not verified: a real account's data (web can't sign in), sharing the PNG and haptics on a device, Android/iOS motion performance.
+
+## 2026-12-02 — My Anime icon: torii gate
+
+- New `components/ToriiIcon.tsx`: a minimal torii gate drawn to lucide's spec (24 viewBox, round caps/joins; takes `color`, `size`, `strokeWidth`) via `react-native-svg`, since lucide has no torii. Replaces `Sparkles` everywhere it stood for anime: the Profile "My Anime" row (`app/(tabs)/profile.tsx`), and the My Anime screen's header and empty state (`app/profile/anime.tsx`). `Sparkles` had no other users in those files, so its imports were removed.
+- Verified: typecheck clean, client Jest 169/169; side-by-side render with the My Shows / My Movies icons at 18 and 36 px in `docs/prototypes/2026-12-02-anime-icon.html`. Not yet checked on a device.
+
+## 2026-12-02 — Plan your watch: smarter planner, new card
+
+- Rebuilt the show page's "Plan your watch" card (`components/SeriesWatchCalculator.tsx`, same props) to the combined design picked from `docs/prototypes/2026-12-02-watch-plan.html` (options A/B/C) and `docs/prototypes/2026-12-02-watch-plan-v2.html` (final). Spec: `docs/superpowers/specs/2026-12-02-watch-planner-design.md`; plan: `docs/superpowers/plans/2026-12-02-watch-planner.md`.
+  - Closed card shows the answer: "{Season 2} · done by {date}".
+  - Open: the answer (finish date; "N episodes · about X min each · total"; "Watching 1h every day"; when episodes haven't aired yet, an out-now/to-air bar and "N out now — caught up by {date}; the rest arrive as they air; the last one airs {date}"), then **What to watch** as radio rows each showing its own finish date (Up next, Everything left, Whole series / rewatch, One season with season chips: ✓ watched, dot = airing), then **Your pace** (one −/+ stepper, 15 min steps, 15 min–8 h, and 7 day buttons; at least one day stays on). Notes only when some runtimes are estimated or episodes have no air date.
+- Logic (`lib/watchPlan.ts`): `seriesWorkload`/`planSeries` (only used by this card) replaced by `watchChoices`, `planWatch`, `seasonSummaries`. Plans day by day: each watch day spends the pace on episodes in order (an episode can run over into the next day), but only on episodes airing by the end of that day (`resolveAirInstant`: exact time, broadcast slot, air date), so an airing season can't finish before its finale. Specials (season 0) and undated episodes are left out; uncached seasons (`total_episodes − cached`) count as aired at the average runtime, as before. Rows that would repeat are hidden (Up next when nothing is unwatched, Everything left when it equals Up next, One season when there's one season); One season defaults to the season after Up next. Plans over 30 years away show "Years away".
+- Pace is remembered for every show: `store/preferencesStore.ts` gains `watchPace` + `setWatchPace` (default 1h, every day). The old free-text minutes field and "Weekdays only" switch are gone.
+- Tests: `watchPlan.test.ts` rewritten (7: release-bound finish + caught-up date, broadcast slot same day, specials/undated/estimated/uncached, hide + default rules, chosen days and spanning, invalid pace and 30-year cap, season chips), `seriesWatchCalculator.test.tsx` rewritten (3), `preferencesStore.test.ts` +1. All new tests failed first. Client Jest 169/169, typecheck clean.
+- Verified in the web preview on a temporary sample-data route (deleted afterwards), dark and light: closed summary, choices with dates, airing season with the release note and bar, season chips, stepper. Not verified: the real show page with live data (the web build can't sign in) and anything on a device. Not covered: per-episode rewatch progress (not in the watchlist payload), seasons whose episodes aren't cached yet only count via `total_episodes`.
+
+## 2026-12-01 — Air-time mark gate on season, episode and show pages
+
+- Follow-up to the Upcoming fix: every remaining **mark-watched** control now uses `hasAiredAt` (real air instant: exact TVmaze time, then the show's broadcast slot, then local midnight of air_date) instead of the date-only `hasAired`.
+  - `components/EpisodeRow.tsx` (season list toggle): new optional `airsTime`/`airsTimezone` props; uses `episode.air_datetime` + the slot.
+  - `app/show/[id]/season/[season].tsx`: the aired list (drives the progress ring, "Mark all" and catch-up) and each `EpisodeRow` get the show's slot; `ShowSummary` type declares `airs_time`/`airs_timezone` (already in the `/shows/<id>/` response).
+  - `app/episode/[id].tsx`: the watch button's lock and the mark handler; `EpisodeDetail`/`EpisodeShowSummary` types declare `air_datetime` and the slot.
+  - `app/show/[id].tsx`: the season bulk-mark from the show page.
+- Backend: `EpisodeDetailView` (`core/search_views.py`) now includes `airs_time`/`airs_timezone` in its `show` summary (additive; older clients ignore it). Server mark gate unchanged (date-based, deliberately lenient).
+- Deliberately unchanged: the show page's season-card progress counts (`seasonProgress`) stay date-based to match the server's `aired_episode_count`, so a season card can't read complete while the show progress doesn't. Movies stay date-only (no air times).
+- Tests: new `__tests__/episodeRow.test.tsx` (locked before the exact instant even when dated today; broadcast-slot fallback; unlocked once aired; watched always un-watchable) and `core/tests/test_episode_detail.py` (slot in the episode payload). Both failed first. Client Jest 162/162, typecheck clean.  Backend pytest 288/288. Not yet checked on a device.
+
+## 2026-12-01 — Fix: unreleased episodes markable in Upcoming; scrambled Watch List on open
+
+- **Upcoming showed a mark-watched circle on episodes airing tomorrow** (e.g. Stick S02E06, Bad Monkey S02E01 under "TOMORROW"). Root cause: the gate used `hasAired(item.airDate)` — TMDB's bare network-local calendar date — while the row's header and countdown use the real air instant (`resolveAirInstant`). A US evening episode is dated "today" in the US but airs tomorrow morning in India, so the date-only check passed hours early. Fix: new `hasAiredAt(airDate, airDateTime, airsTime, airsTimezone, now)` in `lib/dateFormat.ts` (same instant order as `resolveAirInstant`: exact TVmaze time, then broadcast slot, then local midnight of air_date — so date-only items behave exactly as before). Used for the Upcoming list row and grid checkmark (`app/(tabs)/index.tsx`), the grouped card's per-episode and Mark all controls (`components/UpcomingGroupCard.tsx`), and the Watch List row's `isAired` (same data). Server gate (`core/dates.py`) intentionally unchanged: it is date-based and deliberately never stricter than any client, so the client being stricter is the safe direction. Not changed: season list, episode page and show page gates still use `hasAired(air_date)` (they don't have the broadcast slot to hand).
+- **Watch List cards opened scrambled** (large gaps between cards, some shifted ~35 px sideways), only right after opening the app. Root cause (strong evidence, not reproduced on a device): the first-load row wave (`EaseIn`, added 2026-11-18) used a Reanimated layout animation (`entering={FadeInUp…}`) on views inside FlashList cells. FlashList positions and recycles those cells itself, and Reanimated's layout-animation system also drives their frames; on a cold start the two conflicted. It was the only layout animation inside FlashList cells in the app (Watch List, Upcoming and History rows). Fix: `components/EaseIn.tsx`, the same staggered fade-and-rise (first 8 rows, 45 ms step, 280 ms) driven by a plain opacity/translateY style that never touches layout; decided once at mount, skipped under Reduce Motion. The local `EaseIn` and the now-unused imports were removed from `index.tsx`.
+- Tests: `dateFormat.test.ts` (+3: exact instant, broadcast slot, date-only fallback), `upcomingGroupCard.test.tsx` (+1: no mark controls before the instant), new `easeIn.test.tsx` (no layout-animation props; hidden start for rows 0–7 only; in place when inactive or Reduce Motion). All failed before the fixes. Client Jest 159/159, typecheck clean. Needs a device check for the scrambled-list fix.
+
+## 2026-12-01 — Ambient wash on 5 title screens
+
+- New `components/ArtworkWash.tsx`: the wash recipe (w300 blurred art, 40 px edge overscan, 12-strip blur band over a photo's bottom edge, eased fade to the page colour, light-theme pastel + sheen) as one shared component. `HeroCarousel` now imports its constants, `WashStyle`/`DARK_WASH`/`LIGHT_WASH` and `BlurLayer` from it instead of keeping copies (behaviour unchanged; its 5 tests pass). Two shapes: under a photo (`artHeight` > 0, rendered after the photo and before the content) or poster-only (`artHeight` 0, starts at the top with a page-colour floor, 30% dark / 45% light, so header text stays readable).
+- Applied (picked 5 of 7 mocked up in `docs/prototypes/2026-12-01-wash-elsewhere.html`; Year in Review and public profile deliberately kept on the lime brand glow):
+  - `app/movie/[id].tsx`: wash under the 300 px backdrop (340 px). The old bottom gradient to hardcoded `#000` (wrong in light) now only shows when a movie has no backdrop, and fades to the page colour.
+  - `app/show/[id].tsx`: wash under the 220 px backdrop (340 px). Its flat 35% black overlay became a top-only scrim (icons stay legible) so the photo meets the wash without a darkened step. The blurred tint on the progress card is unchanged.
+  - `app/show/[id]/season/[season].tsx`: poster-only wash from the show's backdrop (falls back to poster) behind the header and episode list; `ShowSummary` type now declares the `backdrop_path`/`poster_path` the endpoint already returns.
+  - `app/lists/[id].tsx`: wash from the list's first poster; HaloGlow when the list has no artwork.
+  - `app/lists/theater.tsx`: wash from the latest visit's poster; HaloGlow before anything is logged.
+- Tests: new `__tests__/artworkWash.test.tsx` (no art renders nothing; under a photo = 13 blurred layers from one w300 image, all overscanned; poster-only = 1 layer with the page-colour floor in both themes). Client Jest 152/152, typecheck clean.
+- Verified in the web preview against the local API: movie detail (dark and light; Oppenheimer's gold carries under poster, title, actions; sticky title bar still works), list detail (Top Gun's tone behind the header) and Theater watches (latest visit's amber). Not verified: show detail and season pages (the offline local backend has no cached show to open), and anything on a device. The web build shows faint lines at the blur-band strip edges, as on Discover's web preview; the native build composites them smoothly.
+
+## 2026-12-01 — Discover header: no white strip on scroll (light)
+
+- `app/(tabs)/discover.tsx`, `DiscoverSearchHeader`: the full-width header backdrop (GlassBlur + `glassFill` + hairline, fading in over the first 80 px of scroll) now renders in the dark theme only. In light its fill is `glassFill` at 88% paper, which showed as an opaque white strip behind the search bar and Shows/Movies toggle once you scrolled. Light now keeps only the floating pills (search, filter, segment), each with its own glass (GlassBlur + `heroGlassFill`). Dark is unchanged. No token changes.
+- Verified: typecheck clean, client Jest 149/149, scrolled light header checked in the web preview (posters show through, pills stay frosted). Not yet checked on a device (note: Android's BlurView doesn't blur here, so on Android the pills are their translucent fill only, as before).
+
+## 2026-12-01 — Discover hero: wash edges fixed (light)
+
+- Bug (reported from the light theme): the ambient wash showed pale, milky bands down both sides of the screen below and at the bottom of the photo. Cause: both blurred layers (the photo-edge band strips and the wash behind For You) were exactly screen-wide (`styles.layer` left/right 0). A 20 px blur fades to transparent over ~2× its radius at the image's own edges, so the page colour showed through at the sides. On black it was nearly invisible; on the light paper it read as grey bands.
+- Fix: `components/HeroCarousel.tsx`, `styles.layer` now runs `EDGE = BLUR × 2` (40 px) past each side. The parents already clip (`styles.clip`, `clipAll`), so nothing extra is drawn, and band and wash stay aligned because they share the style. Both themes benefit.
+- Test: new `heroCarousel.test.tsx` case asserts every blurred image overscans by ≥40 px on both sides in both themes (failed before the fix, passes after); file 5/5.
+- Verified in the web preview (light, Dune/Oppenheimer): colour now runs evenly to both screen edges with no pale side bands. Client Jest 149/149. Not yet checked on a device.
+
+## 2026-12-01 — Discover hero: pinned ambient wash on scroll
+
+- Picked option 2 "Pinned ambient (Apple TV)" from `docs/prototypes/2026-12-01-hero-scroll.html`. `HeroCarousel` takes an optional `pageScrollY` (Discover passes its existing `scrollY`, through `DiscoverFeedBody`). Over the first 520 px of page scroll the wash eases (smoothstep) into the page colour (black / paper) while drifting up at 30% of scroll speed, so the film's colour lingers behind the next rows and fades out instead of sliding off with them.
+- Cost: one `useAnimatedStyle` (opacity + translateY) on the existing wash wrapper, UI thread, reusing Discover's scroll handler; no new layer, listener or re-render. Reduce Motion keeps the dim and drops the drift. Overscroll (pull-to-refresh) is clamped to 0.
+- Test: `heroCarousel.test.tsx` 4/4 (new: full at 0, 50% at 260 px with 182 px counter-translate, gone by 800). Also fixed two un-awaited `unmount()` calls in that file that overlapped `act()` in the next test.
+- Verified live in the web preview by reading the wash layer's style while scrolling: 100% at 0 px, 84% at 130, 50% at 260, 14% at 400, 0% from 520; translateY = 0.7 × scroll. Client: typecheck clean, Jest 148/148. Not yet checked on a device.
+
+## 2026-12-01 — Discover hero: ambient wash in light theme (V2)
+
+- `components/HeroCarousel.tsx`: the light theme now uses the same ambient wash as dark (picked "L1b · Tinted wash, refined" from `docs/prototypes/2026-12-01-hero-light.html`), replacing the 2026-11-18 "lifted card" (rounded-bottom card, artwork glow, black scrim over the photo, 48 px dot strip). One code path for both themes, tuned per theme by a `WashStyle` (`DARK_WASH` / `LIGHT_WASH`).
+- Light values: 170 px photo fade (12 strips), colour continues 240 px below the photo and eases through a pastel tint into the paper over 8 stops; caption scrim peaks at 28% behind the text and fades to clear at the photo's edge (black never meets paper, so no grey band); a faint white sheen (0 → 14% → 0) mid-wash keeps the pastel luminous. Dots sit on the View Details row in both themes (lime active, white rest). For You title sits 24 px below the photo in both themes (light: marginBottom −240).
+- Removed now-unused light-only code: `EXT`, `LIGHT_RADIUS`, `cardLight`, `gradient` style, the glow layer, and the `bg`/`isDark`/`extra` slide props. Skipped from the mockup: softer poster shadows, because For You posters have no shadow in the app.
+- Fixes from the preview: the wash layer was not clipped, so the bottom 60 px of the blurred image (kept tall to hide the blur's dark edge) spilled below the fade as a dark band behind the For You captions, in both themes; the wash container now clips (`clipAll`). The light fade also starts slower (0 → 6% → 20%…) and the sheen peaks lower (50%), removing a step at the photo edge. Scroll-transition options for where the wash meets the page are mocked up in `docs/prototypes/2026-12-01-hero-scroll.html` (not built).
+- Verified: typecheck clean, `heroCarousel.test.tsx` 3/3 (light now expects the −240 overlap), checked in the web preview. Not yet checked on a device.
+
+## 2026-12-01 — Discover hero: ambient wash (dark)
+
+- `components/HeroCarousel.tsx`, dark theme only: replaced the 48 px dot strip and heavy bottom scrim with an "ambient wash" (Apple TV / Spotify / Netflix pattern, option A of the browser mockup `docs/prototypes/2026-12-01-hero-bleed.html`). The photo's bottom 150 px fades into a blurred copy of the same artwork (12 strips of rising opacity, ~12 px each so no visible steps). The blurred artwork then continues 220 px (`WASH`) below the photo and eases to the page black over 8 stops (no banding on OLED). The hero pulls the next section up with `marginBottom: -WASH`, so the For You title now sits 24 px below the photo (was 72 px) and its first row sits inside the film's colour.
+- The wash lives behind the pager (`AmbientWash`, one per slide ±1) and crossfades by swipe position, so the colour morphs between films instead of sliding with the page. It shares source, blur and geometry with the slide's band, so at rest there is no seam. The caption scrim now covers only the text area and ends exactly where the wash fade starts. Dots moved onto the View Details row (right side).
+- Light theme unchanged in this pass (light options mocked up in `docs/prototypes/2026-12-01-hero-light.html`, awaiting a pick). Discover is the only `HeroCarousel` caller.
+- Verified: typecheck clean, `heroCarousel.test.tsx` 3/3 (new test: dark pulls the next section up by 220 px, light does not), checked in the web preview with real TMDB artwork. Not yet checked on a device.
+
+## 2026-12-01 — Theater watches and copy to list
+
+- New built-in **Theater watches** log (model `TheaterVisit`, migration `0020_theater_visit`): one row per cinema trip, so repeat visits count. Date (`watched_on`) and format are both optional and can be added later. Format = one screen (`imax`, `pxl`, `4dx`, `dolby`, `screenx`) plus an independent `is_3d`, so IMAX 3D / PXL 3D / 4DX 3D / plain 3D all work. An undated visit belongs to the year it was logged. Logging a visit marks the movie watched (same locked-profile F() runtime update and watchlist entry as `MovieWatchStateToggleView`; never double-counts); removing a visit never un-watches. Unreleased movies are rejected, same rule as marking watched.
+- API (`core/theater_views.py`, routed in `lists_urls.py`): `GET /theater/?year=2026|all` → `{year, available_years, visits, stats}` (languages, genres, screens, 12-month rhythm, favourite weekday, release-day visits, repeats, undated count); `GET /theater/?movie=<tmdb_id>`; `POST /theater/`; `PATCH/DELETE /theater/<id>/`. Not paginated (own cinema trips, tens per year; stats need every row): one indexed query with `select_related` + `only()`, stats in one Python pass. `POST /lists/items/copy/` copies up to 500 items into many lists in one request (existing items skipped) and, with `to_theater`, logs one undated visit per movie not logged yet.
+- Client: `lib/theater.ts` (screen list, labels, Intl-free date labels, FlashList row builder), `components/TheaterVisitForm.tsx` (Today / Yesterday / Pick a date with an inline month calendar / Add later; screen chips + 3D toggle; no new package), `TheaterVisitSheet.tsx` (edit date/format later, open movie, remove), `CopyToListSheet.tsx`, `BigScreenYearCard.tsx`. New route `app/lists/theater.tsx` (year pills, stats, month-grouped poster diary with typed FlashList rows, tap a poster to edit). Entry points: pinned card at the top of My Lists (All/Movies), Add to list sheet on a movie (Log / Again), "Your big screen year" card in Year in Review. `listsStore` holds theater state; only the current year's snapshot is persisted, so the pinned card paints instantly.
+- List detail: select mode (long-press a poster, or the new Copy button in the header) with All/None, then "Copy N to…" into other lists, a new list, or Theater watches. This is how an existing "Movies 2026" list moves into Theater watches.
+- Preview pass (Expo web + local API, demo account): every new screen and flow checked end to end. Fixed from it: the calendar showed today's ring on a hidden next-month cell, and always drew 6 week rows (empty rows now dropped); the copy toast now says how many movies were already in Theater watches. Screenshots: `docs/screenshots/2026-12-01-theater-watches/`. Web preview notes: `expo-secure-store` has no web support and zustand's ESM build needs `unstable_transformImportMeta`, so the app does not run on web as-is (pre-existing, unchanged). `.claude/launch.json` now pins `EXPO_PUBLIC_API_URL` to the local API and adds a `glix-api` server on port 8001.
+- Verified: backend 287/287 (new `core/tests/test_theater_views.py`, 10 tests), client typecheck clean, new `__tests__/theater.test.ts`. Design spec: `docs/superpowers/specs/2026-12-01-theater-watches-design.md` (note `.gitignore` ignores `*.md`; `git add -f` to commit it). Needs `migrate` on deploy. Not yet checked on a device.
+
+## 2026-11-17 — Halo memory cut and list row memoisation
+
+- `HaloGlow` blooms are now drawn at 1/4 resolution and scaled back up (`RES` constant), so their SVG bitmaps are about 16x smaller. On a soft glow this isn't visible; set `RES = 2` if banding ever shows. Removed `renderToHardwareTextureAndroid` / `shouldRasterizeIOS`: transform and opacity are already compositor properties, so those flags only kept a second copy of each bitmap in memory.
+- `HistoryRow`, `ActivityRow` and `UserRow` (FlashList cells on Shows history, Community feed and user search) are now `React.memo`, so a parent re-render skips rows whose props haven't changed. Their props are primitives or stable callbacks.
+- Audit notes (no change needed): the hot lists already use FlashList with scoped Zustand selectors, list images use expo-image with `memory-disk` cache and recycling keys, and the backend caps detail-page cast/crew (top 25/25 for shows; 25 cast + 15 key crew for movies). The remaining `FlatList`s (achievements, lists index, MVP sheet) and `ScrollView` maps hold small, bounded data. Skipped: stripping `console.log` in release and Android R8/resource shrinking, because both need a new build dependency (stack lock); there are only 7 logs, all on rare paths.
+
+## 2026-11-17 — Living light header halo
+
+- `components/HaloGlow.tsx` is no longer static. The lime centre slowly breathes (it swells about 8% from the top edge and dims a little over 7 s), while the green and gold side tints drift in opposite directions over 11 s and 13 s. Because the three loops are out of phase, the pattern never visibly repeats. The `subtle` variant moves at 60% of the `hero` range.
+- Performance: each bloom is a static SVG inside an `Animated.View`. Only transform and opacity are animated, on the UI thread through Reanimated (already installed), and each layer is cached as a GPU texture (`renderToHardwareTextureAndroid` / `shouldRasterizeIOS`), so no SVG is redrawn per frame. The loops pause while the screen is unfocused or the app is in the background (`lib/useScreenActive`), and they don't run at all when the OS reduce-motion setting is on. No new package.
+- The glow layer extends 40 px past the top, left and right edges, so drifting never exposes a hard edge, and every bloom still fades to zero before list content at the far end of its drift. Same props; all 18 call sites are unchanged. This was picked from a mockup of 3 options (Living light, Aurora sweep, Heartbeat pulse). Still to check on a device.
+
+## 2026-11-06 — Fast watch tick on show rows
+
+- Show list rows (`components/ShowRow.tsx`) showed no tick when an episode was marked. The episode is saved at tap time and the row moves straight to the next episode, and the recycling reset cleared the circle before anything could show. Rows now play a ~0.33 s tick flash: the fill floods in over 80 ms, the tick snaps in with a small overshoot, holds for 120 ms, then clears over 130 ms. A `flashUntil` ref stops the reset from cutting it short. If the row stays on the now-watched episode (a filtered view), it settles filled.
+- The flash never blocks the next tap, so a run of episodes can be marked back to back. For comparison, the movie row confirms in ~0.4 s and collapses by ~0.76 s. Reduced motion skips the flash. Un-watching is unchanged.
+- Added a `cardInteractions` test: three taps in a row each save immediately while the row advances mid-flash.
+
+## 2026-11-06 — First Light launch animation
+
+- Rebuilt `components/AnimatedSplash.tsx` (used by `app/loading.tsx`, same props). It now opens on the app icon, the same artwork as the native splash (`assets/splash-icon.png`), so there's no cut from the native splash to a different mark. A lime halo (same three-tone light as HaloGlow) blooms behind it. A glass shine sweeps across the icon, clipped to its rounded square. The GLIX letters rise in and catch the light left to right.
+- While loading, the halo breathes and the shine repeats every ~3.5 s, so Render cold starts (20–50 s) still feel alive. On exit the icon and wordmark recede and the halo rises off the top edge into the hub tabs' HaloGlow. Reduced motion gets a static composition with short fades. The 1.4 s minimum display time is unchanged.
+- JS-only (Reanimated, react-native-svg, expo-linear-gradient, expo-image are all already in the binary), so it ships with `eas update` and needs no new build, as long as `version` in `app.json` (the `runtimeVersion` policy) is unchanged. Lottie/Rive were skipped because each adds a native module and would force an EAS build. Changing the native splash image itself still needs a build.
+- Follow-up: the animation shows only the orbit logo, without the app icon's black rounded-square tile. `assets/glix-logo.png` (512px, transparent) is cut from `splash-icon.png`: black turns transparent by brightness, a feathered circle mask removes the tile edge, and colors are un-premultiplied so the glow stays lime. The glint is now a white-tinted copy of the logo (expo-image `tintColor`) seen through three nested moving clip windows, so light lands only on the rings. The native splash still shows the full tile icon until a new EAS build changes `splash.image`.
+- Follow-up: the halo used to show through the transparent glass logo, so the rings read poorly. A soft black core (radial SVG, solid to 80% of the radius) now sits behind the logo and keeps its interior black like the app icon. The round 460 px halo stays centred on the logo, so the light reads as an even aura around the rings. A brief under-glow-only version was tried and dropped because the light only showed under the logo.
+- Added `__tests__/animatedSplash.test.tsx` (wordmark and status line render; exit fires only after `ready`). Not yet checked on a device: the icon's on-screen size versus the Android 12+ system splash is unverified.
+
+## 2026-11-06 — Premium header halo
+
+- Added `components/HaloGlow.tsx`: a static header glow in the brand lime that sits behind the header. The light source is just above the screen edge, so header text never lands on the brightest part. It layers three soft SVG radial blooms (lime centre, a faint green lean left, a warm gold lean right; the two side tints are used only inside this glow). A dark band behind the status bar keeps system icons legible (dark theme only). The light theme uses a softer wash. No animation and no new package (`react-native-svg` + `expo-linear-gradient`, both already installed).
+- Two strengths keep the hierarchy clear. `hero` is on the large-title tab roots: Shows, Movies, Profile. `subtle` is on pushed back-arrow screens: Lists (index and detail), Settings, Statistics, Analytics, Achievements (including its error state), Year in Review, Community, User profile, and Profile Shows/Movies/Anime/Reviews.
+- Left without the glow on purpose: Discover and the show/movie/episode detail screens, where poster or backdrop art fills the top, and the focused flows (login, register, forgot password, onboarding, loading, search).
+- Verified: `tsc --noEmit` is clean (needs `node --stack-size=16000`; the default stack overflows on this project). Jest: 128/129 passed on the full run; `seriesWatchCalculator` timed out under load and passes on its own. Not yet checked on a device.
+
+## 2026-10-10 — Watch Next, widgets, release filters and yearly recap
+
+- Removed watched-finale fallbacks; successful catch-up of uncached predecessors reconciles authoritative watchlist/history. Android widget snapshots now support the native CommonJS module, use a small independent durable cache, paint before network work and survive unresolved hydration. Root lifecycle auth guards update after login/logout.
+- Compact top tabs retain 48dp targets, access filters use one picker, and the calculator has provider spacing. New releases combines with platform/genre/country/access. Release rails merge two TMDB pages with exact cached TVmaze evidence, query-specific backups and an optional region-limited Watchmode supplement.
+- Analytics separates series/movie time, includes movie repeat time, refreshes movie activity, adds backlog/pace insights, and guards partial season coverage. Year in Review now includes both media types, repeats, timezone-correct yearly streaks, monthly chapters, ratings, a full virtualized yearly library and a branded share card.
+- Fixed cold-token rotation/logout races and deferred OTA timer cleanup. Removed an orphaned chart, an unused tab type and unused Python imports; strengthened the ineffective TMDB proxy test. No migration, package update or separate deployment. Research, root causes, source limits and verification are in [REFINEMENTS_2026-10-10.md](REFINEMENTS_2026-10-10.md). Native launcher/hardware checks remain necessary.
+
+
+## 2026-10-03 — Watch flow, discovery, and profile refinements
+
+- Watched cached episodes now suppress stale TMDB upcoming summaries. Computed watchlist statuses match their buckets; duplicate taps, stale fetches, and failed concurrent updates are reconciled. History totals update even when the affected episode is outside the loaded page. Queued release notifications exclude users who already watched every announced episode.
+- Watch Next advances in the same show row and retains queue order. Navigation uses a 200 ms UI-thread indicator. Countdown and hero timers pause offscreen/background; hero autoplay has a pause control and respects reduced motion, rotation, and larger text.
+- Discover supports combined media type, genre, platform, country, language, sort, and streaming/rental/purchase access. Filters apply together, provider pickers are searchable, and detail pages show the same region with explicit access labels. Movie rails use recent regional digital release dates; TV rails describe recent episodes, not dates when a title joined an OTT catalogue.
+- Added a series watch calculator with known/estimated runtimes, remaining/whole-series modes, daily time budgets, weekdays, and completion-date estimates. Future release dates can extend the estimate.
+- Added Classics cast portraits from highly rated films and series, 24 new illustrated avatars, searchable character/title labels, selection previews, and explicit confirmation. TMDB portraits remain credited actors' headshots. Shared controls gained larger touch targets; notification writes restore the prior setting on failure.
+- Removed compiler-proven unused declarations and enabled TypeScript unused-local/parameter checks. Existing user/episode and user/watch-time indexes cover the changed queries; no schema migration, app dependency, or production deployment was added.
+- Verification: client strict typecheck, Jest 88/88 (14 suites), and Expo production web export pass. Backend full suite passed 259/259 before the final recommendation/release-label changes; the final changed-path run passed 52/52, and the current suite collects 261 tests. Django checks pass with no pending migrations. Browser automation could not initialize (missing runtime assets). Native smoothness, visual appearance, and haptics still require device verification; peak performance has not been benchmarked on hardware.
+
+
+**Last verified:** 2026-10-03
+
+Glix is a premium TV and movie tracking app built as a Django/DRF backend and an Expo React Native mobile client. This file describes what currently exists. For visual rules and the complete screen-by-screen product guide, see [DESIGN.md](DESIGN.md). Historical implementation details remain in [PROJECT_STATUS.md](PROJECT_STATUS.md) and [AUDIT.md](AUDIT.md).
+
+## Current Stack
+
+| Area | Current implementation |
+|---|---|
+| Mobile | Expo SDK 54, React 19, React Native 0.81, TypeScript |
+| Navigation | Expo Router 6, file-based routes under `client-mobile/app/` |
+| State | Six Zustand stores, split by domain |
+| UI | React Native, FlashList 2, Reanimated, expo-image, glass/theme primitives |
+| Backend | Django 6, Django REST Framework, SimpleJWT |
+| Data | PostgreSQL, Redis, Celery/Celery Beat |
+| External media | TMDB v3 through `TMDBService`; TVmaze for air-time enrichment |
+| Auth storage | JWT tokens in Expo SecureStore; app state in AsyncStorage where appropriate |
+| Admin | django-unfold |
+| Hosting shape | Dockerized backend; Render deployment supports gunicorn, Celery worker, and Celery Beat in the current single-service setup |
+
+## Repository Map
+
+```text
+watchtracker/
+├── CONTEXT.md                 current architecture and product reference
+├── DESIGN.md                  visual system, UX, screens, and feature guide
+├── ROADMAP.md                 phase checklist and remaining work
+├── PROJECT_STATUS.md          detailed implementation history and verification
+├── AUDIT.md                   audit findings, fixes, and verification records
+├── DEPLOYMENT_READY.md        deployment checklist and production blockers
+├── backend/
+│   ├── config/                Django settings, URL root, WSGI/ASGI, Celery
+│   └── core/                  models, serializers, views, services, tasks, tests
+├── client-mobile/
+│   ├── app/                   Expo Router screens and layouts
+│   ├── components/            shared visual and domain components
+│   ├── lib/                   API, theme, dates, persistence, notifications, widgets
+│   ├── store/                 six Zustand stores
+│   ├── widgets/               Android and iOS home-screen widgets
+│   └── __tests__/              client unit and store tests
+└── WATCHTRACKER_AI_PLAYBOOK/  agent operating rules
+```
+
+## Mobile Screens
+
+There are 32 `.tsx` route files under `client-mobile/app/`, including two layout files. There are 30 route files excluding layouts and 29 active user-facing route surfaces because `(tabs)/upcoming.tsx` is a retired redirect stub kept for compatibility.
+
+### Layouts
+
+- `app/_layout.tsx`: root providers, auth boot, splash, error boundary, notifications, modals, and Stack registration.
+- `app/(tabs)/_layout.tsx`: bottom tab navigation and liquid tab bar.
+
+### Entry and account
+
+- `login.tsx`: email/password, Google, Apple, forgot-password entry.
+- `register.tsx`: account creation and social sign-up.
+- `forgot-password.tsx`: email OTP request, verify, and password reset.
+- `loading.tsx`: authenticated bootstrap, backend warm-up, prefetch, animated splash hand-off.
+- `onboarding.tsx`: first-use quick-add flow.
+
+### Main tabs
+
+- `(tabs)/index.tsx`: Shows Hub with Watch List, Upcoming, Watch History, list/grid/calendar layouts, catch-up, anime split, and completion feedback.
+- `(tabs)/movies.tsx`: Movies Hub with Watch Next, Watched, Last Watched, filters, and list/grid layouts.
+- `(tabs)/discover.tsx`: Discover Hub with hero carousel, Series/Movies feeds, filters, search, pagination, and For You.
+- `(tabs)/profile.tsx`: Profile Hub with profile, watch-time, social, media, reviews, lists, and settings links.
+- `(tabs)/upcoming.tsx`: retired redirect route; not an independent active screen.
+
+### Media routes
+
+- `search.tsx`: universal show/movie search and add/open actions.
+- `show/[id].tsx`: show detail, watchlist, favorite, trailer, provider, review, comment, list, and rewatch actions.
+- `show/[id]/season/[season].tsx`: season episodes, progress, bulk actions, catch-up, and rewatch mode.
+- `show/[id]/comments.tsx`: show comments, replies, likes, and reports.
+- `episode/[id].tsx`: episode detail, credits, interaction, and watch action.
+- `movie/[id].tsx`: movie detail, watch state, trailer, provider, review, list, and rewatch actions.
+
+### Profile, social, and analytics routes
+
+- `profile/shows.tsx`, `profile/movies.tsx`, `profile/anime.tsx`: personal media surfaces with filters and layout controls.
+- `profile/reviews.tsx`: personal reviews.
+- `community.tsx`: Discussions, review activity, and People.
+- `user/[username].tsx`: public profile.
+- `user/[username]/connections.tsx`: followers/following.
+- `analytics.tsx`: TV/Movie analytics dashboard.
+- `statistics.tsx`: detailed statistics.
+- `achievements.tsx`: badge progress.
+- `year-review.tsx`: yearly recap and share image.
+- `settings.tsx`: theme, default layout, profile editing, notifications, data, logout.
+
+### Lists
+
+- `lists/index.tsx`: user-created list hub with the pinned Theater watches card.
+- `lists/[id].tsx`: list detail, item management, and select mode to copy items to other lists or Theater watches.
+- `lists/theater.tsx`: Theater watches log with yearly stats and a month-grouped poster diary.
+
+The full navigation and feature explanation is in [DESIGN.md](DESIGN.md#navigation-map).
+
+## Client Architecture
+
+### Zustand stores
+
+The client no longer has one global store. It has six domain stores:
+
+| Store | Responsibility |
+|---|---|
+| `store/watchStore.ts` | Show/movie watchlists, episodes, history, profile, analytics fetches, catch-up, completion, import state |
+| `store/discoverStore.ts` | Discover feeds, genres, filters, search results, pagination, For You |
+| `store/listsStore.ts` | Custom list CRUD, detail, membership, copy, Theater watches |
+| `store/socialStore.ts` | Community, follows, profiles, connections, activity |
+| `store/preferencesStore.ts` | Default layout and per-screen overrides |
+| `store/themeStore.ts` | System/Light/Dark preference |
+
+### Shared client modules
+
+- `lib/api.ts`: shared Axios instance, JWT attachment, refresh/retry behavior, transient failure handling.
+- `lib/theme.ts`: adaptive color tokens and theme resolution.
+- `lib/dateFormat.ts`: aired dates, air instants, time zones, release labels, local air-time formatting.
+- `lib/upcoming.ts`: Upcoming selection, overdue recency bounds, grouping, and next-episode logic.
+- `lib/persistStorage.ts`: debounced, hydration-aware AsyncStorage adapter.
+- `lib/warmup.ts`: backend health probe and cold-start messaging.
+- `lib/notifications.ts`: Expo push registration and foreground behavior.
+- `lib/widgetPayload.ts`: shared widget payload construction.
+- `lib/migration.ts`: TV Time import/export helpers and progress polling.
+- `lib/anime.ts`: Anime and Animation classification helpers.
+- `lib/useCatchupCascade.ts`: catch-up check and modal orchestration.
+- `lib/motion.ts`: shared motion constants and reduced-motion handling.
+
+### Shared UI
+
+The component library includes poster/row cards, FlashList rails, glass surfaces, blur layers, tabs/segments, filter sheets, list sheets, rating/review cards, charts, progress rings, error states, snackbars, avatar tools, animations, completion/badge feedback, and widget renderers. Reuse existing components before creating a new variant.
+
+## Backend Architecture
+
+### URL modules
+
+`backend/core/urls.py` owns health, auth, tracking, profile, movie, import, discovery, search, and TMDB proxy routes. It includes these feature modules:
+
+- `comment_urls.py`: comments, replies, likes, reports, moderation.
+- `review_urls.py`: show/movie reviews.
+- `analytics_urls.py`: dashboard, statistics, genres, MVP characters, providers, completion, movies, heatmap, streak, year review, monthly summary, achievements.
+- `lists_urls.py`: custom lists, membership, copy, and Theater watches (`theater_views.py`).
+- `recommendations_urls.py`: personalized For You.
+- `social_urls.py`: people, follows, profiles, connections, activity.
+- `rewatch_urls.py`: show rounds, episode rewatch state, movie rewatch events.
+
+All API routes are mounted under `/api/v1/` by `backend/config/urls.py`.
+
+### Database models
+
+`backend/core/models.py` currently defines 25 models:
+
+**Identity:** `UserProfile`, `SocialAccount`.
+
+**Cached media:** `CachedShow`, `CachedEpisode`, `MovieCache`.
+
+**First-watch tracking:** `Watchlist`, `WatchState`, `MovieWatchlist`, `MovieWatchState`.
+
+**Community/social:** `Follow`, `Comment`, `CommentLike`, `CommentReport`, `EpisodeInteraction`.
+
+**Profile and notifications:** `WatchStreak`, `NotificationPreference`.
+
+**Rewatch:** `ShowRewatch`, `RewatchEpisodeState`, `MovieRewatch`.
+
+**Lists/reviews/import:** `CustomList`, `CustomListItem`, `TheaterVisit`, `ShowReview`, `MovieReview`, `ImportJob`.
+
+### Service and task boundaries
+
+- `core/services.py` is the only TMDB client. It owns caching, retries, timeouts, external-id lookup, detail data, credits, providers, videos, and recommendations.
+- `core/airtime.py` enriches shows and episodes with TVmaze schedule/airstamp data.
+- `core/views.py` owns core watchlist, watch state, discovery, movie, health, and import status flows.
+- `core/search_views.py` owns search and media detail proxy flows.
+- `core/tasks.py` owns Celery imports, cache refresh, air-time sync, stalled-import recovery, badges, streaks, and notifications.
+- `core/signals.py` creates profiles and invalidates caches or recalculates dependent state after writes.
+- `core/push_notifications.py` sends Expo push messages and removes dead tokens.
+- `core/admin.py` exposes the admin tools and profile/watch-time recovery actions.
+
+## Feature Summary
+
+- JWT auth, email/password, Google, Apple, OTP password reset.
+- Shows, episodes, movies, watchlists, favorites, archive state, undo, catch-up, bulk marking, history, calendar grouping.
+- Unreleased-content gates enforced server-side.
+- Anime/My Anime split and Animation filter.
+- Exact or best-available local release time from TVmaze and fallback sources.
+- Discover feed, search, genre/language filters, infinite pagination, For You, detail recommendations, providers, trailers.
+- Private half-star reviews and notes, watched-to-review gate, comments, replies, likes, reports.
+- Follow graph, private profiles, public profiles, connections, people search, review activity feed.
+- User-created cross-media lists, copy between lists, and a built-in Theater watches log with yearly stats.
+- Show rewatch rounds and movie rewatch events.
+- TV and movie analytics, full-history heatmap, streaks, achievements, Year in Review, share image.
+- TV Time import with Celery chunking, resume, progress, idempotency, and stalled-job recovery.
+- Upcoming groups same-day episodes of one show (season drops) into one expandable card with Mark all watched.
+- Android/iOS Upcoming widgets with offline snapshots and logout privacy state.
+- Push notifications for new episodes and weekly digest.
+- Discover hero "ambient wash" in both themes: artwork colour continues below the photo (to black in dark, through a pastel tint to paper in light) and For You sits inside it.
+- Premium motion: spring selection indicators (`SNAP_SPRING`), rolling Upcoming countdowns, first-load list ease-in, season-complete ring pulse, show-page parallax + sticky title bar, refresh-reactive halo, tab-bar edge fade, shimmer skeletons, Year in Review count-up.
+- Adaptive light/dark theme, glass UI, animated splash, reduced-motion support, error boundary, accessibility labels on audited controls.
+
+## Data Flow
+
+1. Expo Router loads a screen.
+2. The screen reads one or more domain stores and the resolved theme.
+3. Requests go through `lib/api.ts`; no screen creates a separate Axios client.
+4. The API attaches JWT credentials and refreshes only when the server reports an expired token.
+5. Store actions use optimistic updates where useful, preserve rollback snapshots, and reconcile server responses.
+6. Django scopes user data to the authenticated user and serializes the client contract.
+7. TMDB data is fetched only through `TMDBService`, cached locally, and persisted in PostgreSQL.
+8. Celery handles slow or scheduled work so imports, air-time enrichment, notifications, and cache refresh do not block normal requests.
+9. Cache invalidation uses signals for normal writes and explicit invalidation for bulk operations that bypass save signals.
+
+## Current Verification and Blockers
+
+As of 2026-10-03, client Jest passes 88/88 across 14 suites, strict `npm run typecheck` passes with unused-local/parameter checks enabled, and the Expo production web export succeeds. The backend full suite passed 259/259 before the final recommendation/release-label changes, followed by 52/52 passing changed-path tests; the current suite collects 261 tests. Django system checks pass and no model migrations are pending. Use `npm run typecheck` in `client-mobile/`; bare `npx tsc --noEmit` can hit the known Windows V8 stack-size crash.
+
+Device/deployment checks still require real environments: native widget appearance, real push delivery, production OAuth configuration, complete light/dark visual review, and Render cold-start timing after deployment.
+
+Before a production EAS build, replace the `EXPO_PUBLIC_API_URL` placeholder in `client-mobile/eas.json` with the real deployed API URL. Do not ship the localhost fallback.
+
+As of 2026-11-18: season-drop refresh fix (worker-boot `sync_active_shows` + 1 h release-window season TTL) and grouped Upcoming card; backend 277/277, client typecheck clean. Needs a Render deploy and a device check. Halo motion v2 (larger breathe, sway and drift ranges) same day. Discover hero now bleeds the artwork's colours below it (dark) or ends as a rounded card with a cast colour glow (light). Root `CLAUDE.md` makes the `karpathy-guidelines` skill the primary working style.
+
+## Documentation Rules
+
+When code changes, update this file, `ROADMAP.md`, `PROJECT_STATUS.md`, and `AUDIT.md` with a concise current-state entry. Historical phase entries should remain intact, but current facts belong near the top of the relevant document. When docs conflict with source, source wins and the docs should be corrected.

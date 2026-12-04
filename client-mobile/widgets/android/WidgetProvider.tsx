@@ -1,5 +1,4 @@
 import React from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
 import { WatchlistWidget } from './WatchlistWidget';
 import { UpcomingWidget } from './UpcomingWidget';
@@ -8,6 +7,7 @@ import { buildWidgetPayload } from '../../lib/widgetPayload';
 import type { WidgetPayload } from '../../lib/widgetPayload';
 import type { WatchlistEntry } from '../../store/watchStore';
 import { readWidgetSnapshot, writeWidgetSnapshot } from '../../lib/widgetStorage';
+import { readPersistedString } from '../../lib/persistStorage';
 
 /** Fallback source: the Zustand persist blob, which already holds the full
  *  watchlist and survives app kills independently of the SharedPreferences
@@ -17,7 +17,7 @@ import { readWidgetSnapshot, writeWidgetSnapshot } from '../../lib/widgetStorage
  *  app while it was watching. */
 async function readPersistedStore(): Promise<WidgetPayload | null> {
   try {
-    const raw = await AsyncStorage.getItem('watchtracker-store');
+    const raw = await readPersistedString('watchtracker-store');
     if (!raw) return null;
     const state = JSON.parse(raw)?.state;
     const watchlist = state?.watchlist;

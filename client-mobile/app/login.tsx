@@ -75,9 +75,15 @@ export default function LoginScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.content}>
-          {/* Reuses the real logo asset already shipped for the app
-              icon/splash (Phase 30 rebrand) — not a new/generated mark. */}
-          <Image source={require('../assets/Glix.png')} style={styles.logo} contentFit="contain" />
+          {/* Same round, tile-less orbit logo as the preloader (AnimatedSplash).
+              Its rings are white glass on transparent, so on the light theme
+              they sit on a black disc to stay visible. */}
+          <View
+            testID="login-logo-disc"
+            style={[styles.logo, theme.name === 'light' && styles.logoDisc]}
+          >
+            <Image source={require('../assets/glix-logo.png')} style={styles.logoImage} contentFit="contain" />
+          </View>
           <Text style={[styles.wordmark, { color: c.textPrimary }]}>Glix</Text>
           <Text style={[styles.subtitle, { color: c.textSecondary }]}>Sign in to keep tracking.</Text>
 
@@ -183,6 +189,16 @@ const styles = StyleSheet.create({
     height: 72,
     alignSelf: 'center',
     marginBottom: 4,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoDisc: {
+    backgroundColor: '#000000',
+  },
+  logoImage: {
+    width: 60,
+    height: 60,
   },
   wordmark: {
     fontFamily: 'Akony',

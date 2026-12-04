@@ -2,7 +2,7 @@
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, CheckCheck, X } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -11,6 +11,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import ArtworkWash from '../../../../components/ArtworkWash';
+import ErrorState from '../../../../components/ErrorState';
 import CascadeModal from '../../../../components/CascadeModal';
 import {
   ContinueWatchingCard,
@@ -22,15 +24,21 @@ import PressableScale from '../../../../components/PressableScale';
 import { ProgressRing } from '../../../../components/ProgressRing';
 import Snackbar from '../../../../components/Snackbar';
 import { api } from '../../../../lib/api';
-import { hasAired, pad } from '../../../../lib/dateFormat';
+import { hasAiredAt, pad } from '../../../../lib/dateFormat';
 import { extractErrorMessage } from '../../../../lib/errors';
 import { useAppTheme } from '../../../../lib/theme';
 import { useCatchupCascade } from '../../../../lib/useCatchupCascade';
-import { Episode, isShowComplete, useWatchStore, WatchlistBuckets } from '../../../../store/watchStore';
+import { Episode, isShowComplete, rewatchDetailPending, useWatchStore, WatchlistBuckets } from '../../../../store/watchStore';
 
 interface ShowSummary {
   tmdb_id: number;
   title: string;
+  // Already in the /shows/<id>/ response; used for the ambient wash.
+  backdrop_path?: string | null;
+  poster_path?: string | null;
+  // Broadcast slot, for the mark-watched gate (hasAiredAt).
+  airs_time?: string | null;
+  airs_timezone?: string | null;
 }
 
 export default function SeasonScreen() {
@@ -57,6 +65,11 @@ export default function SeasonScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [togglingIds, setTogglingIds] = useState<Set<number>>(new Set());
+  /** Episodes with a watch request on the wire. A second tap on the same
+   *  episode is ignored until it lands: /watch-state/toggle/ flips server
+   *  side, so an overlapping tap could flip it the wrong way. Replaces the
+   *  spinner the tick used to show for the whole round trip. */
+  const inFlightIds = useRef<Set<number>>(new Set());
   const [isMarkingSeasonWatched, setIsMarkingSeasonWatched] = useState(false);
 
   const isValidParams = !Number.isNaN(tmdbId) && !Number.isNaN(seasonNumber);
@@ -131,8 +144,8 @@ export default function SeasonScreen() {
   );
 
   const airedEpisodes = useMemo(
-    () => displayEpisodes.filter((ep) => hasAired(ep.air_date)),
-    [displayEpisodes]
+    () => displayEpisodes.filter((ep) => hasAiredAt(ep.air_date, ep.air_datetime, show?.airs_time, show?.airs_timezone)),
+    [displayEpisodes, show]
   );
   const watchedCount = useMemo(
     () => airedEpisodes.filter((ep) => ep.is_watched).length,
@@ -157,7 +170,7 @@ export default function SeasonScreen() {
    *  for a show finished from this screen, no matter how it was finished. */
   const executeImmediateToggle = useCallback(
     async (episodeId: number) => {
-      setTogglingIds((prev) => new Set(prev).add(episodeId));
+      inFlightIds.current.add(episodeId);
       const target = episodes.find((ep) => ep.tmdb_id === episodeId);
       const optimisticWatched = target ? !target.is_watched : true;
 
@@ -181,6 +194,7 @@ export default function SeasonScreen() {
 
       try {
         await api.post('/watch-state/toggle/', { episode_id: episodeId });
+        inFlightIds.current.delete(episodeId);
         fetchProfile();
         // Awaited (unlike the fire-and-forget calls around it) specifically
         // so the completion check below reads a fresh entry, not whatever
@@ -208,11 +222,7 @@ export default function SeasonScreen() {
         );
         setError(extractErrorMessage(err));
       } finally {
-        setTogglingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(episodeId);
-          return next;
-        });
+        inFlightIds.current.delete(episodeId);
       }
     },
     [episodes, fetchProfile, fetchWatchlist, refreshContinueWatching, tmdbId]
@@ -229,12 +239,26 @@ export default function SeasonScreen() {
     async (ids: number[], watched: boolean) => {
       if (ids.length === 0) return;
       const idSet = new Set(ids);
-      setEpisodes((prev) => prev.map((ep) => (idSet.has(ep.tmdb_id) ? { ...ep, is_watched: watched } : ep)));
+      const before = new Map<number, boolean>();
+      setEpisodes((prev) =>
+        prev.map((ep) => {
+          if (!idSet.has(ep.tmdb_id)) return ep;
+          before.set(ep.tmdb_id, ep.is_watched);
+          return { ...ep, is_watched: watched };
+        })
+      );
 
       setIsMarkingSeasonWatched(true);
       setError(null);
-      await bulkToggleWatchState(ids, watched);
+      const ok = await bulkToggleWatchState(ids, watched);
       setIsMarkingSeasonWatched(false);
+      if (!ok) {
+        // The store rolled back; this screen's own copy must too.
+        setEpisodes((prev) =>
+          prev.map((ep) => (before.has(ep.tmdb_id) ? { ...ep, is_watched: before.get(ep.tmdb_id)! } : ep))
+        );
+        setError(useWatchStore.getState().error ?? "Couldn't save. Check your connection and try again.");
+      }
 
       fetchProfile();
       fetchWatchlist();
@@ -243,7 +267,12 @@ export default function SeasonScreen() {
     [bulkToggleWatchState, fetchProfile, fetchWatchlist, refreshContinueWatching]
   );
 
-  const catchup = useCatchupCascade(finalizeSeasonWatch);
+  // The tick went on before the catch-up check; nothing was sent yet.
+  const revertUnsentTick = useCallback((ids: number[]) => {
+    setEpisodes((prev) => prev.map((ep) => (ids.includes(ep.tmdb_id) ? { ...ep, is_watched: false } : ep)));
+  }, []);
+
+  const catchup = useCatchupCascade(finalizeSeasonWatch, revertUnsentTick);
 
   /** Rewatch-mode checkmark tap — a presence toggle within the active
    *  round, no catch-up check (rewatching presupposes the whole show is
@@ -266,34 +295,38 @@ export default function SeasonScreen() {
 
   /** Per-episode checkmark tap (EpisodeRow). Un-watching stays immediate;
    *  only the watch direction runs the chronological check. The check
-   *  itself is now an async backend round-trip (CatchupCheckView), so this
-   *  episode shows the same toggling spinner while it's in flight — not
-   *  just during the eventual toggle — since a "nothing happens" tap would
-   *  otherwise look broken for however long the network call takes. */
+   *  itself is an async backend round-trip (CatchupCheckView); the tick is
+   *  shown optimistically before it (2026-12-03 — it used to show a
+   *  spinner through the check, the toggle and a watchlist refetch). */
   const handleToggleEpisode = useCallback(
     async (episodeId: number) => {
+      if (rewatchDetailPending(tmdbId)) return;
       if (isRewatchActive) {
         handleToggleRewatchEpisode(episodeId);
         return;
       }
 
       const target = episodes.find((ep) => ep.tmdb_id === episodeId);
-      if (!target) return;
+      if (!target || inFlightIds.current.has(episodeId)) return;
 
       if (target.is_watched) {
         executeImmediateToggle(episodeId);
         return;
       }
 
+      // Tick it now: every outcome of the catch-up check (nothing to catch
+      // up, Confirm, Just this one, Never for this show) ends with this
+      // episode watched, so the check and request run behind the tick.
+      inFlightIds.current.add(episodeId);
+      setEpisodes((prev) => prev.map((ep) => (ep.tmdb_id === episodeId ? { ...ep, is_watched: true } : ep)));
       const label = `S${pad(target.season_number)}E${pad(target.episode_number)}`;
-      setTogglingIds((prev) => new Set(prev).add(episodeId));
       const shown = await catchup.checkEpisode(tmdbId, episodeId, show?.title ?? '', label);
-      setTogglingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(episodeId);
-        return next;
-      });
-      if (!shown) {
+      if (shown) {
+        // The prompt's outcome bulk-sets it watched (finalizeSeasonWatch).
+        inFlightIds.current.delete(episodeId);
+      } else {
+        // `executeImmediateToggle` reads the pre-tap `episodes` from this
+        // closure, so it still sends the watch (not an unwatch).
         executeImmediateToggle(episodeId);
       }
     },
@@ -301,6 +334,7 @@ export default function SeasonScreen() {
   );
 
   const handleMarkSeasonWatched = useCallback(async () => {
+    if (rewatchDetailPending(tmdbId)) return;
     const seasonUnwatchedIds = airedEpisodes.filter((ep) => !ep.is_watched).map((ep) => ep.tmdb_id);
     if (seasonUnwatchedIds.length === 0) return;
 
@@ -350,8 +384,32 @@ export default function SeasonScreen() {
     );
   }
 
+  // Nothing loaded: an error with Retry, not an empty "0 of 0" season.
+  if (error && episodes.length === 0) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+        <View style={styles.header}>
+          <PressableScale
+            onPress={() => router.back()}
+            hitSlop={8}
+            style={styles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft color={c.textPrimary} size={22} />
+          </PressableScale>
+          <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Season {seasonNumber}</Text>
+        </View>
+        <ErrorState message={error} onRetry={loadSeason} />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
+      {/* Ambient wash from the show's art behind the header and the top of
+          the episode list (no photo here, so it starts at the top). */}
+      <ArtworkWash path={show?.backdrop_path ?? show?.poster_path} artHeight={0} washHeight={480} />
       <View style={styles.header}>
         <PressableScale
           onPress={() => router.back()}
@@ -446,6 +504,8 @@ export default function SeasonScreen() {
             onToggleWatched={handleToggleEpisode}
             onPress={handleEpisodePress}
             isToggling={togglingIds.has(item.tmdb_id)}
+            airsTime={show?.airs_time}
+            airsTimezone={show?.airs_timezone}
           />
         )}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
@@ -458,6 +518,7 @@ export default function SeasonScreen() {
         previousCount={catchup.previousCount}
         onConfirm={catchup.confirm}
         onCancel={catchup.cancel}
+        onDismiss={catchup.dismiss}
         onNeverForThisShow={catchup.neverForShow}
       />
 

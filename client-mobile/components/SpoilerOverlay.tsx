@@ -25,8 +25,20 @@ function SpoilerOverlayComponent({
   }
 
   return (
-    <Pressable onPress={() => setIsRevealed(true)} style={styles.wrap}>
-      <View style={styles.hiddenContent} pointerEvents="none">
+    <Pressable
+      onPress={() => setIsRevealed(true)}
+      style={styles.wrap}
+      accessibilityRole="button"
+      accessibilityLabel="Spoiler hidden"
+      accessibilityHint="Double tap to reveal"
+    >
+      {/* Faded text stays visible as a hint, but screen readers must not read it. */}
+      <View
+        style={styles.hiddenContent}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         {children}
       </View>
       <View style={[styles.blurLayer, { backgroundColor: c.glassFill, borderColor: c.hairline }]} />

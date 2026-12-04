@@ -89,3 +89,49 @@ def test_tvmaze_requires_exact_recent_episode_and_regional_platform_evidence(iso
     assert cached_tvmaze_releases("IN", (8,), "rent|buy") == []
     CachedEpisode.objects.filter(show=show).update(air_datetime_estimated=True)
     assert cached_tvmaze_releases("IN", (8,), "flatrate") == []
+
+
+def provider(id, name, access, logo="/logo.jpg"):
+    return {"provider_id": id, "provider_name": name, "logo_path": logo, "access_types": access}
+
+
+def test_items_carry_regional_providers(settings):
+    settings.WATCHMODE_API_KEY = ""
+    tmdb = Mock()
+    tmdb.discover_movies.return_value = {"results": [item(1)]}
+    tmdb.get_movie_watch_providers.return_value = [provider(8, "Netflix", ["flatrate"], "/n.jpg")]
+    data = recent_release_items(tmdb, "movie", "US", (), "flatrate|free|ads|rent|buy")
+    assert data["items"][0]["providers"] == [{"provider_id": 8, "provider_name": "Netflix", "logo_path": "/n.jpg"}]
+    tmdb.get_movie_watch_providers.assert_called_once_with(1, "US")
+
+
+def test_providers_respect_filter_and_access(settings):
+    settings.WATCHMODE_API_KEY = ""
+    tmdb = Mock()
+    tmdb.discover_tv.return_value = {"results": [{**item(1), "media_type": "tv"}]}
+    tmdb.get_watch_providers.return_value = [provider(8, "Netflix", ["flatrate"]), provider(9, "Max", ["flatrate"]), provider(10, "Store", ["rent"])]
+    with patch("core.release_sources.cached_tvmaze_releases", return_value=[]):
+        filtered = recent_release_items(tmdb, "tv", "US", (9,), "flatrate")
+        unfiltered = recent_release_items(tmdb, "tv", "US", (), "flatrate")
+    assert [p["provider_id"] for p in filtered["items"][0]["providers"]] == [9]
+    assert [p["provider_id"] for p in unfiltered["items"][0]["providers"]] == [8, 9]
+
+
+def test_provider_failure_gives_empty_list(settings):
+    settings.WATCHMODE_API_KEY = ""
+    tmdb = Mock()
+    tmdb.discover_movies.return_value = {"results": [item(1)]}
+    tmdb.get_movie_watch_providers.side_effect = TMDBServiceError("Offline")
+    assert recent_release_items(tmdb, "movie", "US", (8,), "flatrate")["items"][0]["providers"] == []
+    tmdb.get_movie_watch_providers.side_effect = RuntimeError("Unexpected")
+    assert recent_release_items(tmdb, "movie", "US", (9,), "flatrate")["items"][0]["providers"] == []
+
+
+def test_rail_cache_key_is_v3(settings, isolated_cache):
+    settings.WATCHMODE_API_KEY = ""
+    tmdb = Mock()
+    tmdb.discover_movies.return_value = {"results": [item(1)]}
+    tmdb.get_movie_watch_providers.return_value = []
+    recent_release_items(tmdb, "movie", "US", (), "flatrate")
+    assert any(key.startswith("release_rail:v3:") for key in isolated_cache)
+    assert not any(key.startswith("release_rail:v2:") for key in isolated_cache)

@@ -3,7 +3,7 @@ import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { ArrowLeft, SearchIcon, X } from 'lucide-react-native';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -11,17 +11,43 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import api from '../lib/api';
 import axios from 'axios';
 
 import PressableScale from '../components/PressableScale';
+import { usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
+import { useDiscoverStore } from '../store/discoverStore';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
 
 const DEBOUNCE_MS = 400;
 const MIN_QUERY_LENGTH = 2;
+const HINT_MS = 2800;
+
+/** Placeholder that cycles through trending show titles ("Try "Severance"")
+ *  so the empty field suggests something to type. Sits over the input with
+ *  pointerEvents none; plain "Search shows" under Reduce Motion or before
+ *  the Discover feed has loaded. */
+function RotatingHint({ titles, color }: { titles: string[]; color: string }) {
+  const still = usePrefersReducedMotion();
+  const [i, setI] = useState(0);
+  const cycling = !still && titles.length > 1;
+  useEffect(() => {
+    if (!cycling) return;
+    const t = setInterval(() => setI((n) => (n + 1) % titles.length), HINT_MS);
+    return () => clearInterval(t);
+  }, [cycling, titles.length]);
+  const text = still || !titles.length ? 'Search shows' : `Try “${titles[i % titles.length]}”`;
+  return (
+    <View pointerEvents="none" style={styles.hint}>
+      <Animated.Text key={text} entering={cycling ? FadeInDown.duration(260) : undefined} exiting={cycling ? FadeOutUp.duration(200) : undefined}
+        style={[styles.hintText, { color }]} numberOfLines={1}>{text}</Animated.Text>
+    </View>
+  );
+}
 
 interface SearchResult {
   tmdb_id: number;
@@ -41,16 +67,23 @@ export default function SearchScreen() {
   const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bumped per search and per clear; an older, slower answer is dropped.
+  const searchSeq = useRef(0);
+  const tvFeed = useDiscoverStore((st) => st.feedData.tv);
+  const hintTitles = useMemo(() => (tvFeed?.hero ?? []).slice(0, 6).map((h) => h.title), [tvFeed]);
 
   const runSearch = useCallback(async (text: string) => {
+    const seq = ++searchSeq.current;
     setIsSearching(true);
     setError(null);
     try {
       const response = await api.get(`/search/shows/`, {
         params: { query: text, page: 1 },
       });
+      if (seq !== searchSeq.current) return;
       setResults(response.data.results ?? []);
     } catch (err) {
+      if (seq !== searchSeq.current) return;
       if (axios.isAxiosError(err)) {
         setError(err.response?.data?.detail ?? 'Search failed. Try again.');
       } else {
@@ -58,7 +91,7 @@ export default function SearchScreen() {
       }
       setResults([]);
     } finally {
-      setIsSearching(false);
+      if (seq === searchSeq.current) setIsSearching(false);
     }
   }, []);
 
@@ -69,6 +102,7 @@ export default function SearchScreen() {
 
     const trimmed = query.trim();
     if (trimmed.length < MIN_QUERY_LENGTH) {
+      searchSeq.current += 1;
       setResults([]);
       setIsSearching(false);
       return;
@@ -103,20 +137,22 @@ export default function SearchScreen() {
         </PressableScale>
         <View style={[styles.inputRow, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
           <SearchIcon color={c.textTertiary} size={18} />
+          <View style={styles.inputWrap}>
+          {query.length === 0 && <RotatingHint titles={hintTitles} color={c.textTertiary} />}
           <TextInput
             style={[styles.input, { color: c.textPrimary }]}
-            placeholder="Search shows"
-            placeholderTextColor={c.textTertiary}
+            accessibilityLabel="Search shows"
             value={query}
             onChangeText={setQuery}
             autoFocus
             autoCapitalize="none"
             returnKeyType="search"
           />
+          </View>
           {query.length > 0 && (
             <PressableScale
               onPress={() => setQuery('')}
-              hitSlop={8}
+              hitSlop={13}
               accessibilityRole="button"
               accessibilityLabel="Clear search"
             >
@@ -212,10 +248,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     height: 44,
   },
+  inputWrap: { flex: 1, alignSelf: 'stretch', justifyContent: 'center' },
   input: {
     flex: 1,
     fontSize: 15,
   },
+  hint: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', overflow: 'hidden' },
+  hintText: { fontSize: 15 },
   list: {
     paddingHorizontal: 16,
     paddingBottom: 32,

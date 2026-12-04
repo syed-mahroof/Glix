@@ -41,3 +41,14 @@ it('shows one collapsed card, expands to the episodes, and marks all', async () 
   await fireEvent.press(screen.getByRole('button', { name: 'Mark all 3 episodes watched' }));
   expect(onMarkAll).toHaveBeenCalledWith(items);
 });
+
+it('offers no watch controls before the episodes actually air', async () => {
+  // Same calendar air_date as `now`, but the exact instant is tomorrow (a US
+  // evening drop seen from India) — the card must not be markable yet.
+  const future = items.map((i) => ({ ...i, airDateTime: '2026-11-19T00:00:00Z' }));
+  await render(<UpcomingGroupCard groupKey="g" items={future} now={new Date('2026-11-18T06:00:00Z')} expanded
+    onToggle={jest.fn()} onMarkWatched={jest.fn()} onMarkAllWatched={jest.fn()} />);
+  expect(screen.getByText('Denial')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Mark all/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Mark episode/ })).toBeNull();
+});

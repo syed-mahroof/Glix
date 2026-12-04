@@ -44,7 +44,7 @@ export default function ConnectionsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <View style={styles.header}>
-        <PressableScale onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
+        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
           <ArrowLeft color={c.textPrimary} size={22} />
         </PressableScale>
         <Text style={[styles.headerTitle, { color: c.textPrimary }]} numberOfLines={1}>

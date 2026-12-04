@@ -116,3 +116,23 @@ def test_year_review_query_count_does_not_grow_per_title(user, django_assert_max
     with django_assert_max_num_queries(15):
         data = build_year_review(user, year, ZoneInfo("UTC"))
     assert len(data["watched_movies"]) == 12
+
+
+def test_year_review_has_backdrops_and_local_hour_buckets(user):
+    year = timezone.now().year - 1
+    show, episode = show_with_episode()
+    show.backdrop_path = "/show-bd.jpg"
+    show.save()
+    movie = MovieCache.objects.create(tmdb_id=9003, title="Night film", runtime_minutes=100, backdrop_path="/film-bd.jpg")
+    # 17:30 UTC is 23:00 in Kolkata; 20:00 UTC is 01:30 the next day there.
+    WatchState.objects.create(user=user, episode=episode, watched_at=datetime(year, 5, 1, 17, 30, tzinfo=dt_timezone.utc))
+    MovieWatchState.objects.create(user=user, movie=movie, watched_at=datetime(year, 5, 1, 20, tzinfo=dt_timezone.utc))
+    data = build_year_review(user, year, ZoneInfo("Asia/Kolkata"))
+    assert data["watched_shows"][0]["backdrop_path"] == "/show-bd.jpg"
+    assert data["watched_movies"][0]["backdrop_path"] == "/film-bd.jpg"
+    assert len(data["hour_counts"]) == 24
+    assert data["hour_counts"][23] == data["hour_counts"][1] == 1
+    assert sum(data["hour_counts"]) == 2
+    client = APIClient()
+    client.force_authenticate(user)
+    assert len(client.get(reverse("analytics-year-review"), {"year": year}).data["hour_counts"]) == 24

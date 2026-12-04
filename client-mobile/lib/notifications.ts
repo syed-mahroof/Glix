@@ -33,6 +33,31 @@ if (!isExpoGo && !isWeb) {
   }
 }
 
+let lastPushToken: string | null = null;
+let openedNotification: string | null = null;
+
+/** Opens the show behind a tapped "new episode" push, both the tap that
+ *  launched the app and later ones. Returns the unsubscribe. */
+export function openShowFromNotifications(open: (path: string) => void): () => void {
+  if (!Notifications) return () => {};
+  const handle = (response: any) => {
+    const request = response?.notification?.request;
+    const data = request?.content?.data;
+    const showId = Number(data?.show_id);
+    if (data?.type !== 'new_episode' || !(showId > 0) || request.identifier === openedNotification) return;
+    openedNotification = request.identifier;
+    Notifications.clearLastNotificationResponse();
+    open(`/show/${showId}`);
+  };
+  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+  handle(Notifications.getLastNotificationResponse());
+  return () => subscription.remove();
+}
+
+/** This device's push token from the last registration; logout sends it so
+ *  the server stops pushing this account to a signed-out phone. */
+export const getLastPushToken = (): string | null => lastPushToken;
+
 export async function registerForPushNotificationsAsync(): Promise<string | null> {
   if (isExpoGo || !Notifications) {
     console.log('Push notifications are not supported in Expo Go on SDK 53+. Use a development build.');
@@ -70,5 +95,6 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
     }
   }
 
+  lastPushToken = token;
   return token;
 }

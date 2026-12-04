@@ -12,9 +12,24 @@
 // FlashList recycle-remount. Replaced with one module-level singleton: one
 // native read, one listener, app-wide.
 
+import * as Device from 'expo-device';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { FadeInUp, ReduceMotion } from 'react-native-reanimated';
+
+/** Phones that get the "lite" tier of heavy one-off motion (the cold-start
+ *  hand-off): under 3 GB of RAM, or Android older than 9 (API 28). Unknown
+ *  memory counts as capable. */
+// ponytail: RAM + OS version only; add a measured frame-time check if lite
+// misses real devices in the field.
+export function isLowEndDevice(
+  os: string = Platform.OS,
+  version: string | number = Platform.Version,
+  totalMemory: number | null = Device.totalMemory,
+): boolean {
+  if (totalMemory != null && totalMemory < 3 * 1024 ** 3) return true;
+  return os === 'android' && Number(version) < 28;
+}
 
 /** Selection indicators (segmented controls, tab bar pill): a spring that
  *  carries a little momentum and settles, instead of a fixed-time slide.

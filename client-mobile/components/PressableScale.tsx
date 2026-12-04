@@ -46,6 +46,7 @@ function PressableScale({
 
   return (
     <AnimatedPressable
+      accessibilityRole="button"
       style={[animatedStyle, style]}
       onPressIn={(e) => {
         if (!isReduceMotionEnabled()) {

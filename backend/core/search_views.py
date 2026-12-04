@@ -16,7 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.models import CachedEpisode, EpisodeInteraction
+from core.models import CachedEpisode, EpisodeInteraction, WatchState
 from core.serializers import CachedEpisodeSerializer, CachedShowSerializer
 from core.services import TMDBService, TMDBServiceError, TMDBNotFoundError, TMDBRateLimitError
 
@@ -209,7 +209,11 @@ class ShowDetailView(APIView):
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
-        serializer = CachedShowSerializer(show, context={"request": request})
+        watched_ids = set(
+            WatchState.objects.filter(user=request.user, episode__show_id=show.tmdb_id)
+            .values_list("episode_id", flat=True)
+        )
+        serializer = CachedShowSerializer(show, context={"request": request, "watched_episode_ids": watched_ids})
         data = dict(serializer.data)
         # Best-effort — a trailer lookup failure shouldn't fail the whole
         # detail screen (same "degrade, don't fail" precedent as
@@ -237,7 +241,13 @@ class SeasonEpisodesView(APIView):
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
-        serializer = CachedEpisodeSerializer(episodes, many=True, context={"request": request})
+        watched_ids = set(
+            WatchState.objects.filter(user=request.user, episode_id__in=[e.tmdb_id for e in episodes])
+            .values_list("episode_id", flat=True)
+        )
+        serializer = CachedEpisodeSerializer(
+            episodes, many=True, context={"request": request, "watched_episode_ids": watched_ids}
+        )
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
@@ -271,6 +281,10 @@ class EpisodeDetailView(APIView):
             "title": episode.show.title,
             "poster_path": episode.show.poster_path,
             "backdrop_path": episode.show.backdrop_path,
+            # Broadcast slot: the client's mark-watched gate falls back to it
+            # when the episode has no exact air_datetime (2026-12-01).
+            "airs_time": episode.show.airs_time,
+            "airs_timezone": episode.show.airs_timezone,
         }
 
         try:
@@ -486,4 +500,4 @@ class MovieRecommendationsView(APIView):
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
-        return Response(recs, status=status.HTTP_200_OK)
+        return Response(recs, status=status.HTTP_200_OK)

@@ -6,10 +6,12 @@
 // Ultra-dark-glass + neon-yellow tokens only — no purple/blue.
 
 import { BlurView } from 'expo-blur';
-import { CheckCircle, Circle, Lock, Plus, X } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { CheckCircle, Circle, Lock, Plus, Ticket, X } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Dimensions,
   Pressable,
   ScrollView,
@@ -22,8 +24,100 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import PressableScale from './PressableScale';
+import TheaterVisitForm from './TheaterVisitForm';
+import { type TheaterVisitFields, shortVisitDate } from '../lib/theater';
 import { useAppTheme } from '../lib/theme';
 import { type MediaType, useListsStore } from '../store/listsStore';
+import { useWatchStore } from '../store/watchStore';
+
+const EMPTY_VISIT: TheaterVisitFields = { watched_on: null, screen: '', is_3d: false };
+
+/** Movies only: log a cinema trip (date/screen optional) into Theater watches. */
+function TheaterSection({ tmdbId, visible }: { tmdbId: number; visible: boolean }) {
+  const { theme } = useAppTheme();
+  const c = theme.colors;
+  const visits = useListsStore((s) => s.movieVisits[tmdbId]);
+  const fetchMovieVisits = useListsStore((s) => s.fetchMovieVisits);
+  const logTheaterVisit = useListsStore((s) => s.logTheaterVisit);
+  const fetchMovieWatchlist = useWatchStore((s) => s.fetchMovieWatchlist);
+
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<TheaterVisitFields>(EMPTY_VISIT);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (visible) fetchMovieVisits(tmdbId);
+    else {
+      setOpen(false);
+      setMessage(null);
+    }
+  }, [visible, tmdbId, fetchMovieVisits]);
+
+  const save = async () => {
+    setSaving(true);
+    const result = await logTheaterVisit(tmdbId, draft);
+    setSaving(false);
+    if (!result) {
+      setMessage(useListsStore.getState().error ?? 'Could not save the visit. Try again.');
+      return;
+    }
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    if (result.markedWatched) void fetchMovieWatchlist();
+    setMessage(result.markedWatched ? 'Logged, and marked as watched.' : 'Visit logged.');
+    setDraft(EMPTY_VISIT);
+    setOpen(false);
+  };
+
+  const count = visits?.length ?? 0;
+  const last = visits?.[0];
+  const lastBits = last ? [last.watched_on ? shortVisitDate(last.watched_on) : null, last.format || null].filter(Boolean) : [];
+  const subtitle = count
+    ? `Seen ${count}× in theaters${lastBits.length ? ` · last ${lastBits.join(', ')}` : ''}`
+    : 'Saw it on the big screen? Log it.';
+
+  return (
+    <View style={[styles.theaterCard, { borderColor: count ? c.accentInk : c.hairline, backgroundColor: c.accentDim }]}>
+      <View style={styles.theaterHeader}>
+        <Ticket color={c.accentInk} size={22} />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.listName, { color: c.textPrimary }]}>Theater watches</Text>
+          <Text style={[styles.theaterSub, { color: c.textSecondary }]}>{message ?? subtitle}</Text>
+        </View>
+        {!open && (
+          <PressableScale
+            onPress={() => { setMessage(null); setOpen(true); }}
+            hitSlop={6}
+            accessibilityLabel={count ? 'Log another theater visit' : 'Log a theater visit'}
+            style={[styles.logBtn, { backgroundColor: c.accentFill }]}
+          >
+            <Plus color={c.onAccent} size={16} strokeWidth={2.5} />
+            <Text style={[styles.logBtnText, { color: c.onAccent }]}>{count ? 'Again' : 'Log'}</Text>
+          </PressableScale>
+        )}
+      </View>
+      {open && (
+        <View style={{ marginTop: 14 }}>
+          <TheaterVisitForm value={draft} onChange={setDraft} />
+          <View style={styles.formActions}>
+            <PressableScale onPress={() => setOpen(false)} style={[styles.secondaryBtn, { borderColor: c.hairline }]}>
+              <Text style={[styles.logBtnText, { color: c.textSecondary }]}>Cancel</Text>
+            </PressableScale>
+            <PressableScale
+              onPress={save}
+              disabled={saving}
+              style={[styles.primaryBtn, { backgroundColor: c.accentFill }]}
+            >
+              {saving ? <ActivityIndicator color={c.onAccent} size="small" /> : (
+                <Text style={[styles.logBtnText, { color: c.onAccent }]}>Save visit</Text>
+              )}
+            </PressableScale>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SHEET_HEIGHT = SCREEN_HEIGHT * 0.6;
@@ -60,6 +154,16 @@ export default function AddToListSheet({ visible, onClose, mediaType, tmdbId }: 
       fetchMembership(mediaType, tmdbId);
     }
   }, [visible, mediaType, tmdbId, fetchLists, fetchMembership]);
+
+  // An overlay, not a Modal: Android back has to be wired by hand.
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
   const translateY = useSharedValue(SHEET_HEIGHT);
   const backdropOpacity = useSharedValue(0);
@@ -111,7 +215,7 @@ export default function AddToListSheet({ visible, onClose, mediaType, tmdbId }: 
 
         <View style={[styles.sheetHeader, { borderBottomColor: c.hairline }]}>
           <Text style={[styles.sheetTitle, { color: c.textPrimary }]}>Add to List</Text>
-          <PressableScale onPress={onClose} style={[styles.closeBtn, { backgroundColor: c.glassFill }]} hitSlop={12}>
+          <PressableScale accessibilityLabel="Close" onPress={onClose} style={[styles.closeBtn, { backgroundColor: c.glassFill }]} hitSlop={12}>
             <X color={c.textSecondary} size={20} strokeWidth={2} />
           </PressableScale>
         </View>
@@ -121,7 +225,9 @@ export default function AddToListSheet({ visible, onClose, mediaType, tmdbId }: 
           showsVerticalScrollIndicator
           persistentScrollbar
           contentContainerStyle={[styles.scrollContent, { paddingBottom: 32 + insets.bottom }]}
+          keyboardShouldPersistTaps="handled"
         >
+          {mediaType === 'movie' && <TheaterSection tmdbId={tmdbId} visible={visible} />}
           <View style={[styles.createRow, { borderColor: c.hairline }]}>
             <TextInput
               style={[styles.createInput, { color: c.textPrimary }]}
@@ -134,6 +240,7 @@ export default function AddToListSheet({ visible, onClose, mediaType, tmdbId }: 
               onSubmitEditing={handleCreate}
             />
             <PressableScale
+              accessibilityLabel="Create list"
               style={[styles.createBtn, { backgroundColor: c.accentFill }, !newListName.trim() && styles.createBtnDisabled]}
               onPress={handleCreate}
               disabled={!newListName.trim() || isCreating}
@@ -297,5 +404,52 @@ const styles = StyleSheet.create({
   listCount: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  theaterCard: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 20,
+  },
+  theaterHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  theaterSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  logBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+  },
+  logBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  formActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+  },
+  secondaryBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryBtn: {
+    flex: 2,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

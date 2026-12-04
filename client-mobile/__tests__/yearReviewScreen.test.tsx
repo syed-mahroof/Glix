@@ -1,14 +1,14 @@
 jest.mock('../lib/api', () => ({ api: { get: jest.fn() } }));
 jest.mock('../lib/useScreenActive', () => ({ useScreenActive: () => true }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }), useLocalSearchParams: () => ({}) }));
 jest.mock('../components/AmbientGlow', () => () => null);
 jest.mock('../components/PressableScale', () => require('react-native').Pressable);
 jest.mock('lucide-react-native', () => {
   const Icon = require('react-native').View;
-  return { ArrowLeft: Icon, Calendar: Icon, Film: Icon, Flame: Icon, Share2: Icon, Star: Icon, Trophy: Icon, X: Icon, AlertTriangle: Icon, RotateCcw: Icon };
+  return { ArrowLeft: Icon, Calendar: Icon, Film: Icon, Flame: Icon, Play: Icon, Share2: Icon, Star: Icon, Trophy: Icon, X: Icon, AlertTriangle: Icon, RotateCcw: Icon, WifiOff: Icon };
 });
 jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => true, staggerEntering: () => undefined }));
-jest.mock('../lib/theme', () => ({ useAppTheme: () => ({ theme: { colors: {
+jest.mock('../lib/theme', () => ({ ...jest.requireActual('../lib/theme'), useAppTheme: () => ({ theme: { colors: {
   bg: '#000', accentInk: '#e4fa1a', accentFill: '#e4fa1a', onAccent: '#000', accentDim: '#333',
   textPrimary: '#fff', textSecondary: '#aaa', textTertiary: '#888', glassFill: '#222', hairline: '#333', trackRing: '#444',
 } } }) }));
@@ -47,3 +47,11 @@ it('renders a movie-only recap, its full library, and a selected monthly chapter
   expect(screen.getByText(`${year} · Your library`)).toBeTruthy();
   expect(screen.getAllByText(/(Jan 5|5 Jan) – (Jan 5|5 Jan)/).length).toBeGreaterThan(0);
 }, 30_000);
+
+it('shows only the error, not "nothing logged", when the recap fails to load', async () => {
+  (api.get as jest.Mock).mockRejectedValue(new Error('Network Error'));
+  useWatchStore.setState({ yearReview: null, analyticsDirtyAt: 0, isLoadingYearReview: false, yearReviewError: null });
+  await render(<YearReviewScreen />);
+  expect(await screen.findByText('Retry')).toBeTruthy();
+  expect(screen.queryByText('Your story starts with a watch')).toBeNull();
+});

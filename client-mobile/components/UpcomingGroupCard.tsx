@@ -17,11 +17,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import PressableScale from './PressableScale';
+import AutoHeight from './AutoHeight';
+import BorderBeam from './BorderBeam';
 import RollingText from './RollingText';
 import {
   formatCountdown,
   formatDaysAgo,
-  hasAired,
+  hasAiredAt,
   pad,
   resolveAirInstant,
   resolveDisplayDateIso,
@@ -55,8 +57,11 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
   const { formatted, isImminent, dayOfWeek } = formatCountdown(target, now);
   const displayDateIso = resolveDisplayDateIso(first.airDate, first.airDateTime, first.airsTime, first.airsTimezone);
   const isOverdue = displayDateIso < todayLocalIso(now);
+  const isToday = displayDateIso === todayLocalIso(now);
   const when = isOverdue ? formatDaysAgo(displayDateIso, now) : `${formatted} (${dayOfWeek})`;
-  const markable = hasAired(first.airDate, now) ? items.filter((i) => i.episodeId != null) : [];
+  const markable = hasAiredAt(first.airDate, first.airDateTime, first.airsTime, first.airsTimezone, now)
+    ? items.filter((i) => i.episodeId != null)
+    : [];
 
   const rotation = useSharedValue(expanded ? 180 : 0);
   useEffect(() => {
@@ -124,6 +129,7 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
         </Animated.View>
       </PressableScale>
 
+      <AutoHeight>
       {expanded && (
         <View style={[styles.body, { borderTopColor: c.hairline }]}>
           {items.map((ep, i) => {
@@ -197,6 +203,8 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
           </View>
         </View>
       )}
+      </AutoHeight>
+      {isToday && !expanded && <BorderBeam radius={16} color={c.accentFill} />}
     </View>
   );
 }

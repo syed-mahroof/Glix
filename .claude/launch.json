@@ -1,0 +1,39 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "glix-web",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "expo",
+        "start",
+        "--web",
+        "--port",
+        "8081"
+      ],
+      "cwd": "client-mobile",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://localhost:8001/api/v1",
+        "CI": "1"
+      },
+      "port": 8081
+    },
+    {
+      "name": "prototypes",
+      "runtimeExecutable": "backend/venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "http.server", "8090", "--directory", "docs/prototypes"],
+      "port": 8090
+    },
+    {
+      "name": "glix-api",
+      "runtimeExecutable": "backend/venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "backend/manage.py",
+        "runserver",
+        "8001",
+        "--noreload"
+      ],
+      "port": 8001
+    }
+  ]
+}

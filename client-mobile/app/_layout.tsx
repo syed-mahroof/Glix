@@ -5,20 +5,24 @@ import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, InteractionManager, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { BadgeUnlockModal } from '../components/BadgeUnlockModal';
+import ColdStartHandoff from '../components/ColdStartHandoff';
 import CompletionCelebration from '../components/CompletionCelebration';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { api, getAccessToken, setSessionExpiredHandler, subscribeAuthChanges } from '../lib/api';
 import { BADGE_META } from '../lib/badges';
 import { registerForPushNotificationsAsync } from '../lib/notifications';
 import { flushPersist } from '../lib/persistStorage';
+import { resetAccountStores } from '../lib/sessionReset';
 import { pingHealth } from '../lib/warmup';
 import { AppThemeProvider, useAppTheme, toNavigationTheme } from '../lib/theme';
+import ThemeRevealHost from '../components/ThemeReveal';
+import QuickPeekHost from '../components/QuickPeek';
 import { useWatchStore } from '../store/watchStore';
 import { Platform } from 'react-native';
 import { registerWidgetTaskHandler } from 'react-native-android-widget';
@@ -112,11 +116,13 @@ function RootLayoutInner() {
     Akony: require('../assets/fonts/AKONY.ttf'),
   });
 
-  useEffect(() => {
-    if (fontsLoaded || fontError) {
-      SplashScreen.hideAsync().catch(() => {});
-    }
-  }, [fontsLoaded, fontError]);
+  // The native splash is hidden by ColdStartHandoff, not here: it mounts only
+  // once fonts AND the auth check are done (so the boot spinner below never
+  // shows between the black splash and the first screen), draws the native
+  // splash's exact frame, hides the native one, then animates into the app.
+  const bootReady = isAuthChecked && (fontsLoaded || !!fontError);
+  const [handoffDone, setHandoffDone] = useState(false);
+  const endHandoff = useCallback(() => setHandoffDone(true), []);
 
   useEffect(() => {
     let isMounted = true;
@@ -177,7 +183,12 @@ function RootLayoutInner() {
   useEffect(() => {
     // A definitive refresh-token failure (lib/api.ts) redirects here
     // instead of leaving the user stuck on a screen full of 401s.
-    setSessionExpiredHandler(() => router.replace('/login'));
+    // Same wipe as Settings → Log Out: the expired account's data must not
+    // carry over to whoever signs in next.
+    setSessionExpiredHandler(() => {
+      void resetAccountStores();
+      router.replace('/login');
+    });
     return () => setSessionExpiredHandler(null);
   }, [router]);
 
@@ -333,6 +344,10 @@ function RootLayoutInner() {
                 options={{ headerShown: false, animation: 'slide_from_right' }}
               />
               <Stack.Screen
+                name="end-credits"
+                options={{ headerShown: false, presentation: 'fullScreenModal', animation: 'fade' }}
+              />
+              <Stack.Screen
                 name="profile/shows"
                 options={{ headerShown: false, animation: 'slide_from_right' }}
               />
@@ -367,6 +382,10 @@ function RootLayoutInner() {
                 options={{ headerShown: false, animation: 'slide_from_right' }}
               />
               <Stack.Screen
+                name="lists/theater"
+                options={{ headerShown: false, animation: 'slide_from_right' }}
+              />
+              <Stack.Screen
                 name="user/[username]"
                 options={{ headerShown: false, animation: 'slide_from_right' }}
               />
@@ -378,6 +397,11 @@ function RootLayoutInner() {
             </ErrorBoundary>
           )}
           <GlobalOverlays />
+          <QuickPeekHost />
+          <ThemeRevealHost />
+          {bootReady && !handoffDone && (
+            <ColdStartHandoff halo={isAuthenticated} onDone={endHandoff} />
+          )}
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

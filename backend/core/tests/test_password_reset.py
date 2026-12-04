@@ -1,3 +1,4 @@
+from unittest.mock import patch
 import re
 
 import pytest
@@ -91,8 +92,7 @@ def test_verify_otp_wrong_code_fails_and_counts_attempt():
     with pytest.raises(ValidationError):
         verify_otp(user.email, "000000")
 
-    data = cache.get(password_reset._otp_key(user.email))
-    assert data["attempts"] == 1
+    assert cache.get(password_reset._attempts_key(user.email)) == 1
 
 
 @pytest.mark.django_db
@@ -135,6 +135,21 @@ def test_confirm_reset_sets_new_password_and_consumes_token():
 
     with pytest.raises(ValidationError):
         confirm_reset(token, "anotherpassword123")
+
+
+@pytest.mark.django_db
+def test_confirm_reset_signs_out_every_existing_session(api_client):
+    from rest_framework_simplejwt.tokens import RefreshToken
+
+    user = User.objects.create_user(username="stolen", email="stolen@example.com", password="oldpassword123")
+    old_refresh = str(RefreshToken.for_user(user))
+    request_otp(user.email)
+    token = verify_otp(user.email, _code_from_email(mail.outbox[0]))
+
+    confirm_reset(token, "brandnewpassword123")
+
+    response = api_client.post(reverse("auth-refresh"), {"refresh": old_refresh}, format="json")
+    assert response.status_code == 401
 
 
 # ---------------------------------------------------------------------
@@ -197,3 +212,30 @@ def test_password_reset_confirm_rejects_weak_password(api_client):
         reverse("auth-password-reset-confirm"), {"reset_token": reset_token, "new_password": "123"}
     )
     assert resp.status_code == 400
+
+
+@pytest.mark.django_db
+def test_verify_otp_parallel_guesses_cannot_exceed_max_attempts():
+    # Audit #11f: attempts were a read-modify-write on the OTP entry, so
+    # parallel guesses that all read it before any write each saw
+    # attempts=0 and got a free try. Replaying the same stale snapshot
+    # before every guess reproduces that interleaving deterministically.
+    from rest_framework.exceptions import ValidationError
+
+    user = User.objects.create_user(username="racer", email="racer@example.com", password="pw12345678")
+    request_otp(user.email)
+    correct_code = _code_from_email(mail.outbox[0])
+    key = password_reset._otp_key(user.email)
+    snapshot = cache.get(key)
+    real_get = cache.get
+
+    def stale_get(k, *args, **kwargs):
+        # Every racer read the OTP before any of them wrote or deleted it.
+        return snapshot if k == key else real_get(k, *args, **kwargs)
+
+    with patch.object(password_reset.cache, "get", side_effect=stale_get):
+        for _ in range(password_reset.OTP_MAX_ATTEMPTS * 3):
+            with pytest.raises(ValidationError):
+                verify_otp(user.email, "000000")
+        with pytest.raises(ValidationError):
+            verify_otp(user.email, correct_code)

@@ -1,0 +1,161 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Platform logos on the new-release rails</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --lime: #E4FA1A; }
+  body { background: #141414; color: #ddd; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1560px; }
+  .top { font-size: 13px; color: #999; margin-bottom: 22px; max-width: 1200px; line-height: 1.55; }
+  .top b { color: var(--lime); }
+  .dir { display: grid; grid-template-columns: 390px 390px 1fr; gap: 22px; margin-bottom: 34px; align-items: start; }
+  .dir h2 { grid-column: 1 / -1; font-size: 15px; color: #fff; display: flex; align-items: center; gap: 10px; }
+  .tag { font-size: 9.5px; font-weight: 800; letter-spacing: 1px; padding: 3px 7px; border-radius: 6px; }
+  .yes { background: var(--lime); color: #000; } .alt { background: #333; color: #ddd; }
+  .notes { font-size: 12px; color: #aaa; line-height: 1.55; }
+  .notes h3 { font-size: 11px; letter-spacing: 1.5px; color: #777; margin: 14px 0 4px; font-weight: 800; }
+  .notes h3:first-child { margin-top: 0; }
+  .notes b { color: #eee; font-weight: 600; }
+  .edges { grid-column: 1 / -1; display: flex; gap: 20px; }
+  .edge { display: flex; padding: 14px 4px 14px 16px; border-radius: 16px; }
+
+  /* phone, sized 1:1 with the RN layout (cards are 130 × 195 like HorizontalMediaList) */
+  .phone { width: 390px; height: 520px; border-radius: 34px; border: 7px solid #2a2a2a; overflow: hidden; position: relative; }
+  .theme-dark  { --bg: #000; --elev: #0A0A0A; --glass: rgba(30,30,30,.65); --line: rgba(255,255,255,.12); --t1: #fff; --t2: rgba(255,255,255,.75); --t3: rgba(255,255,255,.62); --ink: #E4FA1A; --on: #000; }
+  .theme-light { --bg: #EDEEEA; --elev: #FBFBF8; --glass: rgba(251,251,248,.88); --line: rgba(17,19,8,.10); --t1: #111308; --t2: rgba(17,19,8,.72); --t3: rgba(17,19,8,.62); --ink: #434F08; --on: #14170A; }
+  .phone, .edge { background: var(--bg); color: var(--t1); }
+  .screen { padding-top: 46px; }
+  .hd { padding: 0 20px; display: flex; align-items: center; justify-content: space-between; }
+  .hd .t { font-size: 28px; font-weight: 800; letter-spacing: -.6px; }
+  .seg { display: flex; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+  .seg span { font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 9px; color: var(--t2); }
+  .seg span.on { background: var(--lime); color: #000; }
+  .sec { margin-top: 22px; }
+  .sec .st { font-size: 20px; font-weight: 700; letter-spacing: -.5px; padding: 0 20px; }
+  .sec .ss { font-size: 13px; line-height: 19px; color: var(--t2); margin: 4px 20px 12px; }
+  .rail { display: flex; padding: 0 16px; overflow: hidden; }
+  .card { width: 130px; flex: none; margin-right: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .pc { width: 130px; height: 195px; border-radius: 12px; border: .5px solid var(--line); background: var(--glass) center/cover; position: relative; overflow: hidden; }
+  .rate { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.75); border: .5px solid rgba(255,255,255,.2); border-radius: 6px; padding: 3px 6px; color: #FFD700; font-size: 10px; font-weight: 800; }
+  .ttl { font-size: 13px; font-weight: 600; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .src { font-size: 11px; color: var(--t3); padding: 6px 20px 0; }
+
+  /* A — corner logo tile: sits on the poster photo, so it keeps a fixed treatment in both themes (like the rating badge) */
+  .ac { position: absolute; z-index: 1; top: 6px; right: 6px; display: flex; align-items: center; flex-direction: row-reverse; }
+  .ac .lg { width: 26px; height: 26px; border-radius: 7px; background: #222 center/cover; box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.5); }
+  .ac .lg + .lg { margin-right: -9px; transform: scale(.88); opacity: .95; z-index: -1; position: relative; }
+  .ac .more, .ac .nm { height: 20px; margin-right: 4px; padding: 0 6px; border-radius: 6px; background: rgba(0,0,0,.75); border: .5px solid rgba(255,255,255,.2); color: #fff; font-size: 10px; font-weight: 800; display: flex; align-items: center; }
+  .ac .nm { max-width: 84px; margin-right: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 20px; }
+
+  /* B — logo + platform line under the title */
+  .bl { display: flex; align-items: center; gap: 6px; margin-top: -4px; min-height: 16px; }
+  .bl .stack { display: flex; }
+  .bl .lg { width: 16px; height: 16px; border-radius: 4px; background: #222 center/cover; box-shadow: 0 0 0 1px var(--line); }
+  .bl .lg + .lg { margin-left: -5px; box-shadow: 0 0 0 1.5px var(--bg); }
+  .bl .nm { font-size: 11px; font-weight: 600; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bl .x { font-size: 11px; color: var(--t3); }
+
+  /* C — platform filter chips above the rail (ProviderBadge look) */
+  .chips { display: flex; gap: 8px; padding: 0 20px 12px; overflow: hidden; }
+  .chip { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 6px; border-radius: 17px; background: var(--glass); border: .5px solid var(--line); font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; flex: none; }
+  .chip .lg { width: 22px; height: 22px; border-radius: 6px; background: center/cover; }
+  .chip.all { padding: 0 14px; }
+  .chip.on { background: var(--lime); color: #000; border-color: transparent; }
+  .chip .n { color: var(--t3); font-weight: 500; } .chip.on .n { color: rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<p class="top"><b>Glix · platform logos on "New on Streaming" / "New Digital Releases"</b> — three directions, each shown in dark and light at true size (cards are the real 130 × 195 HorizontalMediaList card). Logos are real TMDB <code>/t/p/w92</code> provider tiles; posters are sample art. The edge-case strip under each pair covers: 1 platform · 2 platforms · 3+ platforms · a platform with no logo · no platform data. Tag = my pick.</p>
+<div id="root"></div>
+<script>
+const P = 'https://image.tmdb.org/t/p/w342', L = 'https://image.tmdb.org/t/p/w92';
+const LOGO = { Netflix: '/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg', 'Prime Video': '/pvske1MyAoymrs5bguRfVqYiM9a.jpg', 'Disney+': '/97yvRBw1GzX7fXprcF80er19ot.jpg', 'Apple TV+': '/2E03IAZsX4ZaUqM7tXlctEPMGWS.jpg', Max: '/fksCUZ9QDWZMUwL2LgMtLckROUN.jpg', 'Paramount+': '/xbhHHa1YgtpwhC8lb1NQ3ACVcLd.jpg', Peacock: '/xTHltMrZPAJFLQ6qyCBjAnXSmZt.jpg', Crunchyroll: '/mXeC4TrcgdU6ltE9bCBCEORwSQR.jpg', Hotstar: '/7Fl8ylPDclt3ZYgNbW2t7rbZE9I.jpg', 'Sony LIV': '/3973zlBbBXdXxaWqRWzGG2GYxbT.jpg', Kanopy: null };
+const prov = (...names) => names.map((n) => ({ name: n, logo: LOGO[n] }));
+const RAIL = [
+  { t: 'Arcane', p: '/87C0wecB8bHb1PsrKBI4kJiEkgV.jpg', r: 8.7, pv: prov('Netflix') },
+  { t: 'Frieren: Beyond Journey’s End', p: '/dqZENchTd7lp5zht7BdlqM7RBhD.jpg', r: 8.8, pv: prov('Crunchyroll', 'Netflix', 'Prime Video') },
+  { t: 'Chernobyl', p: '/hlLXt2tOPT6RRnjiUmoxyG1LTFi.jpg', r: 8.7, pv: prov('Max', 'Prime Video') },
+  { t: 'Breaking Bad', p: '/anFx9aTOOYqgS3v7x3R84Kz67ly.jpg', r: 8.9, pv: prov('Netflix') },
+];
+const EDGE = [
+  { t: 'Dune: Part Two', p: '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg', r: 8.1, pv: prov('Max') },
+  { t: 'Chernobyl', p: '/hlLXt2tOPT6RRnjiUmoxyG1LTFi.jpg', r: 8.7, pv: prov('Prime Video', 'Hotstar') },
+  { t: 'Frieren: Beyond Journey’s End', p: '/dqZENchTd7lp5zht7BdlqM7RBhD.jpg', r: 8.8, pv: prov('Crunchyroll', 'Netflix', 'Prime Video', 'Sony LIV') },
+  { t: 'Interstellar', p: '/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', r: 8.5, pv: prov('Kanopy') },
+  { t: 'Breaking Bad', p: '/anFx9aTOOYqgS3v7x3R84Kz67ly.jpg', r: 8.9, pv: [] },
+];
+const bg = (u) => `background-image:url(${u})`;
+
+// A — corner tile on the poster
+const cornerA = (pv) => {
+  if (!pv.length) return '';
+  const withLogo = pv.filter((x) => x.logo);
+  if (!withLogo.length) return `<div class="ac"><span class="nm">${pv[0].name}</span></div>`;
+  const shown = withLogo.slice(0, 2), more = pv.length - shown.length;
+  return `<div class="ac">${shown.map((x) => `<span class="lg" title="${x.name}" style="${bg(L + x.logo)}"></span>`).join('')}${more > 0 ? `<span class="more">+${more}</span>` : ''}</div>`;
+};
+// B — line under the title
+const lineB = (pv) => {
+  if (!pv.length) return '<div class="bl"></div>';
+  const logos = pv.filter((x) => x.logo).slice(0, 3);
+  const more = pv.length - 1;
+  return `<div class="bl"><span class="stack">${logos.map((x) => `<span class="lg" style="${bg(L + x.logo)}"></span>`).join('')}</span><span class="nm">${pv[0].name}</span>${more > 0 ? `<span class="x">+${more}</span>` : ''}</div>`;
+};
+const card = (it, mode) => `<div class="card"><div class="pc" style="${bg(P + it.p)}">${mode === 'A' ? cornerA(it.pv) : ''}<span class="rate">★ ${it.r.toFixed(1)}</span></div><div class="ttl">${it.t}</div>${mode === 'B' ? lineB(it.pv) : ''}</div>`;
+
+const chipsC = (items, active) => {
+  const counts = {};
+  items.forEach((it) => it.pv.forEach((x) => { counts[x.name] = (counts[x.name] || 0) + 1; }));
+  const order = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  return `<div class="chips"><span class="chip all ${active ? '' : 'on'}" data-p="">All</span>${order.map((n) => `<span class="chip ${active === n ? 'on' : ''}" data-p="${n}">${LOGO[n] ? `<span class="lg" style="${bg(L + LOGO[n])}"></span>` : ''}${n} <span class="n">${counts[n]}</span></span>`).join('')}</div>`;
+};
+
+const phone = (theme, mode, id) => `<div class="phone theme-${theme}" id="${id}"><div class="screen">
+  <div class="hd"><span class="t">Discover</span><span class="seg"><span class="on">Shows</span><span>Movies</span></span></div>
+  <div class="sec"><div class="st">New on Streaming</div><div class="ss">Series with recent episodes · US · Last 30 days</div>
+  ${mode === 'C' ? chipsC(RAIL, '') : ''}<div class="rail">${RAIL.map((it) => card(it, mode)).join('')}</div>
+  <div class="src">Data: TVmaze · Streaming data: JustWatch</div></div></div></div>`;
+const edge = (theme, mode) => `<div class="edge theme-${theme}">${EDGE.map((it) => card(it, mode)).join('')}</div>`;
+
+const DIRS = [
+  ['A', 'Corner logo tile on the poster', 'yes', 'MY PICK', `
+    <h3>WHAT IT IS</h3>A 26 pt platform tile in the poster's top-right corner, opposite the rating badge. The card keeps its exact size, so the rail doesn't move.
+    <h3>SEVERAL PLATFORMS</h3>Up to two tiles overlap; anything beyond that becomes a <b>+N</b> pill, using the rating badge's scrim. Subscription platforms come first, then free/ads, then rent/buy.
+    <h3>NO LOGO</h3>A scrim pill with the platform name, cut off with "…" if long. <b>No data</b>: nothing is drawn, and the card looks like it does today.
+    <h3>THEMES</h3>The tile sits on the photo, so it looks the same in dark and light, just like the rating badge. A dark ring and shadow keep white tiles (Prime, Hotstar) apart from light posters.
+    <h3>A11Y</h3>The card label becomes "Arcane, on Netflix" / "…on Crunchyroll and 2 more". The tile itself is not a separate tap target.`],
+  ['B', 'Logo + platform name under the title', 'alt', 'ALT', `
+    <h3>WHAT IT IS</h3>A 16 pt logo plus the platform name in a line under the title. It's the most readable option, since the name is spelled out.
+    <h3>SEVERAL PLATFORMS</h3>Up to three logos overlap, followed by the first name and <b>+N</b>.
+    <h3>NO LOGO / NO DATA</h3>The name alone, or an empty line (kept so all cards stay the same height).
+    <h3>THEMES</h3>The line is on the page background, so it uses <b>textSecondary</b>, and the tiles get a hairline ring (white tiles disappear on the light paper without it).
+    <h3>COST</h3>The card grows by about 18 px, and a two-line title plus this line gets busy. I left out a date ("3 days ago") on purpose: TMDB doesn't say when a title joined a platform, so the date would be wrong.`],
+  ['C', 'Platform chips above the rail (tap to filter)', 'alt', 'ALT', `
+    <h3>WHAT IT IS</h3>A row of chips (All · Netflix 2 · Prime 2 …) in the existing ProviderBadge style, counted from the rail's own items. Tapping a chip filters the rail on the device, with no new request. <b>Try tapping one.</b>
+    <h3>SEVERAL PLATFORMS</h3>A title appears under every platform it's on. The cards themselves don't change.
+    <h3>NO LOGO</h3>The chip shows the name only.
+    <h3>THEMES</h3>Uses the glass and hairline tokens, and the active chip is lime with dark text in both themes.
+    <h3>COST</h3>You can't tell which platform a card is on without tapping a chip, and it repeats the Discover platform filter that already exists. It works best as an add-on to A rather than on its own.`],
+];
+
+document.getElementById('root').innerHTML = DIRS.map(([m, title, cls, tag, notes]) => `
+  <section class="dir"><h2>${m} · ${title} <span class="tag ${cls}">${tag}</span></h2>
+    ${phone('dark', m, `ph-${m}-d`)}
+    ${phone('light', m, `ph-${m}-l`)}
+    <div class="notes">${notes}</div>
+    <div class="edges">${edge('dark', m)}${edge('light', m)}</div></section>`).join('');
+
+// C: chips filter the rail client-side
+document.querySelectorAll('.phone').forEach((ph) => {
+  if (!ph.querySelector('.chips')) return;
+  ph.addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip'); if (!chip) return;
+    const p = chip.dataset.p;
+    ph.querySelector('.chips').outerHTML = chipsC(RAIL, p);
+    ph.querySelector('.rail').innerHTML = RAIL.filter((it) => !p || it.pv.some((x) => x.name === p)).map((it) => card(it, 'C')).join('');
+  });
+});
+</script>
+</body>
+</html>

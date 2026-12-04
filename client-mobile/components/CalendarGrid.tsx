@@ -66,6 +66,7 @@ export default function CalendarGrid({ items }: CalendarGridProps) {
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <PressableScale
+          accessibilityLabel="Previous month"
           onPress={handlePrevMonth}
           hitSlop={10}
           style={[styles.navButton, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
@@ -74,6 +75,7 @@ export default function CalendarGrid({ items }: CalendarGridProps) {
         </PressableScale>
         <Text style={[styles.monthLabel, { color: c.accentInk }]}>{monthLabel}</Text>
         <PressableScale
+          accessibilityLabel="Next month"
           onPress={handleNextMonth}
           hitSlop={10}
           style={[styles.navButton, { backgroundColor: c.glassFill, borderColor: c.hairline }]}

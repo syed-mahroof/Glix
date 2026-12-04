@@ -32,6 +32,7 @@ def build_year_review(user, year, zone):
                "top_show": None, "top_movie": None} for m in range(1, 13)]
     monthly_titles = [Counter() for _ in months]
     days, weeks, weekdays, genres = Counter(), Counter(), Counter(), Counter()
+    hour_counts = [0] * 24
     library = {}
     available_years = {year, now.astimezone(zone).year}
     first_episodes = first_movies = episode_rewatches = movie_rewatches = unknown_runtime = 0
@@ -41,7 +42,7 @@ def build_year_review(user, year, zone):
                                .values_list("y", flat=True).distinct())
         genre_field = f"{prefix}__genres" if media_type == "tv" else f"{prefix}__genres_string"
         fields = ["watched_at", f"{prefix}__pk", f"{prefix}__title", f"{prefix}__poster_path",
-                  genre_field, runtime_field]
+                  f"{prefix}__backdrop_path", genre_field, runtime_field]
         events = qs.filter(watched_at__gte=start, watched_at__lt=end, watched_at__lte=now)
         for row in events.order_by().values(*fields).iterator(chunk_size=1000):
             watched = row["watched_at"].astimezone(zone)
@@ -51,7 +52,8 @@ def build_year_review(user, year, zone):
             title_key = (media_type, row[f"{prefix}__pk"])
             item = library.setdefault(title_key, {
                 "tmdb_id": title_key[1], "media_type": media_type, "title": row[f"{prefix}__title"],
-                "poster_path": row[f"{prefix}__poster_path"], "minutes_watched": 0,
+                "poster_path": row[f"{prefix}__poster_path"],
+                "backdrop_path": row[f"{prefix}__backdrop_path"], "minutes_watched": 0,
                 "episodes_watched": 0, "watches": 0, "rewatches": 0,
                 "first_watched": day.isoformat(), "last_watched": day.isoformat(), "rating": None,
             })
@@ -78,6 +80,7 @@ def build_year_review(user, year, zone):
             days[day] += 1
             weeks[day - timedelta(days=day.weekday())] += minutes
             weekdays[day.weekday()] += 1
+            hour_counts[watched.hour] += 1
 
     # Ratings are today's personal ratings for titles watched that year. They
     # are not historical snapshots: the UI labels this distinction.
@@ -151,5 +154,5 @@ def build_year_review(user, year, zone):
         "biggest_week": f"Week of {biggest_week.isoformat()}" if biggest_week else None,
         "top_shows": shows[:5], "top_movies": movies[:5], "watched_shows": shows, "watched_movies": movies,
         "top_genres": [{"genre": g, "count": c} for g, c in genres.most_common(5)], "months": months,
-        "rated_titles": len(ratings), "average_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
+        "hour_counts": hour_counts, "rated_titles": len(ratings), "average_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
     }

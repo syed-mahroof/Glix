@@ -2,7 +2,6 @@
 // Glix V2 — Full Movie Details Screen
 // Complete TMDB integration: details, cast, crew, watch providers, recommendations.
 
-import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -43,7 +42,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const POSTER_ENTER = ZoomIn.springify().damping(16).stiffness(170);
 
 import AddToListSheet from '../../components/AddToListSheet';
+import ArtworkWash from '../../components/ArtworkWash';
 import { CastCard } from '../../components/CastCard';
+import ProgressiveBlur from '../../components/ProgressiveBlur';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
 import { ProviderBadge } from '../../components/ProviderBadge';
@@ -59,6 +60,7 @@ import { RemovedMovieSnapshot, useWatchStore } from '../../store/watchStore';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const BACKDROP_BASE_URL = 'https://image.tmdb.org/t/p/w1280';
+const BACKDROP_HEIGHT = 300;
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
 const REC_POSTER_URL = 'https://image.tmdb.org/t/p/w185';
 
@@ -404,7 +406,7 @@ export default function MovieDetailScreen() {
     return (
       <View style={[styles.container, { backgroundColor: c.bg }]}>
         <SafeAreaView style={{ flex: 1 }}>
-          <PressableScale style={[styles.backButton, { backgroundColor: c.glassFill, borderColor: c.hairline, borderWidth: StyleSheet.hairlineWidth }]} onPress={() => router.back()}>
+          <PressableScale accessibilityLabel="Go back" style={[styles.backButton, { backgroundColor: c.glassFill, borderColor: c.hairline, borderWidth: StyleSheet.hairlineWidth }]} onPress={() => router.back()}>
             <ArrowLeft color={c.textPrimary} size={22} />
           </PressableScale>
           <View style={styles.loadingCenter}>
@@ -422,7 +424,8 @@ export default function MovieDetailScreen() {
   }
 
   const d = displayMovie!;
-  const year = d.release_date ? new Date(d.release_date).getFullYear() : null;
+  // Read from the string: `new Date('YYYY-01-01')` is the previous year west of UTC.
+  const year = d.release_date ? Number(d.release_date.slice(0, 4)) : null;
   // Only locks the WATCH direction once already tracked — adding an
   // unreleased movie to the watchlist is fine, marking it watched isn't.
   const lockedUnreleased = isInWatchlist && !isWatched && !hasAired(d.release_date);
@@ -437,11 +440,10 @@ export default function MovieDetailScreen() {
         style={[styles.stickyHeader, headerOpacity]}
         pointerEvents={headerInteractive ? 'auto' : 'none'}
       >
-        <BlurView intensity={90} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill }]} />
+        <ProgressiveBlur tint={theme.blurTint} fill={c.glassFill} bg={c.bg} active={headerInteractive} />
         <SafeAreaView edges={['top']}>
           <View style={styles.stickyHeaderRow}>
-            <PressableScale onPress={() => router.back()} hitSlop={8} style={[styles.iconBtn, { backgroundColor: c.glassFill, borderColor: c.hairline, borderWidth: StyleSheet.hairlineWidth }]}>
+            <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={[styles.iconBtn, { backgroundColor: c.glassFill, borderColor: c.hairline, borderWidth: StyleSheet.hairlineWidth }]}>
               <ArrowLeft color={c.textPrimary} size={20} />
             </PressableScale>
             <Text style={[styles.stickyTitle, { color: c.textPrimary }]} numberOfLines={1}>
@@ -470,14 +472,18 @@ export default function MovieDetailScreen() {
               transition={300}
             />
           </Animated.View>
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.5)', '#000000']}
-            locations={[0.3, 0.7, 1]}
-            style={StyleSheet.absoluteFillObject}
-          />
+          {/* With art, ArtworkWash (below) carries the photo into the page.
+              Without it, a plain fade to the page colour. */}
+          {!d.backdrop_path && (
+            <LinearGradient
+              colors={['transparent', c.bg]}
+              locations={[0.3, 1]}
+              style={StyleSheet.absoluteFillObject}
+            />
+          )}
           {/* back button over backdrop */}
           <SafeAreaView edges={['top']} style={styles.backdropTopRow}>
-            <PressableScale onPress={() => router.back()} hitSlop={8} style={styles.iconBtn}>
+            <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconBtn}>
               <ArrowLeft color="#FFF" size={22} />
             </PressableScale>
             <View style={styles.backdropActionsRow}>
@@ -546,6 +552,12 @@ export default function MovieDetailScreen() {
             </View>
           </SafeAreaView>
         </View>
+
+        {/* Ambient wash: the backdrop's colour carries on under the poster,
+            title, actions and the first sections (drawn after the photo so
+            its blur band sits over the photo's edge, before the content so
+            the content sits on top). */}
+        <ArtworkWash path={d.backdrop_path} artHeight={BACKDROP_HEIGHT} washHeight={340} />
 
         {/* ── Hero metadata row ──────────────────────────────────────── */}
         <View style={styles.heroRow}>
@@ -661,6 +673,7 @@ export default function MovieDetailScreen() {
               tmdbId={tmdbId}
               onSaved={setReviewSnackbarMessage}
               canReview={isWatched}
+              share={{ kind: 'movie', title: d.title, year, posterPath: d.poster_path, backdropPath: d.backdrop_path }}
             />
           </View>
         )}
@@ -775,6 +788,7 @@ export default function MovieDetailScreen() {
       </Animated.ScrollView>
 
       <Snackbar
+        thumb={d.poster_path}
         visible={removeSnackbarVisible}
         message="Removed from Watchlist"
         actionLabel="UNDO"
@@ -783,12 +797,14 @@ export default function MovieDetailScreen() {
       />
 
       <Snackbar
+        thumb={d.poster_path}
         visible={addedSnackbarVisible}
         message="Added to Watchlist"
         onDismiss={() => setAddedSnackbarVisible(false)}
       />
 
       <Snackbar
+        thumb={d.poster_path}
         visible={!!reviewSnackbarMessage}
         message={reviewSnackbarMessage ?? ''}
         onDismiss={() => setReviewSnackbarMessage(null)}
@@ -861,7 +877,7 @@ const styles = StyleSheet.create({
 
   // Backdrop — photo-caption chrome, stays theme-invariant (see call site).
   backdropWrap: {
-    height: 300,
+    height: BACKDROP_HEIGHT,
     width: SCREEN_WIDTH,
     overflow: 'hidden',
   },

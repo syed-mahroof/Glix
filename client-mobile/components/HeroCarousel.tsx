@@ -14,26 +14,16 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { BLEED_BASE_URL, BLUR, BlurLayer, EDGE, DARK_WASH, LIGHT_WASH, STRIPS, type WashStyle } from './ArtworkWash';
 import PressableScale from './PressableScale';
 import { usePrefersReducedMotion } from '../lib/motion';
 import { useScreenActive } from '../lib/useScreenActive';
 import { useAppTheme, withAlpha } from '../lib/theme';
 
 const HEIGHT = 450;
-// Space below the artwork for the colour bleed (dark) / cast glow (light);
-// the pagination dots live here instead of on the photo.
-const EXT = 48;
-// The bleed/glow layers use a tiny backdrop: blurred, w300 looks the same as
-// w1280 and decodes ~20x cheaper.
-const BLEED_BASE_URL = 'https://image.tmdb.org/t/p/w300';
-// Progressive-blur band over the artwork's bottom edge (dark theme): strips
-// of the blurred copy with rising opacity read as a variable blur, built from
-// plain views. No mask library is installed, and expo-blur does not blur on
-// Android (see GlassBlur.tsx).
-const BAND = 120;
-const STRIPS = 6;
-const BLUR = 20;
-const LIGHT_RADIUS = 28;
+// Caption's bottom edge above the photo's edge. The dots are centred on the
+// View Details row, which is 48 px tall.
+const CAPTION_INSET = 28;
 // Full-bleed at SCREEN_WIDTH: on a 3x-density phone (iPhone Pro / most
 // Android flagships, ~390-430pt wide) that's ~1170-1290 physical pixels —
 // w1280 is the correctly-sized TMDB backdrop tier for this, not oversized.
@@ -41,18 +31,23 @@ const LIGHT_RADIUS = 28;
 // meant to be admired full-screen; left at TMDB's native choice.)
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w1280';
 
-// Text sits over the photo with a dark scrim, so the caption styles (white
-// text, dark glass badge) are theme-invariant by design. What changes per
-// theme is how the artwork meets the page below it (2026-11-18):
-//   • dark  — "colour bleed": a blurred copy of the same artwork fades in
-//     over the photo's bottom edge (progressive blur) and continues below
-//     it, so the image's own colours run under the dots before dissolving
-//     into the page black, instead of a hard fade to a flat black band.
-//   • light — "lifted card": a dark photo fading into light paper always
-//     passes through muddy grey, so the artwork instead ends as a card with
-//     rounded bottom corners and casts a soft glow of its own colours onto
-//     the paper (like Apple Music's artwork glow).
-// Blurred layers are only mounted for the visible slide and its neighbours.
+// "Ambient wash" (2026-12-01, Apple TV / Spotify / Netflix): a blurred copy
+// of the artwork fades in over the photo's bottom edge (progressive blur),
+// then keeps going `wash` px below it and eases into the page colour. The
+// hero pulls the next section (For You) up over the wash with a matching
+// negative margin, so its first row sits inside the film's colour. The wash
+// lives behind the pager and crossfades between slides as you swipe instead
+// of sliding with each page. A scrim sits only under the caption, never over
+// the colour, and the dots sit on the View Details row.
+//   • dark  — the colour eases to black.
+//   • light — the colour eases through a pastel tint into the paper. The
+//     caption scrim fades to clear at the photo's edge so black never meets
+//     paper (that is what turns grey), and a faint white sheen keeps the
+//     pastel luminous instead of dusty. Replaces the 2026-11-18 "lifted card".
+// Caption styles (white text, dark glass badge) sit on the photo, so they
+// are theme-invariant. Blurred layers mount only for the visible slide ± 1.
+// The recipe itself (blur, edge overscan, band, fade stops) is shared with
+// the title screens in ArtworkWash.tsx.
 
 export interface HeroMedia {
   tmdb_id: number;
@@ -72,7 +67,19 @@ export interface HeroMedia {
 
 interface Props {
   items: HeroMedia[];
+  /** The page's vertical scroll offset (Discover's existing `scrollY`). When
+   *  given, the wash behaves like a pinned backdrop: it drifts up slower than
+   *  the content and dims into the page colour as you scroll away. */
+  pageScrollY?: SharedValue<number>;
 }
+
+// Pinned ambient (Apple TV): over the first PIN_DIM px of page scroll the
+// wash eases (smoothstep) into the page colour, while moving at PIN_DRIFT of
+// the scroll speed, so the colour lingers behind the next rows and fades
+// instead of sliding off with them. One transform + opacity on one view, on
+// the UI thread; no re-renders. Reduce Motion keeps the dim, skips the drift.
+const PIN_DIM = 520;
+const PIN_DRIFT = 0.3;
 
 function useAutoPlay(
   scrollRef: React.RefObject<Animated.ScrollView | null>,
@@ -116,44 +123,9 @@ interface HeroSlideProps {
   width: number;
   height: number;
   reducedMotion: boolean;
-  isDark: boolean;
-  /** Page background the bleed/glow dissolves into. */
-  bg: string;
+  wash: WashStyle;
   /** Mount the blurred layers (current slide ± 1 only). */
   showBleed: boolean;
-}
-
-/** One clipped window onto the blurred, low-res artwork. Every strip uses the
- *  same source and blur, so they share one cached decode. `layerH` is taller
- *  than the photo so the blur's own darkened edge sits below anything
- *  visible; otherwise a seam shows at the cut. */
-function BlurLayer({
-  uri,
-  top,
-  h,
-  layerH,
-  opacity = 1,
-  recyclingKey,
-}: {
-  uri: string;
-  top: number;
-  h: number;
-  layerH: number;
-  opacity?: number;
-  recyclingKey: string;
-}) {
-  return (
-    <View style={[styles.clip, { top, height: h }]}>
-      <Image
-        source={{ uri }}
-        style={[styles.layer, { top: -top, height: layerH, opacity }]}
-        contentFit="cover"
-        blurRadius={BLUR}
-        recyclingKey={recyclingKey}
-        cachePolicy="memory-disk"
-      />
-    </View>
-  );
 }
 
 const HeroSlide = React.memo(function HeroSlide({
@@ -164,8 +136,7 @@ const HeroSlide = React.memo(function HeroSlide({
   width,
   height,
   reducedMotion,
-  isDark,
-  bg,
+  wash,
   showBleed,
 }: HeroSlideProps) {
   const animatedStyle = useAnimatedStyle(() => {
@@ -184,23 +155,13 @@ const HeroSlide = React.memo(function HeroSlide({
 
   const key = `${item.media_type}-${item.tmdb_id}`;
   const blurUri = showBleed && item.backdrop_path ? `${BLEED_BASE_URL}${item.backdrop_path}` : null;
-  const layerH = height + EXT + 60;
+  // Shared by the band and AmbientWash so the colour lines up at the seam.
+  const layerH = height + wash.wash + 60;
+  const { band } = wash;
 
   return (
-    <View style={[styles.slide, { width, height: height + EXT }]}>
-      {/* Light: the artwork's colours cast onto the paper beneath the card. */}
-      {!isDark && blurUri && (
-        <>
-          <BlurLayer uri={blurUri} top={height - 60} h={EXT + 120} layerH={height} opacity={0.85} recyclingKey={`${key}-glow`} />
-          <LinearGradient
-            colors={[withAlpha(bg, 0), withAlpha(bg, 0), withAlpha(bg, 0.75), bg]}
-            locations={[0, 0.45, 0.75, 1]}
-            style={[styles.clip, { top: height - 60, height: EXT + 121 }]}
-          />
-        </>
-      )}
-
-      <View style={[styles.card, { height }, !isDark && styles.cardLight]}>
+    <View style={[styles.slide, { width, height: height + wash.wash }]}>
+      <View style={[styles.card, { height }]}>
         <Animated.View style={[styles.imageContainer, { width, height }, animatedStyle]}>
           <Image
             source={item.backdrop_path ? { uri: `${POSTER_BASE_URL}${item.backdrop_path}` } : undefined}
@@ -210,51 +171,33 @@ const HeroSlide = React.memo(function HeroSlide({
             transition={reducedMotion ? 0 : 200}
             cachePolicy="memory-disk"
           />
-          {/* Dark: progressive blur over the bottom edge, inside the parallax
+          {/* Progressive blur over the bottom edge, inside the parallax
               container so it stays aligned with the photo while swiping. */}
-          {isDark &&
-            blurUri &&
+          {blurUri &&
             Array.from({ length: STRIPS }, (_, i) => (
               <BlurLayer
                 key={i}
                 uri={blurUri}
-                top={height - BAND + (i * BAND) / STRIPS}
-                h={BAND / STRIPS + 1}
+                top={height - band + (i * band) / STRIPS}
+                h={band / STRIPS + 1}
                 layerH={layerH}
-                opacity={Math.pow((i + 1) / STRIPS, 1.4)}
+                opacity={Math.pow((i + 1) / STRIPS, wash.curve)}
                 recyclingKey={`${key}-band`}
               />
             ))}
         </Animated.View>
-        {!isDark && (
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.5)', 'rgba(0,0,0,0.62)']}
-            locations={[0, 0.6, 1]}
-            style={styles.gradient}
-          />
-        )}
       </View>
 
-      {isDark && (
-        <>
-          {/* The same blurred layer continues below the photo. */}
-          {blurUri && (
-            <Animated.View style={[styles.layer, { top: 0, height: height + EXT }, animatedStyle]}>
-              <BlurLayer uri={blurUri} top={height} h={EXT + 20} layerH={layerH} recyclingKey={`${key}-band`} />
-            </Animated.View>
-          )}
-          {/* Caption scrim, then the dissolve into the page. It only turns
-              solid at the very end, so the bleed's colour shows through. */}
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.4)', 'rgba(0,0,0,0.55)', withAlpha(bg, 0.88), bg]}
-            locations={[0, 0.42, 0.6, 0.74, 0.9, 1]}
-            style={[styles.clip, { top: height * 0.3, height: height * 0.7 + EXT }]}
-          />
-        </>
-      )}
+      {/* Caption scrim only. It peaks behind the text and ends at the photo's
+          edge exactly where AmbientWash's fade starts. */}
+      <LinearGradient
+        colors={wash.scrim}
+        locations={wash.scrimStops}
+        style={[styles.clip, { top: height * wash.scrimTop, height: height * (1 - wash.scrimTop) }]}
+      />
 
       {/* Content */}
-      <View style={[styles.content, { bottom: EXT + 40 }]}>
+      <View style={[styles.content, { bottom: wash.wash + CAPTION_INSET }]}>
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{item.media_type === 'movie' ? 'MOVIE' : 'SERIES'}</Text>
         </View>
@@ -273,10 +216,45 @@ const HeroSlide = React.memo(function HeroSlide({
   );
 });
 
+/** One slide's blurred artwork behind the pager. Its opacity
+ *  follows the swipe, so the colour crossfades between films instead of
+ *  sliding with the page. Same source/blur/geometry as the slide's band,
+ *  so at rest it continues the photo with no seam. */
+const AmbientWash = React.memo(function AmbientWash({
+  uri,
+  index,
+  scrollX,
+  pageWidth,
+  layerH,
+  recyclingKey,
+}: {
+  uri: string;
+  index: number;
+  scrollX: SharedValue<number>;
+  pageWidth: number;
+  layerH: number;
+  recyclingKey: string;
+}) {
+  const style = useAnimatedStyle(() => ({
+    opacity: interpolate(Math.abs(scrollX.value / Math.max(pageWidth, 1) - index), [0, 1], [1, 0], Extrapolation.CLAMP),
+  }));
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+      <Image
+        source={{ uri }}
+        style={[styles.layer, { top: 0, height: layerH }]}
+        contentFit="cover"
+        blurRadius={BLUR}
+        recyclingKey={recyclingKey}
+        cachePolicy="memory-disk"
+      />
+    </Animated.View>
+  );
+});
+
 interface HeroDotProps {
   index: number;
   scrollX: SharedValue<number>;
-  /** The dots sit on the bleed (dark) or the paper (light), not the photo. */
   activeColor: string;
   baseColor: string;
   pageWidth: number;
@@ -299,7 +277,7 @@ const HeroDot = React.memo(function HeroDot({ index, scrollX, activeColor, baseC
   return <Animated.View style={[styles.dot, dotStyle]} />;
 });
 
-function HeroCarousel({ items }: Props) {
+function HeroCarousel({ items, pageScrollY }: Props) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -350,10 +328,56 @@ function HeroCarousel({ items }: Props) {
     }
   }, [router]);
 
+  const pinnedStyle = useAnimatedStyle(() => {
+    if (!pageScrollY) return {};
+    const y = Math.max(0, pageScrollY.value);
+    const t = Math.min(1, y / PIN_DIM);
+    return {
+      opacity: 1 - t * t * (3 - 2 * t),
+      // The wash is inside the scrolled content, so pushing it back down by
+      // (1 - drift) of the offset leaves it moving up at `drift` on screen.
+      transform: [{ translateY: reducedMotion ? 0 : y * (1 - PIN_DRIFT) }],
+    };
+  });
+
   if (!items || items.length === 0) return null;
+  const wash = isDark ? DARK_WASH : LIGHT_WASH;
 
   return (
-    <View style={[styles.container, { width, height: height + EXT }]}>
+    <View style={[styles.container, { width, height: height + wash.wash, marginBottom: -wash.wash }]}>
+      {/* Clipped: each wash image is 60 px taller than the container (to hide
+          the blur's dark bottom edge), and must not spill past the fade. The
+          clip box itself moves with pinnedStyle; the container doesn't clip,
+          so the drifting wash can extend below it behind the next rows. */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clipAll, pinnedStyle]}>
+          {items.map((item, index) =>
+            item.backdrop_path && Math.abs(index - currentIndex) <= 1 ? (
+              <AmbientWash
+                key={`${item.media_type}-${item.tmdb_id}`}
+                uri={`${BLEED_BASE_URL}${item.backdrop_path}`}
+                index={index}
+                scrollX={scrollX}
+                pageWidth={width}
+                layerH={height + wash.wash + 60}
+                recyclingKey={`${item.media_type}-${item.tmdb_id}-band`}
+              />
+            ) : null
+          )}
+          {/* Light only: a faint white sheen mid-wash keeps the pastel
+              luminous; it starts at zero so there is no line at the photo. */}
+          {wash.sheen && (
+            <LinearGradient
+              colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)']}
+              locations={[0, 0.5, 1]}
+              style={[styles.clip, { top: height, height: wash.wash }]}
+            />
+          )}
+          <LinearGradient
+            colors={wash.fade.map((a) => withAlpha(c.bg, a)) as unknown as readonly [string, string, ...string[]]}
+            locations={wash.fadeStops as unknown as readonly [number, number, ...number[]]}
+            style={[styles.clip, { top: height, height: wash.wash }]}
+          />
+      </Animated.View>
       <Animated.ScrollView
         ref={scrollRef}
         horizontal
@@ -377,22 +401,21 @@ function HeroCarousel({ items }: Props) {
             width={width}
             height={height}
             reducedMotion={reducedMotion}
-            isDark={isDark}
-            bg={c.bg}
+            wash={wash}
             showBleed={Math.abs(index - currentIndex) <= 1}
           />
         ))}
       </Animated.ScrollView>
 
-      {/* Pagination dots */}
-      <View style={[styles.pagination, { top: height + EXT / 2 - 3 }]}>
+      {/* Pagination dots: on the photo, right of View Details. */}
+      <View pointerEvents="none" style={[styles.pagination, { top: height - CAPTION_INSET - 27 }]}>
         {items.map((_, i) => (
           <HeroDot
             key={i}
             index={i}
             scrollX={scrollX}
-            activeColor={isDark ? c.accentFill : c.accentInk}
-            baseColor={isDark ? 'rgba(255,255,255,0.8)' : c.textPrimary}
+            activeColor={c.accentFill}
+            baseColor="rgba(255,255,255,0.8)"
             pageWidth={width}
           />
         ))}
@@ -405,17 +428,13 @@ export default React.memo(HeroCarousel);
 
 const styles = StyleSheet.create({
   container: {
-    height: HEIGHT + EXT,
+    height: HEIGHT,
   },
   slide: {
     overflow: 'hidden',
   },
   card: {
     overflow: 'hidden',
-  },
-  cardLight: {
-    borderBottomLeftRadius: LIGHT_RADIUS,
-    borderBottomRightRadius: LIGHT_RADIUS,
   },
   clip: {
     position: 'absolute',
@@ -425,8 +444,8 @@ const styles = StyleSheet.create({
   },
   layer: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    left: -EDGE,
+    right: -EDGE,
   },
   imageContainer: {
     height: HEIGHT,
@@ -434,10 +453,6 @@ const styles = StyleSheet.create({
   image: {
     width: '100%',
     height: '100%',
-  },
-  gradient: {
-    ...StyleSheet.absoluteFillObject,
-    top: '30%',
   },
   content: {
     position: 'absolute',
@@ -496,12 +511,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  clipAll: {
+    overflow: 'hidden',
+  },
   pagination: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    right: 20,
     flexDirection: 'row',
-    justifyContent: 'center',
     gap: 6,
   },
   dot: {

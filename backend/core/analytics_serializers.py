@@ -233,6 +233,8 @@ class YearReviewSerializer(serializers.Serializer):
     watched_movies = serializers.ListField(child=serializers.DictField())
     months = serializers.ListField(child=serializers.DictField())
     top_genres = serializers.ListField(child=serializers.DictField())
+    # Watches per local hour of day (0-23), for the End Credits "prime time".
+    hour_counts = serializers.ListField(child=serializers.IntegerField())
 
 
 class MonthlySummaryItemSerializer(serializers.Serializer):

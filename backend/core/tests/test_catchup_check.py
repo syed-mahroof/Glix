@@ -130,3 +130,27 @@ def test_catchup_check_season_mode_only_flags_earlier_seasons(api_client, create
     assert response.status_code == 200
     assert response.data["has"] is True
     assert response.data["ids"] == [season1_ep.tmdb_id]
+
+
+# ── Season number limits (2026-12-04 audit P2 #11b) ──────────────────────
+# Season mode looped TMDB once per season up to whatever the client sent,
+# and a non-integer crashed int() with a 500.
+
+@pytest.mark.django_db
+def test_catchup_season_mode_rejects_non_integer(api_client, create_user):
+    api_client.force_authenticate(user=create_user("seasonjunk"))
+    show = CachedShow.objects.create(tmdb_id=9501, title="S", status=CachedShow.Status.ENDED)
+    response = api_client.post(reverse("watch-state-catchup-check"), {"show_id": show.pk, "season_number": "abc"}, format="json")
+    assert response.status_code == 400
+
+
+@pytest.mark.django_db
+def test_catchup_season_mode_caps_tmdb_fetches(api_client, create_user):
+    from unittest import mock
+
+    api_client.force_authenticate(user=create_user("seasonhuge"))
+    show = CachedShow.objects.create(tmdb_id=9502, title="S", status=CachedShow.Status.ENDED)
+    with mock.patch("core.views.TMDBService") as tmdb:
+        response = api_client.post(reverse("watch-state-catchup-check"), {"show_id": show.pk, "season_number": 100000}, format="json")
+    assert response.status_code == 200
+    assert tmdb.return_value.get_season_episodes.call_count <= 100

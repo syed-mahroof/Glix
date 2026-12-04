@@ -17,6 +17,7 @@ from django.core.cache import cache
 from django.core.mail import send_mail
 from django.utils.crypto import get_random_string
 from rest_framework.exceptions import Throttled, ValidationError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 User = get_user_model()
 
@@ -32,6 +33,10 @@ def _otp_key(email: str) -> str:
 
 def _cooldown_key(email: str) -> str:
     return f"pwreset:cooldown:{email.lower()}"
+
+
+def _attempts_key(email: str) -> str:
+    return f"{_otp_key(email)}:attempts"
 
 
 def _token_key(token: str) -> str:
@@ -61,6 +66,7 @@ def request_otp(email: str) -> None:
         return
 
     code = f"{secrets.randbelow(1_000_000):06d}"
+    cache.delete(_attempts_key(email))
     cache.set(
         _otp_key(email),
         {"hash": _hash_code(code), "attempts": 0, "user_id": user.id},
@@ -155,13 +161,23 @@ def verify_otp(email: str, code: str) -> str:
     if data is None:
         raise ValidationError({"detail": "Code expired or invalid. Request a new one."})
 
-    if data["attempts"] >= OTP_MAX_ATTEMPTS:
+    # Every guess takes a number from an atomic counter before it is checked
+    # (audit #11f): a read-modify-write on `data` let parallel guesses all
+    # read attempts=0 and each get a free try. The counter lives beside the
+    # OTP so the OTP entry itself is never rewritten. It is never deleted
+    # here (only expires, or resets when a new code is issued), so a guess
+    # still in flight after a lockout can't start a fresh count.
+    attempts_key = _attempts_key(email)
+    cache.add(attempts_key, 0, timeout=OTP_TTL_SECONDS)
+    try:
+        attempt = cache.incr(attempts_key)
+    except ValueError:  # counter expired between add and incr: fail closed
+        attempt = OTP_MAX_ATTEMPTS + 1
+    if attempt > OTP_MAX_ATTEMPTS:
         cache.delete(key)
         raise ValidationError({"detail": "Too many incorrect attempts. Request a new code."})
 
     if _hash_code(code) != data["hash"]:
-        data["attempts"] += 1
-        cache.set(key, data, timeout=OTP_TTL_SECONDS)
         raise ValidationError({"detail": "Incorrect code."})
 
     cache.delete(key)
@@ -181,4 +197,11 @@ def confirm_reset(token: str, new_password: str) -> User:
     user = User.objects.get(id=data["user_id"])
     user.set_password(new_password)
     user.save(update_fields=["password"])
+    # A reset is how someone locks out whoever has their account, so every
+    # refresh token issued before it stops working (access tokens expire on
+    # their own short lifetime).
+    BlacklistedToken.objects.bulk_create(
+        [BlacklistedToken(token=t) for t in OutstandingToken.objects.filter(user=user)],
+        ignore_conflicts=True,
+    )
     return user

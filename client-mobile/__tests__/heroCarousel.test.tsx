@@ -51,3 +51,54 @@ it.each(['dark', 'light'] as const)('renders the %s-theme bleed only near the ac
   expect(uris.some((u) => u.endsWith('/b2.jpg'))).toBe(true);
   expect(uris.some((u) => u.endsWith('/b3.jpg') || u.endsWith('/b4.jpg'))).toBe(false);
 });
+
+it('both themes pull the next section up into the ambient wash', async () => {
+  const { StyleSheet } = require('react-native');
+  for (const name of ['dark', 'light'] as const) {
+    mockThemeName = name;
+    const { toJSON, unmount } = await render(<HeroCarousel items={items} />);
+    const root = toJSON() as unknown as { props: { style: unknown } };
+    const style = StyleSheet.flatten(root.props.style);
+    expect(style.marginBottom).toBe(name === 'dark' ? -220 : -240);
+    await unmount();
+  }
+});
+
+it('pinned wash dims and drifts with page scroll', async () => {
+  const { StyleSheet } = require('react-native');
+  mockThemeName = 'dark';
+  const styleAt = async (y: number) => {
+    const { unmount } = await render(<HeroCarousel items={items} pageScrollY={{ value: y } as never} />);
+    // First child of the hero root is the wash wrapper.
+    const root = screen.toJSON() as unknown as { children: { props: { style: unknown } }[] };
+    const style = StyleSheet.flatten(root.children[0].props.style);
+    await unmount();
+    return style;
+  };
+  const top = await styleAt(0);
+  expect(top.opacity).toBe(1);
+  const half = await styleAt(260);
+  expect(half.opacity).toBeCloseTo(0.5, 2);
+  expect(half.transform).toEqual([{ translateY: 182 }]);
+  expect((await styleAt(800)).opacity).toBe(0);
+});
+
+it('blurred layers overscan the screen edges so the blur never fades at the sides', async () => {
+  const { StyleSheet } = require('react-native');
+  for (const name of ['dark', 'light'] as const) {
+    mockThemeName = name;
+    const { unmount } = await render(<HeroCarousel items={items} />);
+    const blurred: { left?: number; right?: number }[] = [];
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const n = node as { props?: Record<string, unknown>; children?: unknown[] };
+      if (n.props?.blurRadius === 20) blurred.push(StyleSheet.flatten(n.props.style));
+      n.children?.forEach(walk);
+    };
+    walk(screen.toJSON());
+    expect(blurred.length).toBeGreaterThan(0);
+    // 2 × blur radius: the blur's transparent falloff sits off-screen.
+    expect(blurred.every((s) => (s.left ?? 0) <= -40 && (s.right ?? 0) <= -40)).toBe(true);
+    await unmount();
+  }
+});

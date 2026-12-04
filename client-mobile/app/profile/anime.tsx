@@ -9,7 +9,7 @@
 
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Search, Sparkles, X } from 'lucide-react-native';
+import { ArrowLeft, Search, X } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,6 +29,7 @@ import { useLayoutFor } from '../../store/preferencesStore';
 import { MovieGridCard, MovieListRow } from './movies';
 import { ShowGridCard, ShowListRow } from './shows';
 import HaloGlow from '../../components/HaloGlow';
+import ToriiIcon from '../../components/ToriiIcon';
 
 type AnimeSegment = 'shows' | 'movies';
 
@@ -208,13 +209,14 @@ export default function ProfileAnimeScreen() {
       {/* Header */}
       <View style={styles.header}>
         <PressableScale
+          accessibilityLabel="Go back"
           style={[styles.backBtn, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
           onPress={() => router.back()}
         >
           <ArrowLeft color={c.textPrimary} size={22} />
         </PressableScale>
         <View style={styles.headerCenter}>
-          <Sparkles color={c.accentInk} size={20} strokeWidth={1.75} />
+          <ToriiIcon color={c.accentInk} size={20} strokeWidth={1.75} />
           <Text style={[styles.headerTitle, { color: c.textPrimary }]}>My Anime</Text>
         </View>
         <LayoutToggle scope="myAnime" />
@@ -275,7 +277,7 @@ export default function ProfileAnimeScreen() {
             returnKeyType="search"
           />
           {query.length > 0 && (
-            <PressableScale onPress={() => setQuery('')} hitSlop={8}>
+            <PressableScale accessibilityLabel="Clear search" onPress={() => setQuery('')} hitSlop={8}>
               <X color={c.textTertiary} size={16} />
             </PressableScale>
           )}
@@ -293,7 +295,7 @@ export default function ProfileAnimeScreen() {
       {/* List */}
       {isEmpty ? (
         <View style={styles.empty}>
-          <Sparkles color={c.textTertiary} size={48} strokeWidth={1.25} />
+          <ToriiIcon color={c.textTertiary} size={48} strokeWidth={1.25} />
           <Text style={[styles.emptyTitle, { color: c.textSecondary }]}>
             {query.trim() ? 'No matches' : `No anime ${segment} tracked yet`}
           </Text>

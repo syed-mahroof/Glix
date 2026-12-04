@@ -92,7 +92,7 @@ function DiscussionsTab() {
       refreshing={isRefreshing}
       onRefresh={handleRefresh}
       ListHeaderComponent={
-        error ? (
+        error && feed.length > 0 ? (
           <View style={[styles.errorBanner, { backgroundColor: c.negativeDim, borderColor: c.negativeBorder }]}>
             <Text style={[styles.errorBannerText, { color: c.negative }]}>{error}</Text>
           </View>
@@ -101,11 +101,15 @@ function DiscussionsTab() {
         )
       }
       ListEmptyComponent={
-        <View style={styles.centered}>
-          <Text style={[styles.emptyText, { color: c.textSecondary }]}>
-            Add shows to your watchlist to see their discussions here.
-          </Text>
-        </View>
+        error ? (
+          <ErrorState message={error} onRetry={handleRefresh} />
+        ) : (
+          <View style={styles.centered}>
+            <Text style={[styles.emptyText, { color: c.textSecondary }]}>
+              Add shows to your watchlist to see their discussions here.
+            </Text>
+          </View>
+        )
       }
       renderItem={({ item }) => (
         <View style={styles.cardWrap}>
@@ -232,6 +236,7 @@ function PeopleTab() {
         />
         {query.length > 0 && (
           <PressableScale
+            accessibilityLabel="Clear search"
             onPress={() => {
               setQuery('');
               clearSearch();
@@ -287,7 +292,7 @@ export default function CommunityScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <HaloGlow variant="subtle" />
       <View style={styles.header}>
-        <PressableScale onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
+        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
           <ArrowLeft color={c.textPrimary} size={22} />
         </PressableScale>
         <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Community</Text>

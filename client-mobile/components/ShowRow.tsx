@@ -17,6 +17,7 @@ import Animated, {
 
 import { isReduceMotionEnabled } from '../lib/motion';
 import { useCardHighlight } from '../lib/useCardHighlight';
+import { useQuickPeek } from './QuickPeek';
 import { useAppTheme } from '../lib/theme';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
@@ -96,6 +97,9 @@ function ShowRowComponent({
   const { theme } = useAppTheme();
   const c = theme.colors;
   const { highlighted, highlightProps } = useCardHighlight('show', showId, highlightEnabled);
+  const peekProps = useQuickPeek(() => ({ kind: 'show', tmdbId: showId, title: showTitle, posterPath, subtitle: episodeTitle || undefined,
+    badge: `S${String(seasonNumber).padStart(2, '0')} · E${String(episodeNumber).padStart(2, '0')}`,
+    action: { label: isWatched ? 'Episode watched' : 'Mark episode watched', done: isWatched, disabled: isWatched || !isAired, run: () => onCheckPress(episodeId) } }), highlightEnabled);
   const fillProgress = useSharedValue(isWatched ? 1 : 0);
   const tickScale = useSharedValue(isWatched ? 1 : 0);
   const checkBounce = useSharedValue(1);
@@ -187,6 +191,7 @@ function ShowRowComponent({
     <View style={{ marginBottom: 8 }}>
       <Pressable
         {...highlightProps}
+        {...peekProps}
         style={[styles.row, { backgroundColor: highlighted ? c.accentFill : c.glassFill, borderColor: highlighted ? c.accentFill : c.hairline }]}
         onPress={() => router.push(`/show/${showId}`)}
         accessibilityRole="button"

@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Plan your watch — combined</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #ddd; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+  .top { font-size: 13px; color: #999; margin-bottom: 16px; max-width: 1100px; line-height: 1.5; }
+  .top b { color: #E4FA1A; }
+  .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .col h2 { font-size: 14px; color: #E4FA1A; margin-bottom: 8px; }
+
+  .phone { --bg:#000; --glass:rgba(30,30,30,.65); --hair:rgba(255,255,255,.12); --ink:#E4FA1A; --fill:#E4FA1A; --on:#000; --dim:rgba(228,250,26,.13); --t1:#fff; --t2:rgba(255,255,255,.6); --t3:rgba(255,255,255,.35); --track:rgba(255,255,255,.08);
+    width: 360px; height: 760px; overflow-y: auto; background: var(--bg); color: var(--t1); border-radius: 34px; border: 8px solid #2a2a2a; scrollbar-width: none; }
+  .phone.light { --bg:#EDEEEA; --glass:#fbfbf8; --hair:rgba(17,19,8,.1); --ink:#434F08; --dim:rgba(67,79,8,.09); --t1:#111308; --t2:rgba(17,19,8,.6); --t3:rgba(17,19,8,.35); --track:rgba(17,19,8,.06); border-color:#bbb; }
+  .wash { height: 150px; background: linear-gradient(180deg, #2b4a5e, #1c2f3b 55%, var(--bg)); position: relative; }
+  .light .wash { background: linear-gradient(180deg, #8fb3c7, #c4d6df 55%, var(--bg)); }
+  .head { position: absolute; left: 18px; bottom: 4px; }
+  .head .t { font-size: 24px; font-weight: 800; }
+  .head .s { font-size: 13px; color: var(--t2); margin-top: 4px; }
+  .card { margin: 14px 16px 24px; background: var(--glass); border: 1px solid var(--hair); border-radius: 18px; overflow: hidden; }
+  .light .card { box-shadow: 0 6px 20px rgba(17,19,8,.07); }
+
+  /* collapsed header: the answer is visible without opening */
+  .hdr { display: flex; align-items: center; gap: 12px; padding: 16px; cursor: pointer; min-height: 72px; }
+  .ico { width: 36px; height: 36px; border-radius: 12px; background: var(--dim); color: var(--ink); display: grid; place-items: center; font-weight: 800; }
+  .hdr .t { font-size: 16px; font-weight: 700; }
+  .hdr .c { font-size: 13px; color: var(--t2); margin-top: 2px; }
+  .hdr .c b { color: var(--ink); font-weight: 700; }
+  .chev { color: var(--t2); font-size: 18px; }
+  .body { padding: 0 16px 18px; }
+
+  /* 1. the answer */
+  .ans { padding: 16px; border-radius: 16px; background: var(--dim); }
+  .ans .k { font-size: 13px; color: var(--t2); }
+  .ans .d { font-size: 32px; font-weight: 800; color: var(--ink); letter-spacing: -.01em; margin-top: 2px; }
+  .ans .m { font-size: 14px; margin-top: 4px; }
+  .ans .n { font-size: 13px; color: var(--t2); margin-top: 10px; line-height: 1.45; }
+  .ans .n b { color: var(--t1); }
+  .bars { display: flex; gap: 3px; height: 8px; margin-top: 12px; }
+  .bars i { flex: 1; border-radius: 4px; background: var(--ink); }
+  .bars i.up { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink); opacity: .55; }
+
+  .lab { font-size: 12px; font-weight: 700; color: var(--t2); text-transform: uppercase; letter-spacing: .06em; margin: 20px 0 6px; }
+
+  /* 2. what: radio rows with their own finish date (compare at a glance) */
+  .opt { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; border-bottom: 1px solid var(--hair); cursor: pointer; }
+  .opt:last-of-type { border-bottom: 0; }
+  .rad { width: 20px; height: 20px; border-radius: 10px; box-shadow: inset 0 0 0 2px var(--t3); flex: none; }
+  .opt.on .rad { box-shadow: inset 0 0 0 6px var(--fill); }
+  .light .opt.on .rad { box-shadow: inset 0 0 0 6px var(--ink); }
+  .opt .x { flex: 1; }
+  .opt .x .a { font-size: 15px; font-weight: 600; }
+  .opt .x .b { font-size: 12px; color: var(--t2); margin-top: 2px; }
+  .opt .dt { font-size: 14px; font-weight: 700; color: var(--t2); font-variant-numeric: tabular-nums; }
+  .opt.on .dt { color: var(--ink); }
+  .seasons { display: flex; gap: 8px; flex-wrap: wrap; padding: 4px 0 0 32px; }
+  .sn { min-width: 44px; height: 40px; padding: 0 12px; border-radius: 12px; background: var(--track); display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .sn.on { background: var(--fill); color: var(--on); }
+  .light .sn.on { background: var(--ink); color: #fff; }
+  .dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ink); }
+  .sn.on .dot { background: currentColor; }
+
+  /* 3. pace: one stepper + day dots */
+  .pace { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+  .pace .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .pace .v span { font-size: 14px; font-weight: 500; color: var(--t2); }
+  .step { display: flex; gap: 8px; }
+  .step div { width: 44px; height: 44px; border-radius: 22px; background: var(--track); display: grid; place-items: center; font-size: 22px; cursor: pointer; user-select: none; }
+  .days { display: flex; justify-content: space-between; margin-top: 12px; }
+  .day { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--track); color: var(--t3); cursor: pointer; }
+  .day.on { background: var(--fill); color: var(--on); }
+  .light .day.on { background: var(--ink); color: #fff; }
+  .foot { font-size: 12px; color: var(--t3); margin-top: 14px; line-height: 1.45; }
+</style>
+</head>
+<body>
+<div class="top"><b>Combined design.</b> Three steps, top to bottom: <b>the answer</b> (from B: one plain sentence, plus A's little episode bar), <b>what to watch</b> (from C: every choice shows its own finish date, as a simple list instead of swipe cards; A's season picker underneath) and <b>your pace</b> (one +/− stepper instead of 6 chips, A's day dots). Closed, the card already tells you the answer.<br>
+Sample show: S1 watched, S2 4 of 9 watched, S3 airing every Thursday (3 out, 7 to come). Today = Wed 2 Dec. Everything is clickable; the same state drives all three phones.</div>
+<div class="wrap">
+  <div class="col"><h2>Closed</h2><div class="phone" id="P0"></div></div>
+  <div class="col"><h2>Open · dark</h2><div class="phone" id="P1"></div></div>
+  <div class="col"><h2>Open · light</h2><div class="phone light" id="P2"></div></div>
+</div>
+<script>
+const TODAY = new Date(2026, 11, 2, 20, 0);
+const eps = [];
+for (let e = 1; e <= 8; e++) eps.push({ s: 1, min: 52, at: new Date(2024, 0, e * 7), w: true });
+for (let e = 1; e <= 9; e++) eps.push({ s: 2, min: 50 + e, at: new Date(2025, 2, e * 7), w: e <= 4 });
+for (let e = 1; e <= 10; e++) eps.push({ s: 3, min: e >= 9 ? null : 58, at: new Date(2026, 10, 12 + (e - 1) * 7, 21), w: false });
+const known = eps.filter((x) => x.min); const AVG = Math.round(known.reduce((a, x) => a + x.min, 0) / known.length);
+const mid = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+function plan(list, budget, days) {
+  let day = mid(TODAY), i = 0, carry = 0, watchDays = 0, finish = null, caught = null;
+  for (let n = 0; n < 3650 && i < list.length; n++, day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
+    if (!days[(day.getDay() + 6) % 7]) continue;
+    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    let left = budget, used = false;
+    while (i < list.length && list[i].at < end && left > 0) {
+      const need = (list[i].min || AVG) - carry, take = Math.min(need, left);
+      left -= take; carry += take; used = true;
+      if (carry >= (list[i].min || AVG)) { i++; carry = 0; }
+    }
+    if (used) { watchDays++; finish = day; if (!caught && (i === list.length || list[i].at > TODAY)) caught = day; }
+  }
+  return { list, watchDays, finish, caught, minutes: list.reduce((a, x) => a + (x.min || AVG), 0), count: list.length, upcoming: list.filter((x) => x.at > TODAY).length, finale: list.length ? list[list.length - 1].at : null };
+}
+const season = (s) => { const all = eps.filter((x) => x.s === s); return all.some((x) => !x.w) ? all.filter((x) => !x.w) : all; };
+const S = { pick: 'next', season: 3, budget: 60, days: [1, 1, 1, 1, 1, 1, 1], open: true };
+const fmt = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const short = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const hm = (m) => m < 60 ? m + 'm' : `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}`;
+const DAY = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+function render() {
+  const opts = {
+    next: ['Next season', 'Season 2 · 5 left', season(2)],
+    left: ['Everything left', '15 episodes · all seasons', eps.filter((x) => !x.w)],
+    whole: ['Whole series', 'From the start · rewatch', eps],
+    one: ['Just one season', `Season ${S.season}${S.season === 1 ? ' · rewatch' : ''}`, season(S.season)],
+  };
+  const plans = Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, plan(v[2], S.budget, S.days)]));
+  const p = plans[S.pick], name = opts[S.pick][1].split(' · ')[0];
+  const nDays = S.days.reduce((a, b) => a + b);
+  const daysText = nDays === 7 ? 'every day' : nDays === 5 && !S.days[5] && !S.days[6] ? 'weeknights' : `${nDays} days a week`;
+  const header = (open) => `<div class="hdr" onclick="S.open=!S.open;render()"><div class="ico">▦</div><div style="flex:1"><div class="t">Plan your watch</div><div class="c">${name} · done by <b>${short(p.finish)}</b></div></div><div class="chev">${open ? '⌃' : '⌄'}</div></div>`;
+  const body = `<div class="body">
+    <div class="ans">
+      <div class="k">You'll finish ${S.pick === 'whole' ? 'the series' : name.toLowerCase()}</div>
+      <div class="d">${fmt(p.finish)}</div>
+      <div class="m">${p.count} episodes · ${hm(p.minutes)} · ${hm(S.budget)} ${daysText}</div>
+      ${p.upcoming ? `<div class="bars">${p.list.map((x) => `<i class="${x.at > TODAY ? 'up' : ''}"></i>`).join('')}</div>
+      <div class="n">${p.count - p.upcoming} out now — you're caught up by <b>${short(p.caught)}</b>. The other ${p.upcoming} arrive weekly; the last one airs <b>${short(p.finale)}</b>.</div>` : ''}
+    </div>
+    <div class="lab">What to watch</div>
+    ${Object.entries(opts).map(([k, [a, b]]) => `<div class="opt ${S.pick === k ? 'on' : ''}" onclick="S.pick='${k}';render()"><div class="rad"></div><div class="x"><div class="a">${a}</div><div class="b">${b}</div></div><div class="dt">${short(plans[k].finish)}</div></div>`).join('')}
+    ${S.pick === 'one' ? `<div class="seasons">${[1, 2, 3].map((s) => `<div class="sn ${S.season === s ? 'on' : ''}" onclick="S.season=${s};render()">S${s}${s === 3 ? '<i class="dot"></i>' : ''}</div>`).join('')}</div>` : ''}
+    <div class="lab">Your pace</div>
+    <div class="pace"><div class="v">${hm(S.budget)} <span>a day</span></div><div class="step"><div onclick="S.budget=Math.max(15,S.budget-15);render()">−</div><div onclick="S.budget=Math.min(480,S.budget+15);render()">+</div></div></div>
+    <div class="days">${DAY.map((d, i) => `<div class="day ${S.days[i] ? 'on' : ''}" onclick="S.days[${i}]^=1;if(!S.days.some(Boolean))S.days[${i}]=1;render()">${d}</div>`).join('')}</div>
+    <div class="foot">2 runtimes not announced yet, counted as ${AVG} min. Dates follow each episode's air time.</div>
+  </div>`;
+  const page = (inner) => `<div class="wash"><div class="head"><div class="t">Northline</div><div class="s">3 seasons · Returning · 12 of 27 watched</div></div></div><div class="card">${inner}</div>`;
+  document.getElementById('P0').innerHTML = page(header(false));
+  document.getElementById('P1').innerHTML = page(header(true) + body);
+  document.getElementById('P2').innerHTML = page(header(true) + body);
+}
+render();
+</script>
+</body>
+</html>

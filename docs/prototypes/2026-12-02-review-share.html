@@ -1,0 +1,203 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · premium reviews + story share</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #ddd; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1520px; }
+  .top { font-size: 13px; color: #999; margin-bottom: 18px; max-width: 1100px; line-height: 1.55; }
+  .top b { color: #E4FA1A; }
+  h1 { font-size: 15px; color: #E4FA1A; margin: 6px 0 12px; letter-spacing: .5px; }
+  .wrap { display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 30px; align-items: flex-start; }
+  .col h2 { font-size: 13px; color: #fff; margin-bottom: 3px; }
+  .col p { font-size: 11.5px; color: #888; width: 340px; margin-bottom: 10px; line-height: 1.45; }
+  .phone { width: 340px; height: 604px; border-radius: 30px; border: 7px solid #2a2a2a; overflow: hidden; position: relative; }
+  .story { width: 340px; height: 604px; border-radius: 30px; border: 7px solid #2a2a2a; overflow: hidden; position: relative; background: #000; }
+  .wash { position: absolute; inset: -60px; background-size: cover; background-position: center; filter: blur(36px) saturate(1.4); }
+  .poster { border-radius: 8px; background: #222 center/cover; }
+  .stars { color: #E4FA1A; letter-spacing: 3px; }
+  .lime { color: #E4FA1A; }
+  .ey { font-size: 9.5px; font-weight: 800; letter-spacing: 2.2px; }
+  .av { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(135deg, #E4FA1A, #6b7d00); color: #000; font-weight: 900; font-size: 12px; display: flex; align-items: center; justify-content: center; flex: none; }
+
+  /* in-app detail screen */
+  .det { position: absolute; inset: 0; }
+  .det .hero { position: absolute; top: 0; left: 0; right: 0; height: 190px; background-size: cover; background-position: center top; }
+  .det .heroFade { position: absolute; top: 0; left: 0; right: 0; height: 190px; }
+  .det .body { position: absolute; top: 150px; left: 16px; right: 16px; }
+  .det .t { font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
+  .det .m { font-size: 12px; margin-top: 2px; }
+  .card { margin-top: 14px; border-radius: 20px; padding: 16px; position: relative; overflow: hidden; }
+  .card .glow { position: absolute; top: -50px; left: -20px; width: 220px; height: 120px; border-radius: 50%; filter: blur(40px); }
+  .card > *:not(.glow) { position: relative; }
+  .hdr { display: flex; justify-content: space-between; align-items: center; }
+  .verdict { font-size: 26px; font-weight: 900; letter-spacing: -.8px; margin-top: 4px; }
+  .bigstars { font-size: 34px; letter-spacing: 6px; margin: 4px 0 2px; line-height: 1.1; }
+  .half { position: relative; display: inline-block; letter-spacing: 0; color: var(--off, rgba(255,255,255,.22)); }
+  .half::before { content: "★"; position: absolute; left: 0; top: 0; width: 50%; overflow: hidden; color: var(--on, #E4FA1A); }
+  .scale { font-size: 10.5px; }
+  .quote { margin-top: 14px; padding: 12px 14px; border-radius: 14px; font-size: 13.5px; line-height: 1.5; font-style: italic; }
+  .quote .edit { font-style: normal; font-size: 11px; font-weight: 700; display: block; margin-top: 8px; }
+  .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .foot .w { font-size: 11.5px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 18px; font-size: 13px; font-weight: 800; }
+  .chips { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .chips span { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 12px; }
+
+  /* share A: poster */
+  .A { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding: 34px 26px 24px; text-align: center; }
+  .A .fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.25), rgba(0,0,0,.55) 45%, #000 85%); }
+  .A > *:not(.wash):not(.fade) { position: relative; }
+  .A .poster { width: 150px; height: 225px; box-shadow: 0 18px 40px rgba(0,0,0,.7); border: 1px solid rgba(255,255,255,.18); margin-top: 14px; }
+  .A .t { color: #fff; font-size: 23px; font-weight: 900; letter-spacing: -.6px; margin-top: 16px; line-height: 1.1; }
+  .A .y { color: rgba(255,255,255,.6); font-size: 12px; font-weight: 600; margin-top: 3px; }
+  .A .stars { font-size: 26px; margin-top: 10px; }
+  .A .v { font-size: 10px; font-weight: 800; letter-spacing: 2.5px; margin-top: 4px; }
+  .A .q { color: #fff; font-size: 14px; line-height: 1.5; margin-top: 12px; font-style: italic; }
+  .A .by { margin-top: auto; display: flex; align-items: center; gap: 8px; color: rgba(255,255,255,.75); font-size: 11px; font-weight: 600; }
+  .A .by b { color: #E4FA1A; letter-spacing: 2.5px; font-size: 12px; }
+
+  /* share B: review card */
+  .B { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 20px; }
+  .B .fade { position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+  .B > *:not(.wash):not(.fade) { position: relative; }
+  .B .rc { background: rgba(14,14,14,.82); border: 1px solid rgba(255,255,255,.12); border-radius: 22px; padding: 16px; box-shadow: 0 24px 60px rgba(0,0,0,.6); backdrop-filter: blur(20px); }
+  .B .row { display: flex; gap: 12px; }
+  .B .who { display: flex; align-items: center; gap: 8px; color: rgba(255,255,255,.7); font-size: 11.5px; }
+  .B .who b { color: #fff; }
+  .B .t { color: #fff; font-size: 20px; font-weight: 900; letter-spacing: -.5px; margin-top: 10px; line-height: 1.15; }
+  .B .t span { color: rgba(255,255,255,.5); font-weight: 600; font-size: 14px; letter-spacing: 0; }
+  .B .stars { font-size: 18px; margin-top: 6px; }
+  .B .d { color: rgba(255,255,255,.55); font-size: 11px; margin-top: 4px; }
+  .B .poster { width: 76px; height: 114px; flex: none; }
+  .B .q { color: rgba(255,255,255,.92); font-size: 13.5px; line-height: 1.55; margin-top: 12px; }
+  .B .sig { display: flex; justify-content: center; align-items: baseline; gap: 8px; margin-top: 16px; color: rgba(255,255,255,.7); font-size: 10px; font-weight: 700; letter-spacing: 1.6px; }
+  .B .sig b { color: #E4FA1A; font-size: 14px; letter-spacing: 3px; }
+
+  /* share C: ticket */
+  .C { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 30px; }
+  .C .fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,.7)); }
+  .C > *:not(.wash):not(.fade) { position: relative; }
+  .tk { width: 100%; transform: rotate(-3deg); filter: drop-shadow(0 24px 40px rgba(0,0,0,.65)); }
+  .tk .art { height: 200px; border-radius: 18px 18px 0 0; background-size: cover; background-position: center; position: relative; }
+  .tk .art .adm { position: absolute; top: 12px; left: 12px; background: #E4FA1A; color: #000; font-size: 9px; font-weight: 900; letter-spacing: 2px; padding: 4px 8px; border-radius: 6px; }
+  .tk .perf { height: 18px; background: radial-gradient(circle at 0 50%, transparent 9px, #F2F1EA 9.5px) left / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 9px, #F2F1EA 9.5px) right / 51% 100% no-repeat; position: relative; }
+  .tk .perf::after { content: ''; position: absolute; left: 16px; right: 16px; top: 8px; border-top: 2px dashed rgba(0,0,0,.18); }
+  .tk .stub { background: #F2F1EA; color: #111; border-radius: 0 0 18px 18px; padding: 6px 16px 16px; }
+  .tk .t { font-size: 21px; font-weight: 900; letter-spacing: -.6px; line-height: 1.1; }
+  .tk .stars { color: #111; font-size: 20px; margin-top: 6px; letter-spacing: 3px; }
+  .tk .q { font-size: 12.5px; line-height: 1.5; margin-top: 8px; color: #333; }
+  .tk .meta { display: flex; justify-content: space-between; margin-top: 12px; border-top: 1px solid rgba(0,0,0,.12); padding-top: 8px; }
+  .tk .meta div { font-size: 8.5px; font-weight: 800; letter-spacing: 1.5px; color: #777; }
+  .tk .meta div b { display: block; color: #111; font-size: 11px; letter-spacing: .3px; margin-top: 2px; }
+  .C .sig { margin-top: 26px; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 2px; display: flex; gap: 8px; align-items: baseline; }
+  .C .sig b { color: #E4FA1A; font-size: 14px; letter-spacing: 3px; }
+
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #111; border-top-left-radius: 22px; border-top-right-radius: 22px; padding: 12px 16px 18px; border-top: 1px solid #2a2a2a; }
+  .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: #444; margin: 0 auto 12px; }
+  .seg { display: flex; background: #222; border-radius: 12px; padding: 3px; }
+  .seg span { flex: 1; text-align: center; font-size: 12px; font-weight: 700; color: #aaa; padding: 7px 0; border-radius: 9px; }
+  .seg span.on { background: #E4FA1A; color: #000; }
+  .opt { display: flex; justify-content: space-between; align-items: center; color: #fff; font-size: 13px; margin-top: 12px; }
+  .tog { width: 40px; height: 24px; border-radius: 12px; background: #E4FA1A; position: relative; }
+  .tog::after { content: ''; position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #000; }
+  .go { margin-top: 14px; background: #E4FA1A; color: #000; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14px; }
+  .mini { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); width: 170px; height: 302px; border-radius: 14px; overflow: hidden; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+  .mini .inner { width: 340px; height: 604px; transform: scale(.5); transform-origin: top left; position: relative; background: #000; }
+</style>
+</head>
+<body>
+<p class="top">
+  <b>Premium reviews + story share</b> — mockup with sample data (Dune: Part Two, 4½ stars).<br>
+  <b>1 · In-app review card:</b> bigger stars, a verdict word for each half-star (4½ = "Loved it"), your note shown as a quote once saved, the watch date, and a <b>Share review</b> button.<br>
+  <b>2 · Story share image:</b> 1080×1920, made for stories like End Credits. Pick one style to build, or say which parts to mix. Every option uses the title's own artwork, so no two shares look alike.
+</p>
+
+<h1>1 · YOUR REVIEW ON THE DETAIL SCREEN</h1>
+<div class="wrap">
+  <div class="col"><h2>Dark</h2><p>Lime stars with a soft glow behind them. Saved note reads as a quote.</p><div class="phone" id="detDark"></div></div>
+  <div class="col"><h2>Light</h2><p>Same layout on paper: ink stars, lime highlighter on the verdict.</p><div class="phone" id="detLight"></div></div>
+  <div class="col"><h2>Share sheet</h2><p>Tap Share review: live preview, swipe styles, choose whether your words are included.</p><div class="phone" id="sheet" style="background:#000"></div></div>
+</div>
+
+<h1>2 · WHAT LANDS IN THE STORY (pick one)</h1>
+<div class="wrap">
+  <div class="col"><h2>A · Poster</h2><p>Film poster front and centre on its own blurred art. Big stars, verdict, your words, your handle. Closest to Letterboxd, louder.</p><div class="story" id="A"></div></div>
+  <div class="col"><h2>B · Review card</h2><p>A glass card floating on the art: you, the title, stars, watch date, the poster, and the full review. Reads like a post.</p><div class="story" id="B"></div></div>
+  <div class="col"><h2>C · Ticket stub</h2><p>A cinema ticket for the film you just saw: art on top, tear line, stars and review on the stub. Most "Glix".</p><div class="story" id="C"></div></div>
+</div>
+
+<script>
+const IMG = 'https://image.tmdb.org/t/p/w500';
+const BD = 'https://image.tmdb.org/t/p/w780';
+const poster = IMG + '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg';
+const back = BD + '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg';
+const review = 'Villeneuve makes sand feel like scripture. The sandworm ride alone is worth the ticket. Rebecca Ferguson steals every scene.';
+const stars = '★★★★<span class="half">★</span>';
+const S = (html) => `<span class="stars">${html}</span>`;
+
+function detail(light) {
+  const c = light
+    ? { bg: '#EDEEEA', card: '#FFFFFF', line: 'rgba(0,0,0,.08)', t1: '#111', t2: '#555', t3: '#888', star: '#111', off: 'rgba(0,0,0,.15)', glow: 'rgba(228,250,26,.55)', quote: '#F4F4EF', pill: '#E4FA1A', pillInk: '#111', ey: '#434F08' }
+    : { bg: '#000', card: '#111', line: 'rgba(255,255,255,.1)', t1: '#fff', t2: 'rgba(255,255,255,.7)', t3: 'rgba(255,255,255,.45)', star: '#E4FA1A', off: 'rgba(255,255,255,.18)', glow: 'rgba(228,250,26,.22)', quote: 'rgba(255,255,255,.05)', pill: '#E4FA1A', pillInk: '#000', ey: '#E4FA1A' };
+  const verdict = light ? `<span style="background:#E4FA1A;padding:0 6px;border-radius:6px">Loved it</span>` : `<span style="color:#E4FA1A">Loved it</span>`;
+  return `<div class="det" style="background:${c.bg}">
+    <div class="hero" style="background-image:url(${back})"></div>
+    <div class="heroFade" style="background:linear-gradient(180deg,transparent 30%,${c.bg})"></div>
+    <div class="body">
+      <div class="t" style="color:${c.t1}">Dune: Part Two</div>
+      <div class="m" style="color:${c.t2}">2024 · 2h 47m · Science Fiction</div>
+      <div class="card" style="background:${c.card};border:1px solid ${c.line}">
+        <div class="glow" style="background:${c.glow}"></div>
+        <div class="hdr"><span class="ey" style="color:${c.ey}">YOUR REVIEW</span><span style="color:${c.t3};font-size:15px">⋯</span></div>
+        <div class="verdict" style="color:${c.t1}">${verdict}</div>
+        <div class="bigstars" style="color:${c.star};--on:${c.star};--off:${c.off}">★★★★<span class="half">★</span></div>
+        <div class="scale" style="color:${c.t3}">4.5 of 5 · tap the left half of a star for a half</div>
+        <div class="quote" style="background:${c.quote};color:${c.t1};border-left:3px solid ${light ? '#111' : '#E4FA1A'}">“${review}”<span class="edit" style="color:${c.t3}">Edit · only you can see this</span></div>
+        <div class="foot"><span class="w" style="color:${c.t2}">Watched 28 Nov 2026</span>
+          <span class="pill" style="background:${c.pill};color:${c.pillInk}">↗ Share review</span></div>
+      </div>
+    </div>
+  </div>`;
+}
+document.getElementById('detDark').innerHTML = detail(false);
+document.getElementById('detLight').innerHTML = detail(true);
+
+const shareA = `<div class="A"><div class="wash" style="background-image:url(${back});opacity:.9"></div><div class="fade"></div>
+  <span class="ey lime">MY REVIEW</span>
+  <div class="poster" style="background-image:url(${poster})"></div>
+  <div class="t">Dune: Part Two</div><div class="y">2024 · Denis Villeneuve</div>
+  ${S(stars)}<div class="v lime">LOVED IT</div>
+  <div class="q">“${review}”</div>
+  <div class="by"><div class="av">S</div>@syed <span style="opacity:.5">on</span> <b>GLIX</b></div></div>`;
+document.getElementById('A').innerHTML = shareA;
+
+document.getElementById('B').innerHTML = `<div class="B"><div class="wash" style="background-image:url(${back});opacity:1"></div><div class="fade"></div>
+  <div class="rc"><div class="row"><div style="flex:1">
+    <div class="who"><div class="av">S</div><span>Review by <b>syed</b></span></div>
+    <div class="t">Dune: Part Two <span>2024</span></div>
+    ${S(stars).replace('class="stars"', 'class="stars" style="font-size:18px;display:block;margin-top:6px"')}
+    <div class="d">Watched 28 Nov 2026</div></div>
+    <div class="poster" style="background-image:url(${poster})"></div></div>
+    <div class="q">${review}</div></div>
+  <div class="sig"><b>GLIX</b> WHAT I'M WATCHING</div></div>`;
+
+document.getElementById('C').innerHTML = `<div class="C"><div class="wash" style="background-image:url(${back});opacity:.9"></div><div class="fade"></div>
+  <div class="tk"><div class="art" style="background-image:url(${back})"><span class="adm">ADMIT ONE · GLIX</span></div>
+    <div class="perf"></div>
+    <div class="stub"><div class="t">Dune: Part Two</div>
+      <div class="stars" style="--on:#111;--off:rgba(0,0,0,.18)">★★★★<span class="half">★</span></div>
+      <div class="q">“${review}”</div>
+      <div class="meta"><div>WATCHED<b>28 NOV 2026</b></div><div>VERDICT<b>LOVED IT</b></div><div>REVIEWER<b>@SYED</b></div></div></div></div>
+  <div class="sig"><b>GLIX</b> FROM MY SEAT</div></div>`;
+
+document.getElementById('sheet').innerHTML = `<div class="mini"><div class="inner">${shareA}</div></div>
+  <div class="sheet"><div class="grab"></div>
+    <div class="seg"><span class="on">Poster</span><span>Card</span><span>Ticket</span></div>
+    <div class="opt"><span>Include my review text</span><div class="tog"></div></div>
+    <div class="opt" style="color:#999;font-size:12px"><span>Instagram, WhatsApp, Snapchat… via your phone's share sheet</span></div>
+    <div class="go">Share to story</div></div>`;
+</script>
+</body>
+</html>

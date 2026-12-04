@@ -71,7 +71,7 @@ function ActivityRow({ card }: ActivityRowProps) {
         <Text style={[styles.timestamp, { color: c.textTertiary }]}>{timeAgo(card.updated_at)}</Text>
       </PressableScale>
 
-      <PressableScale onPress={() => router.push(detailHref as any)}>
+      <PressableScale accessibilityLabel={card.title} onPress={() => router.push(detailHref as any)}>
         {card.poster_path ? (
           <Image
             source={{ uri: `${POSTER_BASE_URL}${card.poster_path}` }}

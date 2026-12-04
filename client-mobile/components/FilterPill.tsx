@@ -39,6 +39,7 @@ export default function FilterPill({
         active && { borderColor: c.accentFill, backgroundColor: c.accentFill },
       ]}
       onPress={onPress}
+      hitSlop={{ top: 8, bottom: 8 }}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
     >

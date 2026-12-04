@@ -147,6 +147,7 @@ export default function WatchlistFilterSheet({
         <View style={[styles.sheetHeader, { borderBottomColor: c.hairline }]}>
           <Text style={[styles.sheetTitle, { color: c.textPrimary }]}>{title}</Text>
           <PressableScale
+            accessibilityLabel="Close"
             onPress={onClose}
             style={[styles.closeBtn, { backgroundColor: c.glassFill }]}
             hitSlop={12}

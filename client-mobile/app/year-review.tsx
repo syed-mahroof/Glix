@@ -1,8 +1,8 @@
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { ArrowLeft, Calendar, Film, Flame, Share2, Star, Trophy, X } from 'lucide-react-native';
+import { ArrowLeft, Calendar, Film, Flame, Play, Share2, Star, Trophy, X } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import AmbientGlow from '../components/AmbientGlow';
+import BigScreenYearCard from '../components/BigScreenYearCard';
 import CountUp from '../components/CountUp';
 import ErrorState from '../components/ErrorState';
 import PressableScale from '../components/PressableScale';
@@ -23,7 +24,6 @@ import { useAppTheme } from '../lib/theme';
 import { useWatchStore, type YearReviewTitle } from '../store/watchStore';
 import HaloGlow from '../components/HaloGlow';
 
-const CURRENT_YEAR = new Date().getFullYear();
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p/w185';
 const shortDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : /(?:s|x|z|ch|sh)$/.test(noun) ? 'es' : 's'}`;
@@ -39,7 +39,10 @@ export default function YearReviewScreen() {
   const isLoading = useWatchStore((s) => s.isLoadingYearReview);
   const error = useWatchStore((s) => s.yearReviewError);
   const dirtyAt = useWatchStore((s) => s.analyticsDirtyAt);
-  const [year, setYear] = useState(CURRENT_YEAR);
+  const params = useLocalSearchParams<{ year?: string }>();
+  // Read per render: a module constant stays on last year after New Year's Eve.
+  const CURRENT_YEAR = new Date().getFullYear();
+  const [year, setYear] = useState(Number(params.year) || CURRENT_YEAR);
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [library, setLibrary] = useState<'tv' | 'movie' | null>(null);
   const [isSharing, setIsSharing] = useState(false);
@@ -47,7 +50,7 @@ export default function YearReviewScreen() {
   const shareCardRef = useRef<View>(null);
   const lastFetch = useRef<{ year: number; at: number } | null>(null);
   const review = storedReview?.year === year ? storedReview : null;
-  const years = useMemo(() => [...new Set([CURRENT_YEAR, ...(storedReview?.available_years ?? []), year])].sort((a, b) => b - a), [storedReview?.available_years, year]);
+  const years = useMemo(() => [...new Set([CURRENT_YEAR, ...(storedReview?.available_years ?? []), year])].sort((a, b) => b - a), [CURRENT_YEAR, storedReview?.available_years, year]);
 
   useEffect(() => {
     if (!screenActive) return;
@@ -121,8 +124,14 @@ export default function YearReviewScreen() {
         </ScrollView>}
         {error && <ErrorState message={error} onRetry={() => fetchYearReview(year)} />}
         {isLoading && !review ? <View style={styles.empty}><ActivityIndicator size="large" color={c.accentInk} /><Text style={{ color: c.textSecondary }}>Putting your year together…</Text></View>
+          : error && !review ? null
           : !hasActivity ? <View style={styles.empty}><Film color={c.accentInk} size={40} /><Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Your story starts with a watch</Text><Text style={[styles.detail, { color: c.textSecondary }]}>No movies or episodes logged in {year} yet.</Text></View>
           : review && <>
+            <PressableScale onPress={() => router.push(`/end-credits?year=${year}` as any)} accessibilityRole="button"
+              accessibilityLabel={`Play your ${year} End Credits`} style={[styles.playButton, { backgroundColor: c.accentFill }]}>
+              <Play color={c.onAccent} fill={c.onAccent} size={16} />
+              <Text style={[styles.pillText, { color: c.onAccent }]}>Play your {year} End Credits</Text>
+            </PressableScale>
             <View ref={shareCardRef} collapsable={false} style={[styles.hero, { backgroundColor: c.bg, borderColor: c.accentDim }]}>
               <AmbientGlow size={240} />
               <Text style={[styles.brand, { color: c.accentInk }]}>GLIX · {year}</Text>
@@ -148,6 +157,7 @@ export default function YearReviewScreen() {
                 { label: 'Your busiest month', value: review.biggest_month ?? '—', sublabel: review.biggest_week ?? undefined, Icon: Calendar },
               ].map((card, index) => <Animated.View key={card.label} entering={reduceMotion ? undefined : staggerEntering(index)}><YearReviewCard {...card} /></Animated.View>)}
             </ScrollView>
+            <BigScreenYearCard year={year} />
             <View style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
               <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Your watching rhythm</Text>
               <Text style={[styles.body, { color: c.textSecondary }]}>{review.minutes_per_active_day ?? 0} minutes per active day{review.favorite_weekday ? ` · ${review.favorite_weekday} was your most active day of the week.` : ''}</Text>
@@ -211,6 +221,7 @@ const styles = StyleSheet.create({
   heroValue: { fontSize: 76, fontWeight: '900', letterSpacing: -3, lineHeight: 90 }, heroSub: { fontSize: 14, fontWeight: '600', textAlign: 'center' },
   split: { width: '100%', flexDirection: 'row', justifyContent: 'space-evenly', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 16, marginTop: 8 },
   splitValue: { fontSize: 24, fontWeight: '800' }, highlight: { fontSize: 15, fontWeight: '700', textAlign: 'center', marginTop: 8 },
+  playButton: { minHeight: 52, borderRadius: 26, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   storyCards: { gap: 8 }, card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, padding: 16, gap: 12 }, sectionTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 76, paddingVertical: 8 }, rank: { fontSize: 15, fontWeight: '800', width: 22, textAlign: 'center' },
   poster: { width: 40, height: 60, borderRadius: 6 }, titleMeta: { flex: 1, gap: 3 }, titleName: { fontSize: 14, fontWeight: '700' },

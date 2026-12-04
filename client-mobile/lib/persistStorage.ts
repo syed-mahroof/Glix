@@ -55,6 +55,71 @@ export function markStorageHydrated<S, R = unknown>(storage: PersistStorage<S, R
   hydrationSetters.get(storage as PersistStorage<unknown>)?.();
 }
 
+// Android's SQLite-backed AsyncStorage can't read back a row over ~2 MB
+// (CursorWindow), and a big library's watchlist blob is ~3 MB, so it failed
+// to load on every cold start. A value longer than CHUNK_CHARS is split over
+// `${name}::chunk::${gen}:${i}` rows; the main row then holds a short marker
+// (`__chunked__:${gen}:${count}`) instead of JSON. Chunks and marker go in
+// one multiSet, so the marker never points at a half-written generation;
+// older generations are deleted afterwards. Small values keep the plain
+// single-row format, and plain rows written by older builds read unchanged.
+// 400k chars stays under 2 MB even at UTF-16 or 3-byte UTF-8 per char.
+export const CHUNK_CHARS = 400_000;
+const CHUNK_MARKER = '__chunked__:';
+const chunkPrefix = (name: string) => `${name}::chunk::`;
+// Names that may still have chunk rows on disk (seen on read or written
+// this session); only these pay for the getAllKeys cleanup scan.
+const namesWithChunks = new Set<string>();
+// Monotonic per process, so an older write's cleanup can never delete a
+// newer generation (AsyncStorage runs operations in call order).
+let lastGen = 0;
+
+async function removeChunks(name: string, olderThan: number): Promise<void> {
+  const prefix = chunkPrefix(name);
+  const stale = (await AsyncStorage.getAllKeys()).filter(
+    (key) => key.startsWith(prefix) && Number(key.slice(prefix.length).split(':')[0]) < olderThan
+  );
+  if (stale.length) await AsyncStorage.multiRemove(stale);
+}
+
+/** Writes one persisted value, chunked when it is too big for one row. */
+export async function writePersisted(name: string, json: string): Promise<void> {
+  const gen = (lastGen = Math.max(Date.now(), lastGen + 1));
+  if (json.length <= CHUNK_CHARS) {
+    // Called before any await, so a plain write still starts synchronously.
+    const write = AsyncStorage.setItem(name, json);
+    if (!namesWithChunks.has(name)) return write;
+    await write;
+    await removeChunks(name, Infinity);
+    namesWithChunks.delete(name);
+    return;
+  }
+  namesWithChunks.add(name);
+  const pairs: [string, string][] = [];
+  for (let i = 0; i * CHUNK_CHARS < json.length; i += 1) {
+    pairs.push([`${chunkPrefix(name)}${gen}:${i}`, json.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS)]);
+  }
+  pairs.push([name, `${CHUNK_MARKER}${gen}:${pairs.length}`]);
+  await AsyncStorage.multiSet(pairs);
+  await removeChunks(name, gen);
+}
+
+/** The persisted JSON string for `name`, joined back from chunks if needed.
+ *  Throws if a chunk is missing. Also used by readers outside zustand (the
+ *  Android widget, the layout-preference seed). */
+export async function readPersistedString(name: string): Promise<string | null> {
+  const raw = await AsyncStorage.getItem(name);
+  if (raw == null || !raw.startsWith(CHUNK_MARKER)) return raw;
+  namesWithChunks.add(name);
+  const [gen, count] = raw.slice(CHUNK_MARKER.length).split(':');
+  // One getItem per chunk: each row stays under the read limit on its own.
+  const parts = await Promise.all(
+    Array.from({ length: Number(count) }, (_, i) => AsyncStorage.getItem(`${chunkPrefix(name)}${gen}:${i}`))
+  );
+  if (parts.some((part) => part == null)) throw new Error(`Missing chunk for persisted store "${name}"`);
+  return parts.join('');
+}
+
 /** A trailing-only debounce: rapid `set()` calls (optimistic + confirm, or a
  *  bulk toggle) collapse into a single AsyncStorage write DEBOUNCE_MS after
  *  the last one, deferred past the current interaction via
@@ -103,7 +168,7 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
     pendingName = null;
     pendingValue = null;
     if (name == null || value == null) return;
-    AsyncStorage.setItem(name, JSON.stringify(value)).catch((error) => {
+    writePersisted(name, JSON.stringify(value)).catch((error) => {
       console.warn('Failed to persist store', error);
     });
   }
@@ -132,7 +197,7 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
       // makes a future case like it visible instead of looking like state
       // was never saved at all.
       try {
-        const raw = await AsyncStorage.getItem(name);
+        const raw = await readPersistedString(name);
         return raw == null ? null : (JSON.parse(raw) as StorageValue<S>);
       } catch (error) {
         console.warn(`Failed to read persisted store "${name}" — falling back to defaults`, error);
@@ -173,6 +238,7 @@ export function createDebouncedStorage<S>(): PersistStorage<S> {
       interactionTask?.cancel();
       interactionTask = null;
       AsyncStorage.removeItem(name).catch(() => {});
+      removeChunks(name, Infinity).then(() => namesWithChunks.delete(name)).catch(() => {});
     },
   };
   hydrationSetters.set(storage as PersistStorage<unknown>, () => {
