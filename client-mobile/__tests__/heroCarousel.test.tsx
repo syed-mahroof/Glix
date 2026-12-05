@@ -59,28 +59,20 @@ it('both themes pull the next section up into the ambient wash', async () => {
     const { toJSON, unmount } = await render(<HeroCarousel items={items} />);
     const root = toJSON() as unknown as { props: { style: unknown } };
     const style = StyleSheet.flatten(root.props.style);
-    expect(style.marginBottom).toBe(name === 'dark' ? -220 : -240);
+    expect(style.marginBottom).toBe(-340);
     await unmount();
   }
 });
 
-it('pinned wash dims and drifts with page scroll', async () => {
+it('wash scrolls with the page: no scroll-linked dim or drift (Discover scroll lag)', async () => {
   const { StyleSheet } = require('react-native');
   mockThemeName = 'dark';
-  const styleAt = async (y: number) => {
-    const { unmount } = await render(<HeroCarousel items={items} pageScrollY={{ value: y } as never} />);
-    // First child of the hero root is the wash wrapper.
-    const root = screen.toJSON() as unknown as { children: { props: { style: unknown } }[] };
-    const style = StyleSheet.flatten(root.children[0].props.style);
-    await unmount();
-    return style;
-  };
-  const top = await styleAt(0);
-  expect(top.opacity).toBe(1);
-  const half = await styleAt(260);
-  expect(half.opacity).toBeCloseTo(0.5, 2);
-  expect(half.transform).toEqual([{ translateY: 182 }]);
-  expect((await styleAt(800)).opacity).toBe(0);
+  await render(<HeroCarousel items={items} />);
+  // First child of the hero root is the wash wrapper.
+  const root = screen.toJSON() as unknown as { children: { props: { style: unknown } }[] };
+  const style = StyleSheet.flatten(root.children[0].props.style);
+  expect(style.opacity).toBeUndefined();
+  expect(style.transform).toBeUndefined();
 });
 
 it('blurred layers overscan the screen edges so the blur never fades at the sides', async () => {

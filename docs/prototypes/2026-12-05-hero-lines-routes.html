@@ -1,0 +1,184 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Hero lines: two routes</title>
+<style>
+  :root { --lime: #E4FA1A; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #fff; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  .sub { color: #aaa; font-size: 13px; margin-bottom: 14px; max-width: 1150px; line-height: 1.5; }
+  .bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  .bar span { color: #888; font-size: 12px; margin-right: 4px; }
+  .bar button { background: #2a2a2a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 16px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  .bar button.on { background: var(--lime); color: #000; border-color: var(--lime); }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 26px; }
+  .col h2 { font-size: 14px; margin-bottom: 4px; }
+  .col h2 small { color: var(--lime); font-weight: 600; }
+  .col p { font-size: 12px; color: #aaa; width: 302px; margin-bottom: 10px; line-height: 1.4; min-height: 50px; }
+  .phone { width: 360px; height: 760px; border-radius: 36px; overflow: hidden; position: relative; zoom: 0.84; border: 6px solid #222; }
+  .zoomed .phone { zoom: 1.5; height: 330px; }
+  .stage { position: absolute; left: 0; right: 0; top: 0; height: 1100px; }
+  .zoomed .stage.discover { top: -260px; }
+  .zoomed .stage.show { top: -90px; }
+  .clip { position: absolute; left: 0; right: 0; overflow: hidden; }
+  .blur { position: absolute; left: -40px; right: -40px; background-size: cover; background-position: center; filter: blur(20px); }
+  .photo { background-size: cover; background-position: center; }
+  /* Discover chrome */
+  .search { position: absolute; top: 14px; left: 20px; right: 20px; display: flex; gap: 10px; }
+  .search div:first-child { flex: 1; height: 40px; border-radius: 20px; background: rgba(30,30,30,.55); font-size: 13px; color: #ddd; padding: 11px 16px; }
+  .search div:last-child { width: 40px; height: 40px; border-radius: 20px; background: rgba(30,30,30,.55); }
+  .seg { position: absolute; top: 64px; left: 20px; right: 20px; height: 48px; border-radius: 16px; background: rgba(30,30,30,.55); display: flex; padding: 3px; }
+  .seg div { flex: 1; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: #ddd; }
+  .seg div.on { background: var(--lime); color: #000; }
+  .caption { position: absolute; left: 20px; right: 20px; top: 228px; }
+  .badge { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 1px; background: rgba(30,30,30,.65); border: 1px solid rgba(255,255,255,.12); padding: 4px 10px; border-radius: 8px; margin-bottom: 10px; color: #fff; }
+  .title { font-size: 34px; font-weight: 900; letter-spacing: -1px; line-height: 38px; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.5); }
+  .ov { font-size: 14px; line-height: 20px; color: rgba(255,255,255,.7); margin: 10px 0 18px; }
+  .btn { display: inline-block; font-size: 14px; font-weight: 700; padding: 13px 24px; border-radius: 24px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); color: #fff; }
+  .dots { position: absolute; right: 20px; top: 395px; display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.8); opacity: .3; }
+  .dots i.on { width: 20px; background: var(--lime); opacity: 1; }
+  .foryou { position: absolute; left: 0; right: 0; top: 474px; }
+  .foryou h3 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; padding: 0 20px; margin-bottom: 16px; }
+  .rail { height: 250px; display: flex; gap: 12px; padding-left: 16px; overflow: hidden; }
+  .poster { flex: 0 0 130px; height: 195px; border-radius: 12px; background-size: cover; background-position: center; }
+  /* Show page chrome */
+  .icons { position: absolute; top: 8px; left: 12px; right: 12px; display: flex; justify-content: space-between; }
+  .icons div { display: flex; gap: 8px; }
+  .icons i { width: 36px; height: 36px; border-radius: 18px; background: rgba(0,0,0,.45); display: block; }
+  .sposter { position: absolute; left: 20px; top: 172px; width: 100px; height: 150px; border-radius: 14px; border: 2px solid #000; background-size: cover; background-position: center; }
+  .stext { position: absolute; left: 134px; right: 20px; top: 226px; }
+  .stext h4 { font-size: 20px; font-weight: 800; letter-spacing: -.3px; margin-bottom: 6px; }
+  .stext .meta { font-size: 12px; font-weight: 600; opacity: .7; margin-bottom: 10px; }
+  .stext .add { display: inline-block; font-size: 13px; font-weight: 600; padding: 9px 14px; border-radius: 12px; border: 1px solid; }
+  .review { position: absolute; left: 0; right: 0; top: 360px; height: 420px; border-radius: 24px 24px 0 0; padding: 18px 16px; }
+  .review b { font-size: 11px; letter-spacing: 3px; color: var(--lime); }
+  .stars { margin-top: 12px; font-size: 32px; letter-spacing: 6px; opacity: .55; }
+  .light .review b { color: #434F08; }
+  .note { font-size: 12px; color: #888; max-width: 1150px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<h1>Hero lines (3b): the two routes, on the real screens</h1>
+<div class="sub">
+  Same geometry and values as the app (DARK_WASH / LIGHT_WASH in ArtworkWash.tsx, Discover hero 450 + 220 wash, show page backdrop 220 + 340 wash, 110 px band).
+  <b>Current</b> = today's 12 strips. <b>Route 1</b> = one blurred layer faded by a smooth gradient mask (what <code>@react-native-masked-view/masked-view</code> does on device).
+  <b>Route 2</b> = no blur over the photo; an eased scrim dissolves it into the colour. Every column has the For You black bars already removed (fixed earlier); Current keeps only the strip lines.
+</div>
+<div class="bar" id="art"><span>Artwork</span></div>
+<div class="bar"><span>Theme</span><button data-t="dark" class="on">Dark</button><button data-t="light">Light</button><span style="margin-left:14px">View</span><button id="zoom">Zoom on the photo edge</button></div>
+<h2 style="font-size:15px;margin:14px 0 8px">Discover hero</h2>
+<div class="row" id="rowD"></div>
+<h2 style="font-size:15px;margin:4px 0 8px">Show / movie page</h2>
+<div class="row" id="rowS"></div>
+<div class="note">
+  <b>Route 1</b> looks like today minus the lines: the photo melts into its own blurred colour with no step. It adds one native package (Expo SDK 54 supports it), so it ships in a new dev/store build, not an OTA update. Cost on device is about the same as today, with 1 masked view instead of 12 strips per slide.<br>
+  <b>Route 2</b> needs nothing new and is the cheapest. The edge goes darker in dark theme and paler in light, so the film's colour right under the photo is weaker (most visible under the show title). The scrim has to reach about 55% to hide where the sharp photo meets the blurred colour; less than that and a seam shows.
+</div>
+<script>
+const IMG = 'https://image.tmdb.org/t/p/';
+const ART = [
+  { name: 'Dune: Part Two', backdrop: '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg', poster: '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg' },
+  { name: 'Oppenheimer', backdrop: '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg', poster: '/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg' },
+  { name: 'Interstellar', backdrop: '/xJHokMbljvjADYdit5fK5VQsXEG.jpg', poster: '/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg' },
+  { name: 'Deadpool & Wolverine', backdrop: '/yDHYTfA3R0jFYba16jBB1ef8oIt.jpg', poster: '/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg' },
+];
+const RAIL = ['/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg', '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg'];
+// From ArtworkWash.tsx
+const W = {
+  dark: { bg: [0, 0, 0], band: 150, curve: 1.2, wash: 220, scrimTop: .35,
+    scrim: 'transparent 0%, rgba(0,0,0,.34) 55%, rgba(0,0,0,.3) 85%, rgba(0,0,0,.14) 100%',
+    fade: [.14, .2, .32, .5, .7, .86, .96, 1], stops: [0, .15, .3, .45, .6, .75, .88, 1], sheen: false, dissolve: .55, card: '#161616', text: '#fff', add: '#E4FA1A' },
+  light: { bg: [237, 238, 234], band: 170, curve: 1.15, wash: 240, scrimTop: .4,
+    scrim: 'transparent 0%, rgba(0,0,0,.28) 50%, rgba(0,0,0,.14) 82%, rgba(0,0,0,0) 100%',
+    fade: [0, .06, .2, .42, .66, .84, .96, 1], stops: [0, .14, .3, .46, .62, .78, .92, 1], sheen: true, dissolve: .6, card: '#F7F7F4', text: '#14170A', add: '#434F08' },
+};
+let art = 0, theme = 'dark';
+const rgba = (c, a) => `rgba(${c.join(',')},${a.toFixed(3)})`;
+const grad = (w, arr) => `linear-gradient(${arr.map((a, i) => `${rgba(w.bg, a)} ${w.stops[i] * 100}%`).join(',')})`;
+const eased = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+function smooth(t) { return t * t * (3 - 2 * t); }
+// Route 2 wash continues from the dissolve's end value so there is no step.
+const dissolveFade = (w) => w.fade.map((a) => w.dissolve + (1 - w.dissolve) * a);
+
+function blurLayer(src, top, h, layerH, opacity = 1, extra = '') {
+  return `<div class="clip" style="top:${top}px;height:${h}px;${extra}"><div class="blur" style="top:${-top}px;height:${layerH}px;opacity:${opacity};background-image:url(${src})"></div></div>`;
+}
+// The band over the photo's bottom edge, per route.
+function band(route, w, small, artH, bandH, layerH) {
+  if (route === 'now') {
+    let s = '';
+    for (let i = 0; i < 12; i++) s += blurLayer(small, artH - bandH + i * bandH / 12, bandH / 12 + 1, layerH, Math.pow((i + 1) / 12, w.curve));
+    return s;
+  }
+  if (route === 'mask') {
+    const m = eased(16, (t) => `rgba(0,0,0,${Math.pow(t, w.curve).toFixed(3)}) ${t * 100}%`).join(',');
+    return blurLayer(small, artH - bandH, bandH, layerH, 1, `-webkit-mask-image:linear-gradient(${m});mask-image:linear-gradient(${m})`);
+  }
+  const g = eased(16, (t) => `${rgba(w.bg, smooth(t) * w.dissolve)} ${t * 100}%`).join(',');
+  return `<div class="clip" style="top:${artH - bandH}px;height:${bandH}px;background:linear-gradient(${g})"></div>`;
+}
+
+function discover(a, route) {
+  const w = W[theme], H = 450, big = IMG + 'w1280' + a.backdrop, small = IMG + 'w300' + a.backdrop, layerH = H + w.wash + 60;
+  const fade = route === 'scrim' ? dissolveFade(w) : w.fade;
+  const bandH = route === 'scrim' ? 190 : w.band;
+  return `<div class="phone ${theme}" style="background:${rgba(w.bg, 1)}"><div class="stage discover">
+    ${route === 'scrim' ? '' : blurLayer(small, 0, H + w.wash, layerH)}
+    ${route === 'scrim' ? blurLayer(small, H, w.wash, layerH) : ''}
+    ${w.sheen ? `<div class="clip" style="top:${H}px;height:${w.wash}px;background:linear-gradient(rgba(255,255,255,0),rgba(255,255,255,.14),rgba(255,255,255,0))"></div>` : ''}
+    <div class="clip" style="top:${H}px;height:${w.wash}px;background:${grad(w, fade)}"></div>
+    <div class="clip photo" style="top:0;height:${H}px;background-image:url(${big})">${band(route, w, small, H, bandH, layerH)}</div>
+    <div class="clip" style="top:${H * w.scrimTop}px;height:${H * (1 - w.scrimTop)}px;background:linear-gradient(${w.scrim})"></div>
+    <div class="search"><div>Search shows and movies…</div><div></div></div>
+    <div class="seg"><div class="on">Shows</div><div>Movies</div></div>
+    <div class="caption"><span class="badge">MOVIE</span><div class="title">${a.name}</div><div class="ov">A short overview that runs to two lines on the hero caption…</div><span class="btn">View Details</span></div>
+    <div class="dots"><i></i><i class="on"></i><i></i><i></i><i></i></div>
+    <div class="foryou"><h3 style="color:${w.text}">For You</h3><div class="rail">${RAIL.map(p => `<div class="poster" style="background-image:url(${IMG}w342${p})"></div>`).join('')}</div></div>
+  </div></div>`;
+}
+
+function show(a, route) {
+  const w = W[theme], H = 220, WASH = 340, bandH = Math.min(w.band, H * .5);
+  const big = IMG + 'w1280' + a.backdrop, small = IMG + 'w300' + a.backdrop, layerH = H + WASH + 60;
+  const fade = route === 'scrim' ? dissolveFade(w) : w.fade;
+  // ArtworkWash: band + a page-colour ramp ending on fade[0], then the wash below.
+  const ramp = route === 'scrim' ? '' : `<div class="clip" style="top:${H - bandH}px;height:${bandH}px;background:linear-gradient(${rgba(w.bg, 0)},${rgba(w.bg, w.fade[0])})"></div>`;
+  return `<div class="phone ${theme}" style="background:${rgba(w.bg, 1)}"><div class="stage show">
+    <div class="clip photo" style="top:0;height:${H}px;background-image:url(${big})"></div>
+    <div class="clip" style="top:0;height:${H}px;background:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.12) 50%,rgba(0,0,0,0))"></div>
+    ${band(route, w, small, H, bandH, layerH)}
+    ${ramp}
+    ${blurLayer(small, H, WASH, layerH)}
+    ${w.sheen ? `<div class="clip" style="top:${H}px;height:${WASH}px;background:linear-gradient(rgba(255,255,255,0),rgba(255,255,255,.14),rgba(255,255,255,0))"></div>` : ''}
+    <div class="clip" style="top:${H}px;height:${WASH}px;background:${grad(w, fade)}"></div>
+    <div class="icons"><i></i><div><i></i><i></i><i></i><i></i></div></div>
+    <div class="sposter" style="background-image:url(${IMG}w342${a.poster})"></div>
+    <div class="stext" style="color:${w.text}"><h4>${a.name}</h4><div class="meta">★ 8.2 · Ended · 2024</div><span class="add" style="color:${w.add};border-color:${w.add}">+ Add to Watchlist</span></div>
+    <div class="review" style="top:380px;background:${w.card};color:${w.text}"><b>YOUR REVIEW</b><div class="stars">☆☆☆☆☆</div></div>
+  </div></div>`;
+}
+
+const ROUTES = [
+  ['now', 'Current', 'Today: 12 flat-opacity strips. Each strip edge is a step, so you see thin horizontal lines across the bottom of the photo.'],
+  ['mask', 'Route 1 · masked-view <small>closest to today</small>', 'One blurred layer, faded in by a smooth gradient mask. Same ambient bleed, with no lines. Needs a new package and a new build.'],
+  ['scrim', 'Route 2 · dark dissolve', 'No blur over the photo. An eased scrim fades it into the colour wash. No new package, but the colour just under the photo is weaker.'],
+];
+function draw() {
+  document.getElementById('art').innerHTML = '<span>Artwork</span>' + ART.map((x, i) => `<button class="${i === art ? 'on' : ''}" onclick="art=${i};draw()">${x.name}</button>`).join('');
+  const cols = (fn) => ROUTES.map(([r, t, d]) => `<div class="col"><h2>${t}</h2><p>${d}</p>${fn(ART[art], r)}</div>`).join('');
+  document.getElementById('rowD').innerHTML = cols(discover);
+  document.getElementById('rowS').innerHTML = cols(show);
+}
+document.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => {
+  theme = b.dataset.t;
+  document.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('on', x === b));
+  draw();
+});
+document.getElementById('zoom').onclick = (e) => { document.body.classList.toggle('zoomed'); e.target.classList.toggle('on'); };
+draw();
+</script>
+</body>
+</html>

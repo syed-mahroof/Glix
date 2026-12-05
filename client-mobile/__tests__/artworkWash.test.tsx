@@ -31,11 +31,12 @@ it('renders nothing without artwork', async () => {
   expect(screen.toJSON()).toBeNull();
 });
 
-it('under a photo: 12-strip blur band plus the wash, from one w300 image, overscanned', async () => {
+it('under a photo: one masked blur band plus the wash, from one w300 image, overscanned', async () => {
   mockThemeName = 'dark';
   await render(<ArtworkWash path="/b.jpg" artHeight={300} washHeight={300} />);
   const layers = blurred();
-  expect(layers).toHaveLength(13);
+  // Was 12 flat-opacity strips, whose edges showed as horizontal lines.
+  expect(layers).toHaveLength(2);
   for (const l of layers) {
     const src = l.props!.source;
     expect((Array.isArray(src) ? src[0] : src).uri).toBe('https://image.tmdb.org/t/p/w300/b.jpg');
@@ -60,5 +61,21 @@ it('poster-only: one layer, and a page-colour floor at the top keeps header text
     // dark fade starts at 0.14, light at 0 — both lifted to at least the floor.
     expect(firstAlpha).toBeGreaterThanOrEqual(floor);
     await unmount();
+  }
+});
+
+it('the band fades in through a smooth mask: transparent at the top, opaque at the photo edge', async () => {
+  mockThemeName = 'dark';
+  await render(<ArtworkWash path="/b.jpg" artHeight={300} washHeight={300} />);
+  const masks = collect((n) => Array.isArray(n.props?.colors) && n.props!.colors.length === 17);
+  expect(masks).toHaveLength(1);
+  const alpha = (c: string | number) => (typeof c === 'number' ? ((c >>> 24) & 255) / 255 : Number(/,\s*([\d.]+)\)$/.exec(c)![1]));
+  const a = masks[0].props!.colors.map(alpha);
+  expect(a[0]).toBe(0);
+  expect(a[16]).toBe(1);
+  // No flat runs or jumps: every step rises, none by more than 12%.
+  for (let i = 1; i < a.length; i++) {
+    expect(a[i]).toBeGreaterThan(a[i - 1]);
+    expect(a[i] - a[i - 1]).toBeLessThan(0.12);
   }
 });

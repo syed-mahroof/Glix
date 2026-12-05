@@ -40,9 +40,12 @@ interface Props {
   title: string;
   subtitle?: string;
   items: MediaItem[];
+  /** Side fades in the page colour. Off for a rail drawn over the Discover
+   *  hero's colour wash, where page-black edges read as bars (2026-12-05). */
+  edgeFade?: boolean;
 }
 
-function HorizontalMediaList({ title, subtitle, items }: Props) {
+function HorizontalMediaList({ title, subtitle, items, edgeFade = true }: Props) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -116,7 +119,7 @@ function HorizontalMediaList({ title, subtitle, items }: Props) {
             );
           }}
         />
-        <EdgeFade color={c.bg} />
+        {edgeFade && <EdgeFade color={c.bg} />}
       </View>
     </View>
   );

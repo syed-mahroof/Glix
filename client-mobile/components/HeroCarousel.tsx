@@ -14,7 +14,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
-import { BLEED_BASE_URL, BLUR, BlurLayer, EDGE, DARK_WASH, LIGHT_WASH, STRIPS, type WashStyle } from './ArtworkWash';
+import { BLEED_BASE_URL, BLUR, BlurBand, EDGE, DARK_WASH, LIGHT_WASH, type WashStyle } from './ArtworkWash';
 import PressableScale from './PressableScale';
 import { usePrefersReducedMotion } from '../lib/motion';
 import { useScreenActive } from '../lib/useScreenActive';
@@ -67,19 +67,7 @@ export interface HeroMedia {
 
 interface Props {
   items: HeroMedia[];
-  /** The page's vertical scroll offset (Discover's existing `scrollY`). When
-   *  given, the wash behaves like a pinned backdrop: it drifts up slower than
-   *  the content and dims into the page colour as you scroll away. */
-  pageScrollY?: SharedValue<number>;
 }
-
-// Pinned ambient (Apple TV): over the first PIN_DIM px of page scroll the
-// wash eases (smoothstep) into the page colour, while moving at PIN_DRIFT of
-// the scroll speed, so the colour lingers behind the next rows and fades
-// instead of sliding off with them. One transform + opacity on one view, on
-// the UI thread; no re-renders. Reduce Motion keeps the dim, skips the drift.
-const PIN_DIM = 520;
-const PIN_DRIFT = 0.3;
 
 function useAutoPlay(
   scrollRef: React.RefObject<Animated.ScrollView | null>,
@@ -173,18 +161,9 @@ const HeroSlide = React.memo(function HeroSlide({
           />
           {/* Progressive blur over the bottom edge, inside the parallax
               container so it stays aligned with the photo while swiping. */}
-          {blurUri &&
-            Array.from({ length: STRIPS }, (_, i) => (
-              <BlurLayer
-                key={i}
-                uri={blurUri}
-                top={height - band + (i * band) / STRIPS}
-                h={band / STRIPS + 1}
-                layerH={layerH}
-                opacity={Math.pow((i + 1) / STRIPS, wash.curve)}
-                recyclingKey={`${key}-band`}
-              />
-            ))}
+          {blurUri && (
+            <BlurBand uri={blurUri} bottom={height} band={band} layerH={layerH} curve={wash.curve} recyclingKey={`${key}-band`} />
+          )}
         </Animated.View>
       </View>
 
@@ -277,7 +256,7 @@ const HeroDot = React.memo(function HeroDot({ index, scrollX, activeColor, baseC
   return <Animated.View style={[styles.dot, dotStyle]} />;
 });
 
-function HeroCarousel({ items, pageScrollY }: Props) {
+function HeroCarousel({ items }: Props) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -328,28 +307,17 @@ function HeroCarousel({ items, pageScrollY }: Props) {
     }
   }, [router]);
 
-  const pinnedStyle = useAnimatedStyle(() => {
-    if (!pageScrollY) return {};
-    const y = Math.max(0, pageScrollY.value);
-    const t = Math.min(1, y / PIN_DIM);
-    return {
-      opacity: 1 - t * t * (3 - 2 * t),
-      // The wash is inside the scrolled content, so pushing it back down by
-      // (1 - drift) of the offset leaves it moving up at `drift` on screen.
-      transform: [{ translateY: reducedMotion ? 0 : y * (1 - PIN_DRIFT) }],
-    };
-  });
-
   if (!items || items.length === 0) return null;
   const wash = isDark ? DARK_WASH : LIGHT_WASH;
 
   return (
     <View style={[styles.container, { width, height: height + wash.wash, marginBottom: -wash.wash }]}>
       {/* Clipped: each wash image is 60 px taller than the container (to hide
-          the blur's dark bottom edge), and must not spill past the fade. The
-          clip box itself moves with pinnedStyle; the container doesn't clip,
-          so the drifting wash can extend below it behind the next rows. */}
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clipAll, pinnedStyle]}>
+          the blur's dark bottom edge), and must not spill past the fade. It
+          scrolls with the page like every other row: a scroll-linked drift +
+          dim here repainted the blurred stack every frame (Discover scroll
+          lag, 2026-12-05). */}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clipAll]}>
           {items.map((item, index) =>
             item.backdrop_path && Math.abs(index - currentIndex) <= 1 ? (
               <AmbientWash
@@ -377,7 +345,7 @@ function HeroCarousel({ items, pageScrollY }: Props) {
             locations={wash.fadeStops as unknown as readonly [number, number, ...number[]]}
             style={[styles.clip, { top: height, height: wash.wash }]}
           />
-      </Animated.View>
+      </View>
       <Animated.ScrollView
         ref={scrollRef}
         horizontal

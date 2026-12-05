@@ -1,5 +1,23 @@
 # Glix — Project Status
 
+## 2026-12-05 — Hero bleed: one masked blur band (no lines), Discover wash 340
+
+1. **Horizontal lines at the photo's bottom edge (Discover hero, show, movie, season, list, Theater, End Credits).** The progressive blur was 12 strips of the blurred copy, each with one flat opacity and a 1 px overlap; every strip edge showed as a line. Now one `BlurBand` (`components/ArtworkWash.tsx`): the same blurred w300 layer faded in by a 17-stop gradient mask (`t^curve`, transparent at the top, opaque at the photo edge, where the wash layer below continues with no seam). `HeroCarousel` uses it too (1 view per slide instead of 12). `STRIPS` removed.
+2. **New dependency (approved 2026-12-05):** `@react-native-masked-view/masked-view` 0.3.2 via `npx expo install` (Expo SDK 54 supported). Native module: needs a new dev/store build, not OTA. Android draws the static mask once per layout on a hardware layer. On web the library renders only the mask element, so web uses a CSS `maskImage` with the same stops.
+3. **Discover wash ends like the title pages.** `DARK_WASH.wash` 220 → 340, `LIGHT_WASH.wash` 240 → 340 (same as the title screens' `washHeight`), so the colour fades out behind For You instead of ending under it. Only `HeroCarousel` reads `wash.wash`.
+- **Tests:** `artworkWash.test.tsx` (2 blurred layers instead of 13; new smooth-mask test: 0 → 1, every step rising, none > 12%; both fail on the old strips), `heroCarousel.test.tsx` marginBottom −340. `npm run typecheck` clean, jest 65 suites / 301 tests.
+- **Unverified:** Android rendering of `MaskedView` under the new architecture (needs the new build on a device). Web verification needs a signed-in session.
+- Mockups: `docs/prototypes/2026-12-05-hero-bleed-lines.html`, `docs/prototypes/2026-12-05-hero-lines-routes.html`.
+
+## 2026-12-05 — Upcoming group expand, Discover scroll, For You edge bars
+
+1. **Upcoming group card would not expand (regression from 4153e62).** The episode list was wrapped in `AutoHeight`, which locks to the first measured height (0 while collapsed) and never grew on device; chevron turned, list stayed hidden. Wrapper removed from `components/UpcomingGroupCard.tsx` (rows keep their staggered entrance). `AutoHeight` is still used by `RatingReviewCard`.
+2. **Discover scroll lag.** The hero's pinned wash (`pageScrollY` → `pinnedStyle` in `components/HeroCarousel.tsx`) moved and dimmed the stack of blurred layers on every scroll frame. Removed; the wash now scrolls with the page like other rows. `pageScrollY` / `scrollY` prop plumbing removed from `app/(tabs)/discover.tsx`.
+3. **Black bars under For You.** `EdgeFade` painted page-black side fades over the hero's colour wash. `HorizontalMediaList` gets `edgeFade` (default true, unchanged elsewhere); Discover's For You passes `false`.
+- **Tests:** `__tests__/horizontalMediaListEdgeFade.test.tsx` (new; "drops them" failed before the fix), `heroCarousel.test.tsx` pinned-wash test replaced with "no scroll-linked dim or drift". `npm run typecheck` clean, jest 65 suites / 300 tests.
+- **Unverified:** all three on a real Android device (no device here). The exact reason `AutoHeight` never grew inside the FlashList cell was not pinned down; the fix restores the pre-4153e62 render.
+- **3b (hero bleed lines):** done in the entry above (masked-view chosen).
+
 ## 2026-12-05 — Final audit: backend scale (N+1), #11a/#11d/#11f, streak time zone
 
 1. **N+1 `is_watched` (#11f, scale).** Four endpoints ran one `EXISTS` per row: Movies watchlist (unpaginated, ~170 queries for 170 movies), Watch History (per page), season episodes, show detail (every episode). `CachedEpisodeSerializer`/`MovieCacheSerializer.get_is_watched` now read `watched_episode_ids` / `watched_movie_ids` from serializer context when a view supplies it (fallback query unchanged). `MovieWatchlistView` passes the set it already built; `WatchHistoryView` derives it from the page (every row is a WatchState); `ShowDetailView`/`SeasonEpisodesView` load it in one query. Query count no longer grows with rows (`core/tests/test_is_watched_queries.py`, 4 tests, all failed first).

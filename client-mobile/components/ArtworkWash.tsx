@@ -18,20 +18,16 @@
 // Cost: one small (w300) blurred image; every layer shares it, so on device it
 // decodes once. No animation, no re-render.
 
+import MaskedView from '@react-native-masked-view/masked-view';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { useAppTheme, withAlpha } from '../lib/theme';
 
 // Blurred, w300 looks the same as w1280 and decodes ~20x cheaper.
 export const BLEED_BASE_URL = 'https://image.tmdb.org/t/p/w300';
-// Progressive-blur band: strips of the blurred copy with rising opacity read
-// as a variable blur, built from plain views (no mask library is installed,
-// and expo-blur doesn't blur on Android). ~12-14 px per strip: taller strips
-// show as opacity steps.
-export const STRIPS = 12;
 export const BLUR = 20;
 // Blurred layers run this far past each side of the screen. A blur fades to
 // transparent over ~2× its radius at the image's own edges; at exactly screen
@@ -63,7 +59,9 @@ export interface WashStyle {
 export const DARK_WASH: WashStyle = {
   band: 150,
   curve: 1.2,
-  wash: 220,
+  // Same run as the title screens' washHeight (340): 220 ended the colour
+  // visibly under For You (2026-12-05).
+  wash: 340,
   scrimTop: 0.35,
   // Ends on the fade's first stop (0.14) so there is no step at the seam.
   scrim: ['transparent', 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0.3)', 'rgba(0,0,0,0.14)'],
@@ -76,7 +74,7 @@ export const DARK_WASH: WashStyle = {
 export const LIGHT_WASH: WashStyle = {
   band: 170,
   curve: 1.15,
-  wash: 240,
+  wash: 340,
   scrimTop: 0.4,
   scrim: ['transparent', 'rgba(0,0,0,0.28)', 'rgba(0,0,0,0.14)', 'rgba(0,0,0,0)'],
   scrimStops: [0, 0.5, 0.82, 1],
@@ -91,7 +89,7 @@ export const LIGHT_WASH: WashStyle = {
 // stays readable on a busy poster's colours.
 const POSTER_FLOOR = { dark: 0.3, light: 0.45 } as const;
 
-/** One clipped window onto the blurred, low-res artwork. Every strip uses the
+/** One clipped window onto the blurred, low-res artwork. Every layer uses the
  *  same source and blur, so they share one cached decode. `layerH` is taller
  *  than the window so the blur's own darkened bottom edge sits below anything
  *  visible; EDGE does the same at the sides. */
@@ -124,6 +122,71 @@ export function BlurLayer({
   );
 }
 
+// Progressive-blur band (2026-12-05): one blurred copy faded in by a smooth
+// gradient mask. Replaces 12 flat-opacity strips whose edges showed as
+// horizontal lines. MaskedView on device; a CSS mask on web, where the
+// library renders only the mask element.
+const MASK_STEPS = 16;
+function maskStops(curve: number) {
+  const t = Array.from({ length: MASK_STEPS + 1 }, (_, i) => i / MASK_STEPS);
+  return { t, alpha: t.map((x) => Math.pow(x, curve)) };
+}
+
+/** The blurred copy over the bottom `band` px of a photo that ends at
+ *  `bottom`, transparent at the top and opaque at the photo's edge, where it
+ *  meets the same layer continuing below with no seam. */
+export function BlurBand({
+  uri,
+  bottom,
+  band,
+  layerH,
+  curve,
+  recyclingKey,
+}: {
+  uri: string;
+  bottom: number;
+  band: number;
+  layerH: number;
+  curve: number;
+  recyclingKey: string;
+}) {
+  const top = bottom - band;
+  const { t, alpha } = maskStops(curve);
+  const image = (
+    <Image
+      source={{ uri }}
+      style={[styles.layer, { top: -top, height: layerH }]}
+      contentFit="cover"
+      blurRadius={BLUR}
+      recyclingKey={recyclingKey}
+      cachePolicy="memory-disk"
+    />
+  );
+  if (Platform.OS === 'web') {
+    const mask = `linear-gradient(${alpha.map((a, i) => `rgba(0,0,0,${a.toFixed(3)}) ${(t[i] * 100).toFixed(2)}%`).join(', ')})`;
+    return (
+      <View pointerEvents="none" style={[styles.clip, { top, height: band }, { maskImage: mask, WebkitMaskImage: mask } as object]}>
+        {image}
+      </View>
+    );
+  }
+  return (
+    <MaskedView
+      pointerEvents="none"
+      style={[styles.clip, { top, height: band }]}
+      maskElement={
+        <LinearGradient
+          colors={alpha.map((a) => `rgba(0,0,0,${a})`) as unknown as readonly [string, string, ...string[]]}
+          locations={t as unknown as readonly [number, number, ...number[]]}
+          style={StyleSheet.absoluteFill}
+        />
+      }
+    >
+      {image}
+    </MaskedView>
+  );
+}
+
 interface Props {
   /** TMDB image path (backdrop or poster). Renders nothing without one. */
   path: string | null | undefined;
@@ -151,17 +214,7 @@ function ArtworkWash({ path, artHeight, washHeight }: Props) {
     <View pointerEvents="none" style={[styles.root, { height: artHeight + washHeight }]}>
       {artHeight > 0 && (
         <>
-          {Array.from({ length: STRIPS }, (_, i) => (
-            <BlurLayer
-              key={i}
-              uri={uri}
-              top={artHeight - band + (i * band) / STRIPS}
-              h={band / STRIPS + 1}
-              layerH={layerH}
-              opacity={Math.pow((i + 1) / STRIPS, wash.curve)}
-              recyclingKey={key}
-            />
-          ))}
+          <BlurBand uri={uri} bottom={artHeight} band={band} layerH={layerH} curve={wash.curve} recyclingKey={key} />
           {/* Ends on the fade's first stop, so the photo meets the wash with
               no step (dark: 14% black; light: clear). */}
           <LinearGradient

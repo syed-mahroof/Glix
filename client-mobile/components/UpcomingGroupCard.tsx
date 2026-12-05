@@ -17,7 +17,6 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import PressableScale from './PressableScale';
-import AutoHeight from './AutoHeight';
 import BorderBeam from './BorderBeam';
 import RollingText from './RollingText';
 import {
@@ -129,7 +128,6 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
         </Animated.View>
       </PressableScale>
 
-      <AutoHeight>
       {expanded && (
         <View style={[styles.body, { borderTopColor: c.hairline }]}>
           {items.map((ep, i) => {
@@ -203,7 +201,6 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
           </View>
         </View>
       )}
-      </AutoHeight>
       {isToday && !expanded && <BorderBeam radius={16} color={c.accentFill} />}
     </View>
   );

@@ -1,0 +1,118 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Glix · Hero bleed without lines</title>
+<style>
+  :root { --lime: #E4FA1A; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #161616; color: #fff; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  .sub { color: #aaa; font-size: 13px; margin-bottom: 14px; max-width: 1100px; line-height: 1.45; }
+  .bar { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  .bar button { background: #2a2a2a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 16px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  .bar button.on { background: var(--lime); color: #000; border-color: var(--lime); }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; }
+  .col h2 { font-size: 14px; margin-bottom: 4px; }
+  .col h2 small { color: var(--lime); font-weight: 600; }
+  .col p { font-size: 12px; color: #aaa; width: 300px; margin-bottom: 10px; line-height: 1.4; min-height: 66px; }
+  .phone { width: 360px; height: 780px; background: #000; border-radius: 36px; overflow: hidden; position: relative; zoom: 0.84; border: 6px solid #222; }
+  .zoomed .phone { zoom: 1.6; height: 420px; }
+  .zoomed .stage { top: -240px; }
+  .stage { position: absolute; left: 0; right: 0; top: 0; height: 1000px; }
+  .abs { position: absolute; left: 0; right: 0; }
+  .photo { top: 0; height: 450px; background-size: cover; background-position: center; }
+  .clip { position: absolute; left: 0; right: 0; overflow: hidden; }
+  .blur { position: absolute; left: -40px; right: -40px; background-size: cover; background-position: center; filter: blur(20px); }
+  .caption { position: absolute; left: 20px; right: 20px; bottom: calc(1000px - 450px + 28px); }
+  .badge { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 1px; background: rgba(30,30,30,.65); border: 1px solid rgba(255,255,255,.12); padding: 4px 10px; border-radius: 8px; margin-bottom: 10px; }
+  .title { font-size: 34px; font-weight: 900; letter-spacing: -1px; line-height: 38px; text-shadow: 0 2px 4px rgba(0,0,0,.5); }
+  .ov { font-size: 14px; line-height: 20px; color: rgba(255,255,255,.7); margin: 10px 0 18px; }
+  .btn { display: inline-block; font-size: 14px; font-weight: 700; padding: 13px 24px; border-radius: 24px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); }
+  .foryou { position: absolute; left: 0; right: 0; top: 474px; }
+  .foryou h3 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; padding: 0 20px; margin-bottom: 16px; }
+  .rail { position: relative; height: 250px; display: flex; gap: 12px; padding-left: 16px; overflow: hidden; }
+  .poster { flex: 0 0 130px; height: 195px; border-radius: 12px; background-size: cover; background-position: center; border: 1px solid rgba(255,255,255,.08); }
+  .edgeL, .edgeR { position: absolute; top: 0; bottom: 0; }
+  .edgeL { left: 0; width: 16px; background: linear-gradient(90deg, #000, rgba(0,0,0,0)); }
+  .edgeR { right: 0; width: 36px; background: linear-gradient(90deg, rgba(0,0,0,0), #000); }
+  .note { margin-top: 22px; font-size: 12px; color: #888; max-width: 1100px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<h1>Hero bleed: remove the horizontal lines (3b) and the black edges under For You (3a)</h1>
+<div class="sub">
+  <b>Current</b> copies today's code: 12 separate blurred strips, each with one flat opacity, overlapping by 1 px. Every strip edge is an opacity step, so you see about 12 lines across the photo's bottom.
+  The For You rail also draws black side fades (EdgeFade) over the colour wash, which leaves black bars with a hard top edge.
+  Options A–C remove EdgeFade from rails that sit on the wash. Use <b>Zoom on seam</b> to inspect the photo edge.
+</div>
+<div class="bar" id="art"></div>
+<div class="bar"><button id="zoom">Zoom on seam</button></div>
+<div class="row" id="row"></div>
+<div class="note">
+  A uses react-native-svg (already installed): one blurred image with a gradient &lt;Mask&gt;, so its opacity rises smoothly with no steps and the 12 strips go away.
+  B keeps today's approach with 48 whole-pixel strips and no overlap. The steps get too small to see, but there are 4× the image views, which makes the Discover scroll lag worse.
+  C drops the blur over the photo: an eased dark scrim fades the photo into the colour wash. It is the cheapest option, and the photo darkens at its edge instead of blurring.
+</div>
+<script>
+const IMG = 'https://image.tmdb.org/t/p/';
+const ART = [
+  { name: 'Dune: Part Two', backdrop: '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg' },
+  { name: 'Oppenheimer', backdrop: '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg' },
+  { name: 'Interstellar', backdrop: '/xJHokMbljvjADYdit5fK5VQsXEG.jpg' },
+  { name: 'Deadpool & Wolverine', backdrop: '/yDHYTfA3R0jFYba16jBB1ef8oIt.jpg' },
+];
+const POSTERS = ['/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg', '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg'];
+const H = 450, WASH = 220, BAND = 150, LAYER_H = H + WASH + 60;
+// DARK_WASH from ArtworkWash.tsx
+const FADE = [0.14, 0.2, 0.32, 0.5, 0.7, 0.86, 0.96, 1], STOPS = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
+const fadeGrad = FADE.map((a, i) => `rgba(0,0,0,${a}) ${STOPS[i] * 100}%`).join(',');
+// Option C's wash starts where its photo scrim ends (55% black), so no step.
+const fadeGradScrim = [0.55, 0.6, 0.68, 0.78, 0.87, 0.94, 0.98, 1].map((a, i) => `rgba(0,0,0,${a}) ${STOPS[i] * 100}%`).join(',');
+const scrim = `linear-gradient(transparent 0%, rgba(0,0,0,.34) 55%, rgba(0,0,0,.3) 85%, rgba(0,0,0,.14) 100%)`;
+
+function strip(small, top, h, opacity) {
+  return `<div class="clip" style="top:${top}px;height:${h}px"><div class="blur" style="top:${-top}px;height:${LAYER_H}px;opacity:${opacity};background-image:url(${small})"></div></div>`;
+}
+function phone(a, v) {
+  const big = IMG + 'w1280' + a.backdrop, small = IMG + 'w300' + a.backdrop;
+  let band = '';
+  if (v === 'now') {
+    for (let i = 0; i < 12; i++) band += strip(small, H - BAND + i * BAND / 12, BAND / 12 + 1, Math.pow((i + 1) / 12, 1.2));
+  } else if (v === 'dense') {
+    for (let i = 0; i < 48; i++) band += strip(small, Math.round(H - BAND + i * BAND / 48), Math.round(H - BAND + (i + 1) * BAND / 48) - Math.round(H - BAND + i * BAND / 48), Math.pow((i + 1) / 48, 1.2));
+  } else if (v === 'mask') {
+    // one blurred layer, opacity ramped by a smooth mask (SVG <Mask> on device)
+    const m = Array.from({ length: 13 }, (_, i) => `rgba(0,0,0,${Math.pow(i / 12, 1.2).toFixed(3)}) ${(i / 12) * 100}%`).join(',');
+    band = `<div class="clip" style="top:${H - BAND}px;height:${BAND}px;-webkit-mask-image:linear-gradient(${m});mask-image:linear-gradient(${m})"><div class="blur" style="top:${-(H - BAND)}px;height:${LAYER_H}px;background-image:url(${small})"></div></div>`;
+  } else if (v === 'scrim') {
+    // eased dark dissolve, no blur over the photo
+    const s = Array.from({ length: 13 }, (_, i) => { const t = i / 12; const e = t * t * (3 - 2 * t); return `rgba(0,0,0,${(e * 0.55).toFixed(3)}) ${t * 100}%`; }).join(',');
+    band = `<div class="clip" style="top:${H - 190}px;height:190px;background:linear-gradient(${s})"></div>`;
+  }
+  const edges = v === 'now' ? '<div class="edgeL"></div><div class="edgeR"></div>' : '';
+  return `<div class="phone"><div class="stage">
+    <div class="clip" style="top:0;height:${H + WASH}px"><div class="blur" style="top:0;height:${LAYER_H}px;background-image:url(${small})"></div></div>
+    <div class="clip" style="top:${H}px;height:${WASH}px;background:linear-gradient(${v === 'scrim' ? fadeGradScrim : fadeGrad})"></div>
+    <div class="clip photo" style="background-image:url(${big})">${band}</div>
+    <div class="clip" style="top:${H * 0.35}px;height:${H * 0.65}px;background:${scrim}"></div>
+    <div class="caption"><span class="badge">MOVIE</span><div class="title">${a.name}</div><div class="ov">A short overview line that runs to two lines on the hero caption…</div><span class="btn">View Details</span></div>
+    <div class="foryou"><h3>For You</h3><div class="rail">${POSTERS.map(p => `<div class="poster" style="background-image:url(${IMG}w342${p})"></div>`).join('')}${edges}</div></div>
+  </div></div>`;
+}
+const VARIANTS = [
+  ['now', 'Current', 'Today: 12 strips, 1 px overlaps. Lines across the photo bottom and black EdgeFade bars on For You.'],
+  ['mask', 'A · Masked blur <small>recommended</small>', 'One blurred layer under a smooth gradient mask (react-native-svg, already installed). Same Apple TV feel, no steps, 1 view instead of 12 per slide.'],
+  ['dense', 'B · Dense strips', 'Today\'s method, 48 whole-pixel strips with no overlap. Lines become near-invisible, but 4× the image views, which makes the scroll lag worse.'],
+  ['scrim', 'C · Dark dissolve', 'No blur over the photo: an eased (smoothstep) scrim melts it into the colour wash. Cheapest, very Netflix; the photo darkens at its edge instead of blurring.'],
+];
+let art = 0;
+function draw() {
+  document.getElementById('art').innerHTML = ART.map((a, i) => `<button class="${i === art ? 'on' : ''}" onclick="art=${i};draw()">${a.name}</button>`).join('');
+  document.getElementById('row').innerHTML = VARIANTS.map(([v, t, d]) => `<div class="col"><h2>${t}</h2><p>${d}</p>${phone(ART[art], v)}</div>`).join('');
+}
+document.getElementById('zoom').onclick = (e) => { document.body.classList.toggle('zoomed'); e.target.classList.toggle('on'); };
+draw();
+</script>
+</body>
+</html>

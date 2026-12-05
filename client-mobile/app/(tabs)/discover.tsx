@@ -30,7 +30,6 @@ import Animated, {
   FadeIn,
   FadeOut,
   interpolate,
-  type SharedValue,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -582,8 +581,6 @@ interface DiscoverFeedBodyProps {
   isRefreshing: boolean;
   onRefresh: () => void;
   scrollHandler: ReturnType<typeof useAnimatedScrollHandler>;
-  /** Same offset scrollHandler writes; drives the hero's pinned wash. */
-  scrollY: SharedValue<number>;
   onSelectGenre: (genreId: number) => void;
   onRetry: () => void;
   /** Measured height of the floating header (see DiscoverScreen's
@@ -611,7 +608,6 @@ function DiscoverFeedBodyComponent({
   isRefreshing,
   onRefresh,
   scrollHandler,
-  scrollY,
   onSelectGenre,
   onRetry,
   headerHeight,
@@ -689,13 +685,13 @@ function DiscoverFeedBodyComponent({
 
       {/* Hero Carousel */}
       {currentFeed?.hero && currentFeed.hero.length > 0 && (
-        <HeroCarousel items={currentFeed.hero} pageScrollY={scrollY} />
+        <HeroCarousel items={currentFeed.hero} />
       )}
 
       {/* For You — cross-library recommendations, scoped to the active
           tv/movie segment (2026-07-31: previously mixed both media types
           into one shared list regardless of segment). */}
-      <HorizontalMediaList title="For You" items={forYouItems} />
+      <HorizontalMediaList title="For You" items={forYouItems} edgeFade={false} />
       {forYouError && forYouItems.length === 0 && <PressableScale accessibilityRole="button" onPress={onRetryForYou} style={{ padding: 20 }}><Text style={{ color: c.textSecondary }}>Recommendations unavailable. Tap to retry.</Text></PressableScale>}
 
       {releases && <HorizontalMediaList title={releases.title} subtitle={`${releases.subtitle}${releases.is_stale ? ' · Saved results' : ''}`} items={releases.items} />}
@@ -1035,7 +1031,6 @@ export default function DiscoverScreen() {
           isRefreshing={isRefreshing}
           onRefresh={handleRefresh}
           scrollHandler={scrollHandler}
-          scrollY={scrollY}
           onSelectGenre={setSelectedGenreId}
           onRetry={handleRetryFeed}
           headerHeight={headerHeight}
