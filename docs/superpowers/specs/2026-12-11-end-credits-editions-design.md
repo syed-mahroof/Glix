@@ -118,7 +118,7 @@ See the time, topShow and topShows cards in the mockup.
 
 ### Personal tint
 
-- Backend: only when the request carries `accent=1` (sent by End Credits' own fetch in `lib/useEndCredits.ts`, never by Year in Review or old builds), `build_year_review` adds an optional `accent_color` (`"#rrggbb"`), the dominant colour of the #1 title's poster. Compute it with Pillow (already installed) from TMDB's `w92` poster and cache it per `poster_path` (Django cache, 30 days). On any failure, return null.
+- Backend: only when the request carries `accent=1` (sent by End Credits' own fetch in `lib/useEndCredits.ts`, never by Year in Review or old builds), `build_year_review` adds an optional `accent_color` (`"#rrggbb"`), the dominant colour of the #1 title's poster. Compute it with Pillow (already installed) from TMDB's `w92` poster and cache it per `poster_path` (Django cache; successes 30 days, failures 1 hour). On any failure, return null.
 - Client: if `accent_color` is null or missing (old backend), derive a stable hue from the #1 title's `tmdb_id`.
 - Where it lands:
 
@@ -194,7 +194,7 @@ The mockup was audited card by card (overlap, clipping, faint or tiny text, indi
   - The frame callback stops when the canvas is off screen or paused.
   - Contour build ≤ 6 ms per frame on a mid-range Android. Otherwise, apply the gate's step-down.
 - **Images.** Posters load through `expo-image` at TMDB `w342` at most, with `cachePolicy="memory-disk"`. The share capture is released after sharing, as today.
-- **Backend.** `accent_color` is computed only for End Credits requests (`accent=1`), so Year in Review and old builds never trigger it. At most one TMDB fetch per poster per 30 days (failures cached too), with a 3 s timeout.
+- **Backend.** `accent_color` is computed only for End Credits requests (`accent=1`), so Year in Review and old builds never trigger it. At most one TMDB fetch per poster per 30 days (failures cached 1 hour), with a 3 s timeout.
 - **Season-only network and memory (user requirement, 2026-12-11).** Outside 1 Dec – 15 Jan, End Credits makes no request, loads no code, font or Skia, and keeps nothing in memory. The banner's `useEndCreditsSeason()` returns null, so `useEndCreditsReview(null)` fetches nothing (true today; keep it). The only exception is the user tapping "Play" on a finished year in Year in Review. When End Credits closes, its year cache entry and share capture are released. Only the small `Map` of promises remains, and it is cleared when the season ends (`useEndCreditsSeason` returning null clears the cache).
 - **Checks.** These are in Verification:
   - A jest test fails if the route, `EditionPlayer` or a shared shell imports Skia or an edition module at the top level.

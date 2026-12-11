@@ -13,8 +13,10 @@ jest.mock('../lib/theme', () => ({ useAppTheme: () => ({ theme: { colors: { bg: 
 const mockHook = jest.fn();
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }), useLocalSearchParams: () => mockParams }));
-jest.mock('../lib/useEndCredits', () => ({ useEndCreditsReview: (y: number | null) => mockHook(y), hasCredits: () => true }));
-jest.mock('../store/listsStore', () => ({ useListsStore: (sel: any) => sel({ theaterByYear: {}, fetchTheater: jest.fn() }) }));
+const mockRelease = jest.fn();
+jest.mock('../lib/useEndCredits', () => ({ useEndCreditsReview: (y: number | null) => mockHook(y), hasCredits: () => true, releaseEndCreditsYear: (y: number) => mockRelease(y) }));
+const mockFetchTheater = jest.fn();
+jest.mock('../store/listsStore', () => ({ useListsStore: (sel: any) => sel({ theaterByYear: {}, fetchTheater: mockFetchTheater }) }));
 
 import EditionPlayer, { EDITION_COMPONENTS } from '../components/endCredits/EditionPlayer';
 import EndCreditsScreen from '../app/end-credits';
@@ -54,7 +56,8 @@ describe('edition modules stay lazy', () => {
   const fs = require('fs');
   const path = require('path');
   const read = (rel: string) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8') as string;
-  const files = ['components/endCredits/EditionPlayer.tsx', 'app/end-credits.tsx'];
+  const files = ['components/endCredits/EditionPlayer.tsx', 'app/end-credits.tsx', 'components/endCredits/EditionChrome.tsx',
+    'components/endCredits/shells/TapStoryShell.tsx', 'components/endCredits/shells/PagerShell.tsx', 'components/endCredits/shells/ScrollShell.tsx'];
   const names = 'terrain|mixtape|rollcredits|marquee|channel|aurora';
   const staticImport = new RegExp(String.raw`^import[^\n]* from ['"][^'"]*(endCredits/|\./)(${names})/`, 'm');
   it.each(files)('%s has no static edition import and no Skia', (f) => {
@@ -71,7 +74,7 @@ describe('edition modules stay lazy', () => {
 });
 
 describe('route', () => {
-  beforeEach(() => { mockHook.mockReset(); mockHook.mockReturnValue({ review: null, error: null, retry: jest.fn() }); });
+  beforeEach(() => { mockFetchTheater.mockClear(); mockRelease.mockClear(); mockHook.mockReset(); mockHook.mockReturnValue({ review: null, error: null, retry: jest.fn() }); });
   afterEach(() => jest.useRealTimers());
   it('a locked year shows the lock line and fetches nothing', async () => {
     jest.useFakeTimers({ now: new Date(2027, 6, 1) });
@@ -80,6 +83,7 @@ describe('route', () => {
     expect(screen.getByText('Your 2027 End Credits arrive Dec 1')).toBeTruthy();
     expect(mockHook).toHaveBeenCalledWith(null);
     expect(mockHook).not.toHaveBeenCalledWith(2027);
+    expect(mockFetchTheater).not.toHaveBeenCalled();
   });
   it('preview override bypasses the lock; sample skips the fetch', async () => {
     jest.useFakeTimers({ now: new Date(2027, 6, 1) });
@@ -98,5 +102,19 @@ describe('route', () => {
     mockParams = { year: '2026' };
     await render(<EndCreditsScreen />);
     expect(mockHook).toHaveBeenCalledWith(2026);
+    expect(mockFetchTheater).toHaveBeenCalledWith(2026);
+  });
+  it('closing out of season releases the review cache; in season it keeps it', async () => {
+    jest.useFakeTimers({ now: new Date(2027, 6, 1) });
+    mockParams = { year: '2026' };
+    const out = await render(<EndCreditsScreen />);
+    await out.unmount();
+    expect(mockRelease).toHaveBeenCalledWith(2026);
+    mockRelease.mockClear();
+    jest.setSystemTime(new Date(2027, 11, 20));
+    mockParams = { year: '2027' };
+    const inn = await render(<EndCreditsScreen />);
+    await inn.unmount();
+    expect(mockRelease).not.toHaveBeenCalled();
   });
 });

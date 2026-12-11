@@ -6,8 +6,9 @@ Open `watchtracker://end-credits?edition=terrain&sample=1` on a mid-range Androi
 
 If it misses, step down in this order and re-measure after each step (constants are at the top of `client-mobile/components/endCredits/terrain/TerrainCanvas.tsx`):
 
+0. Cap the canvas pixel ratio at 2 (render at W/1.5 and scale up).
 1. `TERRAIN_CELL` 7 -> 9 -> 11, and `TERRAIN_LEVELS` 30 -> 24.
-2. Recompute contours every other frame (skip the work in the `all` derived value on odd `tick`).
+2. Recompute contours every other frame (skip the work in the `all` derived value on alternate frames of `t`).
 3. Drop the glow pass: `TERRAIN_GLOW = false`.
 
 If the last step still misses: stop and report. Do not start Task 5.
@@ -15,8 +16,11 @@ If the last step still misses: stop and report. Do not start Task 5.
 ## 2. Build command
 
 ```
-cd client-mobile; $env:EXPO_PUBLIC_END_CREDITS_PREVIEW='1'; npx eas build --profile preview --platform android
+npx eas build --profile preview --platform android
+npx eas build --profile preview --platform ios
 ```
+
+The preview profile sets EXPO_PUBLIC_END_CREDITS_PREVIEW in eas.json.
 
 (app version is 1.1.0; runtimeVersion policy is appVersion, so older builds never receive Skia code over OTA.)
 

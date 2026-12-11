@@ -18,10 +18,6 @@ export function CloseButton({ onClose, color = '#fff' }: { onClose(): void; colo
   );
 }
 
-export const VolLabel = ({ vol, year, color = '#fff' }: { vol: number; year: number; color?: string }) => (
-  <Text style={[styles.vol, { color }]}>{`VOL. ${vol} · ${year}`}</Text>
-);
-
 function Dot({ active, x, color }: { active: boolean; x: boolean; color: string }) {
   const reduce = usePrefersReducedMotion();
   const size = useSharedValue(active ? 20 : 8);
@@ -99,7 +95,6 @@ export function CardA11y({ focused, label, onStep, interactive, style, pointerEv
 
 const styles = StyleSheet.create({
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  vol: { fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
   dotsX: { position: 'absolute', left: 0, right: 0, bottom: X_DOTS_BOTTOM, flexDirection: 'row', justifyContent: 'center', gap: 6 },
   dotsY: { position: 'absolute', right: Y_DOTS_RIGHT, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center', gap: 6 },
   bars: { flexDirection: 'row', gap: 4, paddingHorizontal: 12 },

@@ -15,7 +15,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://glix-backend-j23l.onrender.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://glix-backend-j23l.onrender.com/api/v1",
+        "EXPO_PUBLIC_END_CREDITS_PREVIEW": "1"
       },
       "channel": "preview"
     },

@@ -14,7 +14,7 @@ import PressableScale from '../components/PressableScale';
 import { endCreditsUnlocked, endCreditsYear } from '../lib/endCredits';
 import { previewAllowed, previewOverride } from '../lib/endCreditsPreview';
 import { useAppTheme } from '../lib/theme';
-import { hasCredits, useEndCreditsReview } from '../lib/useEndCredits';
+import { hasCredits, releaseEndCreditsYear, useEndCreditsReview } from '../lib/useEndCredits';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { useListsStore } from '../store/listsStore';
 
@@ -30,7 +30,9 @@ export default function EndCreditsScreen() {
   const review = override?.sample === 'worst' ? { ...WORST_CASE_REVIEW, year } : override?.sample ? { ...SAMPLE_REVIEW, year } : fetched;
   const theater = useListsStore((s) => s.theaterByYear[String(year)]);
   const fetchTheater = useListsStore((s) => s.fetchTheater);
-  useEffect(() => { fetchTheater(year); }, [year, fetchTheater]);
+  useEffect(() => { if (!locked) fetchTheater(year); }, [year, locked, fetchTheater]);
+  // Out of season the review must not linger in memory; in season the banner shares the entry.
+  useEffect(() => () => { if (endCreditsYear(new Date()) == null) releaseEndCreditsYear(year); }, [year]);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   if (review && hasCredits(review)) {

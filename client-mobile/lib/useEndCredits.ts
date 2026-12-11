@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { api } from './api';
-import { endCreditsYear } from './endCredits';
+import { endCreditsYear, FIRST_EDITION_YEAR } from './endCredits';
 import { extractErrorMessage } from './errors';
 import { useWatchStore, type YearReview } from '../store/watchStore';
 
@@ -34,12 +34,15 @@ export function useEndCreditsSeason(): number | null {
 // different years would keep overwriting each other.
 const cache = new Map<number, { at: number; promise: Promise<YearReview> }>();
 
+/** Drop one year's cached review (End Credits closed out of season). */
+export function releaseEndCreditsYear(y: number) { cache.delete(y); }
+
 function load(year: number, after: number): Promise<YearReview> {
   const hit = cache.get(year);
   if (hit && hit.at >= after) return hit.promise;
   let timezone = 'UTC';
   try { timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* UTC fallback */ }
-  const promise = api.get<YearReview>('/analytics/year-review/', { params: { year, timezone, accent: 1 } }).then((r) => r.data);
+  const promise = api.get<YearReview>('/analytics/year-review/', { params: { year, timezone, ...(year >= FIRST_EDITION_YEAR ? { accent: 1 } : {}) } }).then((r) => r.data);
   cache.set(year, { at: Date.now(), promise });
   promise.catch(() => cache.delete(year));
   return promise;
