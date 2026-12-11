@@ -84,6 +84,42 @@ describe('TapStoryShell timer', () => {
   });
 });
 
+describe('TapStoryShell fixes', () => {
+  const zone = () => screen.getByLabelText('Next card', { includeHiddenElements: true });
+  it('hold at 50% then release resumes with the remaining half', async () => {
+    const cb = await mount(shells[0][1], { cardMs: 1000 });
+    await act(async () => { jest.advanceTimersByTime(500); });
+    await act(async () => { fireEvent(zone(), 'longPress'); });
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    expect(cb).not.toHaveBeenCalled();
+    await act(async () => { fireEvent(zone(), 'pressOut'); });
+    await act(async () => { jest.advanceTimersByTime(400); });
+    expect(cb).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(cb).toHaveBeenCalledWith(1);
+  });
+  it('an interactive finale keeps its buttons reachable and exposes the label as a header', async () => {
+    const finale = (k: CreditCard) => <Text accessibilityRole="button" accessibilityLabel="Share">{k}</Text>;
+    await render(<TapStoryShell cards={['intro', 'finale']} renderCard={finale} labelFor={labelFor} />);
+    await act(async () => {});
+    await step('increment');
+    expect(screen.getByLabelText('Share')).toBeTruthy();
+    expect(screen.getByRole('header', { name: labelFor('finale') })).toBeTruthy();
+  });
+  it('the previous card is visible during the transition, then hidden', async () => {
+    await mount(shells[0][1]);
+    await step('increment');
+    const opacity = () => {
+      let n: any = screen.getByText('card 0 off', { includeHiddenElements: true });
+      while (n) { const o = require('react-native').StyleSheet.flatten(n.props.style)?.opacity; if (o !== undefined) return o; n = n.parent; }
+    };
+    expect(opacity()).toBe(1);
+    await act(async () => { jest.advanceTimersByTime(300); });
+    expect(opacity()).toBe(0);
+    expect(screen.queryByText('card 0 off')).toBeNull();
+  });
+});
+
 const step = (actionName: string) => act(async () => {
   const el = screen.getAllByLabelText(/./).find((e) => e.props.accessibilityActions)!;
   fireEvent(el, 'accessibilityAction', { nativeEvent: { actionName } });

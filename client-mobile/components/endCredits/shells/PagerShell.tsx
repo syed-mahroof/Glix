@@ -3,13 +3,13 @@ import React, { useRef } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { CardA11y, PageDots, X_DOTS_BOTTOM, Y_DOTS_RIGHT } from '../EditionChrome';
-import type { ShellProps } from './types';
+import { isFinale, type ShellProps } from './types';
 import { useCardChange, useShellState, windowOf } from './useCardChange';
 
 const X_GUTTER = X_DOTS_BOTTOM + 16; // dots sit below the card
 const Y_GUTTER = Y_DOTS_RIGHT + 16 + 8; // dots sit right of the card
 
-export default function PagerShell({ cards, renderCard, labelFor, onIndexChange, axis, peek }: ShellProps & { axis: 'x' | 'y'; peek?: boolean }) {
+export default function PagerShell({ cards, renderCard, labelFor, interactive = isFinale, onIndexChange, axis, peek }: ShellProps & { axis: 'x' | 'y'; peek?: boolean }) {
   const s = useShellState(cards.length, onIndexChange);
   const { width, height } = useWindowDimensions();
   const x = axis === 'x';
@@ -40,7 +40,7 @@ export default function PagerShell({ cards, renderCard, labelFor, onIndexChange,
           return (
             <View key={kind} style={{ width: x ? step : w, height: x ? h : step }}>
               {near && (
-                <CardA11y focused={here} label={labelFor(kind)} onStep={(d) => jump(s.index + d)} style={styles.root}>
+                <CardA11y focused={here} interactive={interactive(kind)} label={labelFor(kind)} onStep={(d) => jump(s.index + d)} style={styles.root}>
                   {renderCard(kind, i, here && s.active)}
                 </CardA11y>
               )}

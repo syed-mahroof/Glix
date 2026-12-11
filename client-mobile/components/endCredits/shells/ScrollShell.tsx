@@ -7,7 +7,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { CardA11y } from '../EditionChrome';
-import type { ShellProps } from './types';
+import { isFinale, type ShellProps } from './types';
 import { useCardChange, useShellState, windowOf } from './useCardChange';
 
 const ROLL_PT_PER_SEC = 45;
@@ -19,7 +19,7 @@ function Slot({ i, h, y, parallax, children }: { i: number; h: number; y: Shared
   return <View style={{ height: h, overflow: 'hidden' }}><Animated.View style={[styles.fill, style]}>{children}</Animated.View></View>;
 }
 
-export default function ScrollShell({ cards, renderCard, labelFor, onIndexChange, mode, header }: ShellProps & { mode: 'roll' | 'parallax'; header?: React.ReactNode }) {
+export default function ScrollShell({ cards, renderCard, labelFor, interactive = isFinale, onIndexChange, mode, header }: ShellProps & { mode: 'roll' | 'parallax'; header?: React.ReactNode }) {
   const s = useShellState(cards.length, onIndexChange);
   const { height: h } = useWindowDimensions();
   const ref = useRef<Animated.ScrollView>(null);
@@ -70,7 +70,7 @@ export default function ScrollShell({ cards, renderCard, labelFor, onIndexChange
           return (
             <Slot key={kind} i={i} h={h} y={y} parallax={mode === 'parallax' && !s.reduceMotion}>
               {near && (
-                <CardA11y focused={here} label={labelFor(kind)} onStep={jump} style={styles.fill}>
+                <CardA11y focused={here} interactive={interactive(kind)} label={labelFor(kind)} onStep={jump} style={styles.fill}>
                   {renderCard(kind, i, here && s.active)}
                 </CardA11y>
               )}
