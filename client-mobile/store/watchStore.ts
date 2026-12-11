@@ -522,6 +522,7 @@ export interface YearReview {
   months?: YearReviewMonth[];
   /** Watches per local hour of day, 0–23. */
   hour_counts?: number[];
+  accent_color?: string | null;
 }
 
 export interface YearReviewTitle extends TopShow {
