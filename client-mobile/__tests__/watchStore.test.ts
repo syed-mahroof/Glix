@@ -529,4 +529,12 @@ describe('stats fetches send the viewer time zone (audit P2 #13)', () => {
     }
     expect(api.get).toHaveBeenCalledTimes(3);
   });
+
+  it('fetchYearReview does not ask for the End Credits accent colour', async () => {
+    (api.get as jest.Mock).mockResolvedValueOnce({ data: { year: 2026 } });
+    await useWatchStore.getState().fetchYearReview(2026);
+    const call = (api.get as jest.Mock).mock.calls.at(-1)!;
+    expect(call[0]).toBe('/analytics/year-review/');
+    expect(call[1].params).not.toHaveProperty('accent');
+  });
 });

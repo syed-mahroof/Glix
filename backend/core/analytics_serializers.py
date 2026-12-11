@@ -235,6 +235,8 @@ class YearReviewSerializer(serializers.Serializer):
     top_genres = serializers.ListField(child=serializers.DictField())
     # Watches per local hour of day (0-23), for the End Credits "prime time".
     hour_counts = serializers.ListField(child=serializers.IntegerField())
+    # Only present for ?accent=1 (End Credits personal tint); may be null. No allow_null: DRF returns None for a missing key when allow_null is set, which would add the key.
+    accent_color = serializers.CharField(required=False)
 
 
 class MonthlySummaryItemSerializer(serializers.Serializer):

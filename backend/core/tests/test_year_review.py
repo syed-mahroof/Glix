@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from unittest.mock import patch
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -136,3 +138,26 @@ def test_year_review_has_backdrops_and_local_hour_buckets(user):
     client = APIClient()
     client.force_authenticate(user)
     assert len(client.get(reverse("analytics-year-review"), {"year": year}).data["hour_counts"]) == 24
+
+
+def test_year_review_accent_color_only_with_accent_flag(user):
+    year = timezone.now().year - 1
+    show, episode = show_with_episode(8101)
+    show.poster_path = "/top.jpg"
+    show.save()
+    WatchState.objects.create(user=user, episode=episode, watched_at=datetime(year, 4, 10, 12, tzinfo=dt_timezone.utc))
+    client = APIClient()
+    client.force_authenticate(user)
+    url = reverse("analytics-year-review")
+    with patch("core.poster_color.dominant_color", return_value="#3a6ea5") as dom:
+        plain = client.get(url, {"year": year})
+        assert plain.status_code == 200 and "accent_color" not in plain.data
+        assert dom.call_count == 0
+        with_accent = client.get(url, {"year": year, "accent": "1"})
+        assert with_accent.data["accent_color"] == "#3a6ea5"
+        dom.assert_called_once_with("/top.jpg")
+    empty = get_user_model().objects.create_user(username="no-watches")
+    client.force_authenticate(empty)
+    with patch("core.poster_color.dominant_color") as dom:
+        assert client.get(url, {"year": year, "accent": "1"}).data["accent_color"] is None
+        dom.assert_not_called()

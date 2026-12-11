@@ -1324,7 +1324,7 @@ class AnalyticsYearReviewView(APIView):
                 raise ValueError
         except (ValueError, TypeError, ZoneInfoNotFoundError):
             return Response({"detail": "Choose a valid year and time zone."}, status=400)
-        return Response(YearReviewSerializer(build_year_review(request.user, year, zone)).data)
+        return Response(YearReviewSerializer(build_year_review(request.user, year, zone, accent=request.query_params.get("accent") == "1")).data)
 
 
 class AnalyticsMonthlySummaryView(APIView):

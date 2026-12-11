@@ -21,6 +21,10 @@ export function useEndCreditsSeason(): number | null {
     });
     return () => sub.remove();
   }, []);
+  // Out of season the personal-tint reviews must not linger in memory.
+  useEffect(() => {
+    if (year == null) cache.clear();
+  }, [year]);
   return year;
 }
 
@@ -35,7 +39,7 @@ function load(year: number, after: number): Promise<YearReview> {
   if (hit && hit.at >= after) return hit.promise;
   let timezone = 'UTC';
   try { timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* UTC fallback */ }
-  const promise = api.get<YearReview>('/analytics/year-review/', { params: { year, timezone } }).then((r) => r.data);
+  const promise = api.get<YearReview>('/analytics/year-review/', { params: { year, timezone, accent: 1 } }).then((r) => r.data);
   cache.set(year, { at: Date.now(), promise });
   promise.catch(() => cache.delete(year));
   return promise;

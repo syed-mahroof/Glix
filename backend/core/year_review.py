@@ -17,7 +17,7 @@ from core.models import (CachedEpisode, CachedShow, EpisodeInteraction, MovieRev
                          WatchState)
 
 
-def build_year_review(user, year, zone):
+def build_year_review(user, year, zone, accent=False):
     now = timezone.now()
     start = datetime(year, 1, 1, tzinfo=zone)
     end = datetime(year + 1, 1, 1, tzinfo=zone)
@@ -136,7 +136,7 @@ def build_year_review(user, year, zone):
         episode__watch_states__watched_at__lte=now).exclude(mvp_character_name="").order_by()
     actor = actors.values("mvp_character_name").annotate(c=Count("pk")).order_by("-c", "mvp_character_name").first()
     ratings = [i["rating"] for i in library.values() if i["rating"] is not None]
-    return {
+    review = {
         "year": year, "timezone": str(zone), "is_year_to_date": year == now.astimezone(zone).year,
         "available_years": sorted(available_years, reverse=True), "hours_watched": round(total_minutes / 60, 1),
         "series_hours": round(series_minutes / 60, 1), "movie_hours": round(movie_minutes / 60, 1),
@@ -156,3 +156,8 @@ def build_year_review(user, year, zone):
         "top_genres": [{"genre": g, "count": c} for g, c in genres.most_common(5)], "months": months,
         "hour_counts": hour_counts, "rated_titles": len(ratings), "average_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
     }
+    if accent:
+        from core.poster_color import dominant_color
+        top = shows[0] if shows else (movies[0] if movies else None)
+        review["accent_color"] = dominant_color(top["poster_path"]) if top else None
+    return review
