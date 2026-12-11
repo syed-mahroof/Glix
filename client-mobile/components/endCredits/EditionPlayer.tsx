@@ -21,6 +21,7 @@ export const EDITION_COMPONENTS: Registry = {
   rollcredits: lazy(() => import('./rollcredits/RollCreditsEdition')),
   marquee: lazy(() => import('./marquee/MarqueeEdition')),
   channel: lazy(() => import('./channel/ChannelEdition')),
+  aurora: lazy(() => import('./aurora/AuroraEdition')),
 };
 
 

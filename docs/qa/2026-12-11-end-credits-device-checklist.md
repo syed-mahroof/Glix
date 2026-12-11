@@ -93,3 +93,16 @@ Open `watchtracker://end-credits?edition=channel&look=0&sample=1` (then `look=1`
 - [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, bursts, bars and OSD text are not read.
 - [ ] Background the app / open another screen: bars and jitter stop.
 - [ ] `watchtracker://end-credits?edition=channel&sample=worst` at the largest font size: long titles are one line with an ellipsis, nothing overlaps.
+
+## 9. Aurora edition (Task 10, 2026-12-11)
+
+Open `watchtracker://end-credits?edition=aurora&look=0&sample=1` (then `look=1`, `look=2`) on a preview build, iOS and Android.
+
+- [ ] All 3 looks (0 Northern, 1 Dusk, 2 Prism) render every card. Northern: lime / teal / violet / blue light on near-black; Dusk: sunset light and sun on plum; Prism: pastel light on pearl with light glass. The lime (look 0) light is the personal tint: try a very light and a very dark poster colour.
+- [ ] Free scroll: the hero drifts away in parallax, the glass "End Credits · year" bar fades in once you are past the hero, each section rises in when it comes into view. No haptic while scrolling.
+- [ ] Lights drift slowly (15-20 s per swing) with no flicker; they stop when you open another screen or background the app.
+- [ ] Glass: iOS shows a real frosted blur; Android shows the plain dark translucent fill (no blur) and text stays readable over the brightest light. Scrolling stays smooth on a mid-range Android phone.
+- [ ] Finale: lime title (Dusk amber, Prism violet) is readable on the glass; "Share" opens the sheet with a 9:16 image in the look (vol label, year, hours, type, tint light). "Full breakdown" opens the breakdown. Buttons clear the home indicator (also on 360 x 640).
+- [ ] Reduce Motion: lights stay still, no parallax, no tilt, ring and bars are full, no rise-ins.
+- [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous work, the finale buttons are reachable, lights and the title bar are not read.
+- [ ] `watchtracker://end-credits?edition=aurora&sample=worst` at the largest font size: long titles are one line, nothing overlaps.

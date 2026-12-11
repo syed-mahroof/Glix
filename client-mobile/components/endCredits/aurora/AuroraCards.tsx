@@ -1,0 +1,188 @@
+// Aurora cards: one glass section per card over the drifting light.
+// Mocked: intro (hero), time (stat glass + split bar), topShow (tilting poster + ring), finale.
+// Unmocked cards (topShows, movies, bigScreen, taste, rhythm, type) each get one glass section.
+import { Image } from 'expo-image';
+import React, { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { cancelAnimation, Easing, useAnimatedProps, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
+import Svg, { Circle } from 'react-native-svg';
+
+import { daysAndHours, primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
+import type { TheaterYear } from '../../../store/listsStore';
+import type { YearReview } from '../../../store/watchStore';
+import { X_DOTS_BOTTOM } from '../EditionChrome';
+import { AuroraFinale } from './AuroraFinale';
+import { Glass, Page, Rise, useAu } from './auroraUi';
+
+export interface CardProps { r: YearReview; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean }
+export const TMDB = 'https://image.tmdb.org/t/p/w342';
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+const hoursOf = (min: number) => Math.round(min / 60);
+
+/** 0 -> 1 once the card is active (instant under Reduce Motion). */
+function useFill(delay: number, ms: number) {
+  const { active, reduce } = useAu();
+  const v = useSharedValue(reduce ? 1 : 0);
+  useEffect(() => {
+    if (!active) return;
+    if (reduce) { v.value = 1; return; }
+    v.value = 0;
+    v.value = withDelay(delay, withTiming(1, { duration: ms, easing: Easing.out(Easing.cubic) }));
+    return () => { cancelAnimation(v); v.value = 1; };
+  }, [active, reduce, delay, ms, v]);
+  return v;
+}
+
+export function Txt({ text, size, weight = '600', color, style, op = 1 }: { text: string; size: number; weight?: '200' | '600'; color?: string; style?: object; op?: number }) {
+  const { pal } = useAu();
+  return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={[{ fontSize: size, fontWeight: weight, color: color ?? pal.ink, opacity: op }, style]}>{text}</Text>;
+}
+const Kick = ({ text }: { text: string }) => <Txt text={text} size={11} op={0.7} style={styles.k} />;
+
+function Intro({ r }: CardProps) {
+  const { pal } = useAu();
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <View style={[styles.hero, { bottom: bottom + X_DOTS_BOTTOM + 60 }]}>
+      <Rise delay={100}><Txt text={String(r.year)} size={118} weight="200" style={{ letterSpacing: -7 }} /></Rise>
+      <Rise delay={600}><Txt text="Your year, in light." size={26} style={{ letterSpacing: -0.6, marginTop: 6 }} /></Rise>
+      <Rise delay={1300}><Text style={{ fontSize: 13, lineHeight: 20, color: pal.ink, opacity: 0.7, marginTop: 10 }}>Every story you let in this year, softly replayed.</Text></Rise>
+    </View>
+  );
+}
+
+function Time({ r }: CardProps) {
+  const { pal } = useAu();
+  const h = Math.round(r.hours_watched || 0);
+  const s = r.series_hours ?? 0, m = r.movie_hours ?? 0;
+  const pct = s + m > 0 ? Math.round((s / (s + m)) * 100) : null;
+  const fill = useFill(1000, 1400);
+  const a = useAnimatedStyle(() => ({ width: `${fill.value * (pct ?? 0)}%` }));
+  const b = useAnimatedStyle(() => ({ width: `${fill.value * (100 - (pct ?? 0))}%` }));
+  return (
+    <Page>
+      <Rise delay={150}>
+        <Glass>
+          <Kick text="TIME WITH STORIES" />
+          <Txt text={h.toLocaleString('en-US')} size={112} weight="200" style={{ letterSpacing: -6, marginTop: 10 }} />
+          <Txt text={`${h === 1 ? 'hour' : 'hours'} · ${daysAndHours(h)}`} size={18} />
+          {pct != null ? (
+            <>
+              <View style={[styles.split, { backgroundColor: pal.ink === '#ffffff' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.08)' }]}>
+                <Animated.View style={[{ backgroundColor: pal.accent }, a]} /><Animated.View style={[{ backgroundColor: pal.accent2 }, b]} />
+              </View>
+              <View style={styles.lg}><Txt text={`Series ${pct}%`} size={12} op={0.75} /><Txt text={`Films ${100 - pct}%`} size={12} op={0.75} style={{ textAlign: 'right' }} /></View>
+            </>
+          ) : null}
+        </Glass>
+      </Rise>
+    </Page>
+  );
+}
+
+function Tilt({ children }: { children: React.ReactNode }) {
+  const { active, reduce } = useAu();
+  const v = useSharedValue(0);
+  useEffect(() => {
+    if (!active || reduce) return;
+    v.value = withRepeat(withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.quad) }), -1, true);
+    return () => { cancelAnimation(v); v.value = 0; };
+  }, [active, reduce, v]);
+  const st = useAnimatedStyle(() => ({ transform: [{ perspective: 900 }, { rotateY: `${-14 + v.value * 28}deg` }, { rotateX: `${6 - v.value * 10}deg` }] }));
+  return <Animated.View style={[styles.poster, st]}>{children}</Animated.View>;
+}
+
+function Ring({ pct }: { pct: number }) {
+  const { pal } = useAu();
+  const fill = useFill(1000, 1800);
+  const props = useAnimatedProps(() => ({ strokeDashoffset: 301.6 * (1 - fill.value * pct / 100) }));
+  return (
+    <View style={styles.ring}>
+      <Svg width={110} height={110} viewBox="0 0 110 110">
+        <Circle cx={55} cy={55} r={48} fill="none" stroke={pal.ink === '#ffffff' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.1)'} strokeWidth={9} />
+        <AnimatedCircle cx={55} cy={55} r={48} fill="none" stroke={pal.accent} strokeWidth={9} strokeLinecap="round" strokeDasharray="301.6" animatedProps={props} transform="rotate(-90 55 55)" />
+      </Svg>
+      <View style={styles.ringTxt}><Txt text={`${pct}%`} size={22} /></View>
+    </View>
+  );
+}
+
+function TopShow({ r }: CardProps) {
+  const { tint } = useAu();
+  const lead = r.top_shows[0] ?? r.most_watched_show;
+  const shows = r.watched_shows ?? [];
+  const mine = lead && shows.find((s) => s.tmdb_id === lead.tmdb_id);
+  const total = shows.reduce((a, s) => a + s.minutes_watched, 0);
+  const pct = mine && total > 0 ? Math.round((mine.minutes_watched / total) * 100) : null;
+  if (!lead) return <Page><Rise><Glass><Kick text="NO TOP SHOW THIS YEAR" /></Glass></Rise></Page>;
+  return (
+    <Page>
+      <Rise delay={100} style={styles.stage}>
+        <Tilt>
+          {lead.poster_path ? <Image source={{ uri: `${TMDB}${lead.poster_path}` }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} />}
+        </Tilt>
+      </Rise>
+      <Rise delay={500}>
+        <Glass style={styles.ringGlass}>
+          {pct != null ? <Ring pct={pct} /> : null}
+          <View style={{ flex: 1 }}>
+            <Txt text={lead.title} size={19} style={{ letterSpacing: -0.4 }} />
+            <Text numberOfLines={3} style={styles.sub}>{`Your #1.${pct != null ? ` ${pct}% of all your series time,` : ''} ${plural(lead.episodes_watched, 'episode')}.`}</Text>
+          </View>
+        </Glass>
+      </Rise>
+    </Page>
+  );
+}
+
+/** One glass section: kicker, a big line and up to four supporting rows. */
+function Section({ kick, big, rows = [], note }: { kick: string; big: string; rows?: (string | null | undefined | false)[]; note?: string }) {
+  const { pal } = useAu();
+  return (
+    <Page>
+      <Rise delay={150}>
+        <Glass>
+          <Kick text={kick} />
+          <Txt text={big} size={34} style={{ letterSpacing: -0.8, marginTop: 10 }} />
+          {note ? <Text style={[styles.sub, { color: pal.ink, marginTop: 8 }]}>{note}</Text> : null}
+          <View style={{ marginTop: 12, gap: 6 }}>
+            {rows.filter((x): x is string => !!x).map((x) => <Txt key={x} text={x} size={16} op={0.85} />)}
+          </View>
+        </Glass>
+      </Rise>
+    </Page>
+  );
+}
+
+const CARDS: Record<CreditCard, (p: CardProps) => React.ReactElement> = {
+  intro: Intro, time: Time, topShow: TopShow,
+  topShows: ({ r }) => <Section kick="THE REST OF THE CAST" big={r.top_shows[1]?.title ?? 'Just one star'} rows={r.top_shows.slice(2, 5).map((s) => s.title)} />,
+  movies: ({ r }) => {
+    const list = (r.top_movies?.length ? r.top_movies : r.watched_movies ?? []).slice(0, 4);
+    return <Section kick="FILMS" big={plural(r.movies_watched ?? 0, 'film')} rows={list.map((m) => m.title)} />;
+  },
+  bigScreen: ({ theater }) => {
+    const s = theater?.stats;
+    return <Section kick="BIG SCREEN" big={plural(s?.visits ?? 0, 'trip')} rows={[`${plural(s?.films ?? 0, 'film')}`, s?.minutes ? `${plural(hoursOf(s.minutes), 'hour')} in the dark` : null, s?.favorite_weekday ? `Favourite night: ${s.favorite_weekday}` : null]} />;
+  },
+  taste: ({ r }) => <Section kick="YOUR GENRE" big={r.top_genres[0]?.genre ?? r.favorite_genre ?? 'Genre-less'} rows={r.top_genres.slice(1, 5).map((g) => g.genre)} />,
+  rhythm: ({ r }) => <Section kick="YOUR RHYTHM" big={primeTime(r.hour_counts) ?? 'Any hour'} rows={[r.biggest_month && `Biggest month: ${r.biggest_month}`, r.longest_streak > 1 && `${r.longest_streak} days straight`, (r.active_days ?? 0) > 0 && plural(r.active_days ?? 0, 'active day')]} />,
+  type: ({ r }) => { const w = watcherType(r); return <Section kick="YOUR TYPE" big={w.title} note={w.blurb} />; },
+  finale: (p) => <AuroraFinale r={p.r} onBreakdown={p.onBreakdown} onShare={p.onShare} sharing={p.sharing} />,
+};
+export const AuroraCard = ({ kind, ...p }: CardProps & { kind: CreditCard }) => CARDS[kind](p);
+
+const styles = StyleSheet.create({
+  hero: { position: 'absolute', left: 24, right: 24 },
+  k: { letterSpacing: 3 },
+  split: { height: 8, borderRadius: 4, overflow: 'hidden', flexDirection: 'row', marginTop: 18, marginBottom: 8 },
+  lg: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  stage: { alignItems: 'center', marginBottom: 18 },
+  poster: { width: 180, height: 270, borderRadius: 18, overflow: 'hidden' },
+  ringGlass: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16 },
+  ring: { width: 110, height: 110 },
+  ringTxt: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  sub: { fontSize: 12, lineHeight: 17, opacity: 0.7, marginTop: 3, color: '#fff' },
+});
