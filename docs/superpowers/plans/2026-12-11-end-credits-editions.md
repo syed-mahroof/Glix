@@ -249,7 +249,7 @@ Behaviour: `tint` is set to `'#3a6ea5'` until Task 11. With no component registe
 - [ ] **Step 2:** Run `npx jest __tests__/terrainContours.test.ts`. Expected: FAIL.
 - [ ] **Step 3:** Install Skia with `npx expo install @shopify/react-native-skia`. Port `sampleField`, `contourSegments` and `TG` from the mockup's `Terrain` class. Build `TerrainCanvas` and render one card (`time`) in `EditionPlayer` under the preview override.
 - [ ] **Step 4:** Run the jest file: PASS. Run `npm run typecheck`: clean.
-- [ ] **Step 5 (GATE, the user runs this):** Make an internal or preview build with `EXPO_PUBLIC_END_CREDITS_PREVIEW=1` and write the device checklist `docs/qa/2026-12-11-end-credits-device-checklist.md`. Its first item: open `glix://end-credits?edition=terrain&sample=1` on a mid-range Android and an iPhone with the perf monitor on; it must hold 60 fps for 30 s while dragging.
+- [ ] **Step 5 (GATE, the user runs this):** Make an internal or preview build with `EXPO_PUBLIC_END_CREDITS_PREVIEW=1` and write the device checklist `docs/qa/2026-12-11-end-credits-device-checklist.md`. Its first item: open `watchtracker://end-credits?edition=terrain&sample=1` on a mid-range Android and an iPhone with the perf monitor on; it must hold 60 fps for 30 s while dragging.
   - If it misses, step down in this order and re-measure after each step:
     1. `TERRAIN_CELL` 7→9→11 and `TERRAIN_LEVELS` 30→24.
     2. Recompute contours every other frame.
