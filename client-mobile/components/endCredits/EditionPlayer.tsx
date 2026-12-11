@@ -16,6 +16,7 @@ type Registry = Partial<Record<Edition, React.LazyExoticComponent<React.Componen
 
 export const EDITION_COMPONENTS: Registry = {
   terrain: lazy(() => import('./terrain/TerrainEdition')),
+  mixtape: lazy(() => import('./mixtape/MixtapeEdition')),
 };
 
 // ponytail: constant until Task 11 derives it from the user's accent.

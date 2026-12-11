@@ -39,3 +39,17 @@ Open `watchtracker://end-credits?edition=terrain&look=0&sample=1` (then `look=1`
 - [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous card actions work, dots read "Card n of N", the label is announced on change, no auto-advance.
 - [ ] Largest font size with `watchtracker://end-credits?edition=terrain&sample=worst`: long title is one line with an ellipsis, nothing overlaps, buttons never wrap.
 - [ ] Background the app / open another screen: map and pulse rings stop (no CPU use).
+
+## 5. Mixtape edition (Task 6, 2026-12-11)
+
+Open `watchtracker://end-credits?edition=mixtape&look=0&sample=1` (then `look=1`, `look=2`) on a preview build.
+
+- [ ] All 3 looks (0 Original, 1 B-Side, 2 Remix) render every card. Card change: circle wipe from the bottom-left (Original), tape-slide from the right (B-Side), shutter from the middle (Remix); the outgoing card stays visible underneath, no blank flash.
+- [ ] Archivo Black shows on the type (a brief app-font moment on first open is fine); nothing is blocked while it loads.
+- [ ] #1 card: kinetic rows slide behind the poster drop and "#1" sticker; the white title and small line stay readable over the tint with `watchtracker://end-credits?edition=mixtape&look=0&sample=1` and a very light poster colour (scrim + dark overlay).
+- [ ] Tap right = next, tap left third = back, hold pauses (bar stops), auto-advance 6.5 s, stops on the finale. Vol label top-left, close top-right (44 pt), neither covers the bars.
+- [ ] Share: finale "Share" opens the sheet with a 9:16 image in the look (vol label, hours, #1 title, tint chip). "Full breakdown" opens the breakdown. Buttons are one line.
+- [ ] Reduce Motion: no wipe, no rising lines or pops, no spinning burst / blobs / rows; text appears at once.
+- [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, kinetic rows and blobs are not read.
+- [ ] `watchtracker://end-credits?edition=mixtape&sample=worst` at the largest font size: titles stay on one line with an ellipsis, nothing overlaps, bottom content clears the home indicator.
+- [ ] Background the app / open another screen: burst, blobs and rows stop.
