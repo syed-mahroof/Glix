@@ -16,6 +16,7 @@ jest.mock('expo-linear-gradient', () => ({ LinearGradient: require('react-native
 jest.mock('../lib/useEditionFont', () => ({ useEditionFont: () => true }));
 
 import ChannelEdition from '../components/endCredits/channel/ChannelEdition';
+import { claimBurst } from '../components/endCredits/channel/channelUi';
 import { BURST_MS, JITTER_PERIOD_MS } from '../components/endCredits/channel/channelLook';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
@@ -113,5 +114,37 @@ describe('small screen (375 x 667)', () => {
     const st = StyleSheet.flatten(node.props.style);
     expect(st.bottom).toBeGreaterThan(0);
     expect(st.top).toBeUndefined();
+  });
+});
+
+describe('fix round 1', () => {
+  it('WORST_CASE (no hour data) never shows an invented 11 PM and the guide header is just TONIGHT', async () => {
+    const cards = creditCards(WORST_CASE_REVIEW, 0);
+    await mount(WORST_CASE_REVIEW);
+    for (let i = 0; i < cards.length; i++) {
+      await goTo(i, cards.length);
+      expect(screen.queryByText(/11 PM/i, hidden)).toBeNull();
+    }
+  });
+  it('burst lockout: two activations 100 ms apart start one burst; one 350 ms later starts another', () => {
+    jest.useFakeTimers();
+    jest.advanceTimersByTime(10000);
+    expect(claimBurst()).toBe(true);
+    jest.advanceTimersByTime(100);
+    expect(claimBurst()).toBe(false);
+    jest.advanceTimersByTime(250);
+    expect(claimBurst()).toBe(true);
+    jest.useRealTimers();
+  });
+  it('Teletext header and VHS stamp are decorative', async () => {
+    await mount(SAMPLE_REVIEW, 2);
+    const ttx = screen.getAllByTestId('ch-ttx', hidden)[0];
+    expect(ttx.props.accessibilityElementsHidden).toBe(true);
+    expect(ttx.props.importantForAccessibility).toBe('no-hide-descendants');
+    await act(async () => { screen.unmount(); });
+    await mount(SAMPLE_REVIEW, 1);
+    const stamp = screen.getAllByText(/DEC 31 2026 11:59 PM/, hidden)[0];
+    expect(stamp.props.accessibilityElementsHidden).toBe(true);
+    expect(stamp.props.importantForAccessibility).toBe('no-hide-descendants');
   });
 });

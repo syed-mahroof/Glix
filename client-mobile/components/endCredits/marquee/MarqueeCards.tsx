@@ -11,6 +11,9 @@ import { bebas, Body, Flap, Letterboard, Note, Rise, Scene, Sign, useMq } from '
 
 export interface CardProps { r: YearReview; tint: string; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean }
 const up = (s: string) => s.toUpperCase();
+const mon = (m: string | null | undefined) => (m ? up(m.slice(0, 3)) : '—'); // a full month name never fits a flap row
+/** Largest tile size (max 28) at which `len` tiles fit the value column; never truncates the text. */
+const flapSize = (len: number) => Math.max(12, Math.min(28, Math.floor((135 / Math.max(1, len) - 3) / 0.66)));
 const hoursOf = (m?: number) => (m == null ? '' : ` · ${Math.round(m / 60)} H`);
 
 function Intro({ r }: CardProps) {
@@ -41,7 +44,7 @@ function Board({ head, rows, note }: { head: string; rows: [string, string][]; n
           {rows.map(([k, v], i) => (
             <Rise key={k} delay={150 + i * 120} style={[styles.row, { borderBottomColor: pal.boardLine, borderBottomWidth: i === rows.length - 1 ? 0 : 1 }]}>
               <Text numberOfLines={1} style={[styles.k, { color: '#999' }]}>{k}</Text>
-              <Flap text={up(v).slice(0, 8)} size={28} />
+              <Flap text={up(v)} size={flapSize(v.length)} />
             </Rise>
           ))}
         </View>
@@ -87,7 +90,7 @@ export function MarqueeCard({ kind, ...p }: CardProps & { kind: CreditCard }) {
     case 'bigScreen': return <Board head="THE BIG SCREEN" rows={[['THEATER TRIPS', String(theater?.stats?.visits ?? 0)]]} />;
     case 'taste': return <Boarded head="GENRE" rows={['NOW SHOWING', ...ranked(r.top_genres.slice(0, 5).map((g) => g.genre))]} />;
     case 'rhythm':
-      return <Board head="SHOWTIMES" rows={[['PEAK SHOW', primeTime(r.hour_counts) ?? '—'], ['BUSIEST MONTH', r.biggest_month ?? '—'], ['LONGEST STREAK', `${r.longest_streak ?? 0} DAYS`], ['ACTIVE DAYS', String(r.active_days ?? '—')]]} />;
+      return <Board head="SHOWTIMES" rows={[['PEAK SHOW', primeTime(r.hour_counts) ?? '—'], ['BUSIEST MONTH', mon(r.biggest_month)], ['LONGEST STREAK', `${r.longest_streak ?? 0} DAYS`], ['ACTIVE DAYS', String(r.active_days ?? '—')]]} />;
     case 'type': {
       const w = watcherType(r);
       return <Boarded head="YOUR BILLING" rows={['YOU ARE', up(w.title), ...w.facts.map(up)]} note={w.blurb} />;

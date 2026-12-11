@@ -1,11 +1,14 @@
 // Paging shell (HeroCarousel-style native paging) with pill dots.
 import React, { useRef } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
 
 import { CardA11y, PageDots, X_DOTS_BOTTOM, Y_DOTS_RIGHT } from '../EditionChrome';
 import { isFinale, type ShellProps } from './types';
 import { useCardChange, useShellState, windowOf } from './useCardChange';
+
+/** Card step as a fraction of the width when `peek` is on (the next card shows at the edge). */
+export const PEEK_STEP = 0.88;
 
 const X_GUTTER = X_DOTS_BOTTOM + 16; // dots sit below the card
 const Y_GUTTER = Y_DOTS_RIGHT + 16 + 8; // dots sit right of the card
@@ -16,11 +19,10 @@ export default function PagerShell({ cards, renderCard, labelFor, interactive = 
   const x = axis === 'x';
   const w = x ? width : width - Y_GUTTER;
   const h = x ? height - X_GUTTER : height;
-  const step = (x ? w : h) * (peek ? 0.88 : 1);
+  const step = (x ? w : h) * (peek ? PEEK_STEP : 1);
   const ref = useRef<ScrollView>(null);
   // Optional: feeds the scroll offset (x or y, per axis) to the edition on the UI thread, for neighbour tilt/scale. Absent = plain ScrollView as before.
-  const own = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((e) => { (scrollOffset ?? own).value = x ? e.contentOffset.x : e.contentOffset.y; });
+  const onScroll = useAnimatedScrollHandler((e) => { if (scrollOffset) scrollOffset.value = x ? e.contentOffset.x : e.contentOffset.y; });
   const Scroller: typeof ScrollView = scrollOffset ? (Animated.ScrollView as unknown as typeof ScrollView) : ScrollView;
   useCardChange(s.index, labelFor(cards[s.index]));
 

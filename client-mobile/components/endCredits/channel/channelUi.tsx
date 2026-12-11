@@ -17,13 +17,22 @@ export const vt = (font: string | undefined, size: number, extra?: TextStyle): T
 
 const NOISE = Array.from({ length: 22 }, (_, i) => ({ w: 20 + ((i * 37) % 80), g: 90 + ((i * 53) % 150), t: (i * 100) / 22 }));
 
+// No burst within BURST_LOCKOUT_MS of the previous one (any card), so rapid dot taps stay under 3 flashes per second.
+const BURST_LOCKOUT_MS = 350;
+let lastBurstAt = -Infinity;
+export function claimBurst(now = Date.now()): boolean {
+  if (now - lastBurstAt < BURST_LOCKOUT_MS) return false;
+  lastBurstAt = now;
+  return true;
+}
+
 /** Static burst: one grey-noise fade-out over BURST_MS when the card becomes active. Decorative; absent under Reduce Motion. */
 function Burst() {
   const { active } = useCh();
   const o = useSharedValue(0);
   const prev = useRef(active);
   useEffect(() => {
-    if (active && !prev.current) { o.value = 0.6; o.value = withTiming(0, { duration: BURST_MS, easing: Easing.out(Easing.quad) }); }
+    if (active && !prev.current && claimBurst()) { o.value = 0.6; o.value = withTiming(0, { duration: BURST_MS, easing: Easing.out(Easing.quad) }); }
     prev.current = active;
   }, [active, o]);
   const style = useAnimatedStyle(() => ({ opacity: o.value }));
@@ -61,7 +70,7 @@ export function Scene({ ch, children }: { ch: number; children?: React.ReactNode
       <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.7)', 'transparent', 'transparent', 'rgba(0,0,0,0.7)']} locations={[0, 0.18, 0.82, 1]} style={StyleSheet.absoluteFill} />
       {look === 2 ? (
         <>
-          <Text testID="ch-ttx" numberOfLines={1} style={[vt(font, 20, { color: '#ffff00', backgroundColor: '#000', position: 'absolute', left: 14, right: 14, top: top + 60 })]}>P100 GLIX 100 DEC31</Text>
+          <Text testID="ch-ttx" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" numberOfLines={1} style={[vt(font, 20, { color: '#ffff00', backgroundColor: '#000', position: 'absolute', left: 14, right: 14, top: top + 60 })]}>P100 GLIX 100 DEC31</Text>
           <View pointerEvents="none" style={[styles.strip, { bottom: 0 }]}>{['#f00', '#0f0', '#ff0', '#00f', '#f0f', '#0ff', '#fff'].map((c) => <View key={c} style={{ flex: 1, backgroundColor: c }} />)}</View>
         </>
       ) : (
@@ -74,7 +83,7 @@ export function Scene({ ch, children }: { ch: number; children?: React.ReactNode
       )}
       {look === 1 ? (
         <>
-          <Text style={[vt(font, 22, { color: '#fff', position: 'absolute', left: 18, top: top + 58 }), styles.stampShadow]}>{`DEC 31 ${year} 11:59 PM`}</Text>
+          <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[vt(font, 22, { color: '#fff', position: 'absolute', left: 18, top: top + 58 }), styles.stampShadow]}>{`DEC 31 ${year} 11:59 PM`}</Text>
           {reduce ? null : <Roller testID="ch-vhs" from={height * 0.86} to={height * 0.93} ms={TRACK_MS} reverse style={styles.vhs} />}
         </>
       ) : null}

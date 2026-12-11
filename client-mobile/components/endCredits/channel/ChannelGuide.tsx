@@ -11,7 +11,7 @@ const hourName = (h: number) => `${((h % 12) || 12)} ${h < 12 ? 'AM' : 'PM'}`;
 
 export interface GuideRow { time: string; title: string; sub: string; hot?: boolean }
 
-/** Up to 3 shows before the #1 show, 3 after (then films), times counted around the peak hour (11 PM if unknown). */
+/** Up to 3 shows before the #1 show, 3 after (then films), times counted around the peak hour. No hour data: no times at all (never invented). */
 export function guideRows(r: YearReview): GuideRow[] {
   const mins = new Map((r.watched_shows ?? []).map((s) => [s.tmdb_id, s.minutes_watched]));
   const lead = r.top_shows[0] ?? r.most_watched_show;
@@ -21,8 +21,9 @@ export function guideRows(r: YearReview): GuideRow[] {
   const after: { title: string; sub: string }[] = others.slice(3, 6).map((s) => ({ title: s.title, sub: sub(s) }));
   if ((r.movies_watched ?? 0) > 0 && after.length < 3) after.push({ title: 'Movie night', sub: `${r.movies_watched} films total` });
   if (after.length < 3) after.push({ title: 'Off air', sub: '(finally asleep)' });
-  const peak = r.hour_counts?.some((n) => n > 0) ? r.hour_counts.indexOf(Math.max(...r.hour_counts)) : 23;
-  const at = (j: number) => hourName((peak + j + 24) % 24);
+  const known = !!r.hour_counts?.some((n) => n > 0);
+  const peak = known ? r.hour_counts!.indexOf(Math.max(...r.hour_counts!)) : 0;
+  const at = (j: number) => (known ? hourName((peak + j + 24) % 24) : '');
   const hot: GuideRow[] = lead
     ? [{ time: at(0), title: `★ ${lead.title}`, sub: mins.get(lead.tmdb_id) != null ? `${lead.episodes_watched} eps · ${Math.round(mins.get(lead.tmdb_id)! / 60)} h` : `${lead.episodes_watched} eps`, hot: true }]
     : [];
@@ -43,11 +44,11 @@ export function Guide({ r, tint, ch }: { r: YearReview; tint: string; ch: number
         <View style={[styles.gd, { backgroundColor: pal.gdBg, borderColor: pal.gdLine }]}>
           <View style={[styles.hd, { backgroundColor: pal.gdHd }]}>
             <Text numberOfLines={1} style={vt(font, 18, { color: pal.gdHdInk })}>TONIGHT</Text>
-            <Text numberOfLines={1} style={vt(font, 18, { color: pal.gdHdInk })}>{`PRIME TIME ${(prime ?? '11 pm').toUpperCase()}`}</Text>
+            {prime ? <Text numberOfLines={1} style={vt(font, 18, { color: pal.gdHdInk })}>{`PRIME TIME ${prime.toUpperCase()}`}</Text> : null}
           </View>
           {guideRows(r).map((row) => (
-            <View key={row.time + row.title} style={[styles.r, { borderBottomColor: pal.gdRow }]}>
-              <View style={[styles.t, { backgroundColor: pal.gdT }]}><Text numberOfLines={1} style={vt(font, 22, { color: pal.gdTInk })}>{row.time}</Text></View>
+            <View key={row.title} style={[styles.r, { borderBottomColor: pal.gdRow }]}>
+              {row.time ? <View style={[styles.t, { backgroundColor: pal.gdT }]}><Text numberOfLines={1} style={vt(font, 22, { color: pal.gdTInk })}>{row.time}</Text></View> : null}
               <View style={[styles.s, row.hot && { backgroundColor: tint }]}>
                 {row.hot ? <View testID="ch-hot-scrim" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${alpha})` }]} /> : null}
                 <Text testID="ch-guide-title" numberOfLines={1} style={vt(font, 21, { color: row.hot ? '#fff' : pal.gdS })}>{row.title}</Text>

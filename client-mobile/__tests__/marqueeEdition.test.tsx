@@ -3,9 +3,15 @@ import { AppState, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockReduce = false;
+let mockFocused = true;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
 jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => mockReduce }));
-jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => mockFocused }));
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual('react-native-reanimated');
+  const spies: Record<string, unknown> = { withRepeat: jest.fn(actual.withRepeat), cancelAnimation: jest.fn(actual.cancelAnimation) };
+  return new Proxy(actual, { get: (t, k: string) => (k in spies ? spies[k] : t[k]) });
+});
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('lucide-react-native', () => ({ X: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
@@ -15,6 +21,7 @@ jest.mock('expo-image', () => ({ Image: require('react-native').View }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: require('react-native').View }));
 jest.mock('../lib/useEditionFont', () => ({ useEditionFont: () => true }));
 
+import * as Reanimated from 'react-native-reanimated';
 import MarqueeEdition from '../components/endCredits/marquee/MarqueeEdition';
 import { bulbPositions } from '../components/endCredits/marquee/bulbs';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
@@ -23,6 +30,9 @@ import type { YearReview } from '../store/watchStore';
 
 beforeEach(() => {
   mockReduce = false;
+  mockFocused = true;
+  (Reanimated.withRepeat as jest.Mock).mockClear();
+  (Reanimated.cancelAnimation as jest.Mock).mockClear();
   jest.spyOn(require('react-native').AccessibilityInfo, 'isScreenReaderEnabled').mockImplementation(() => Promise.resolve(false));
   jest.spyOn(require('react-native').AccessibilityInfo, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
   jest.spyOn(AppState, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
@@ -136,5 +146,44 @@ describe('small screen (375 x 667)', () => {
     const st = StyleSheet.flatten(node.props.style);
     expect(st.bottom).toBeGreaterThan(0);
     expect(st.top).toBeUndefined();
+  });
+});
+
+const layoutSign = async () => { await act(async () => { fireEvent(screen.getByTestId('mq-sign'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 224, height: 210 } } }); }); };
+
+describe('bulb chase gating', () => {
+  it('runs one shared repeating clock while the card is active', async () => {
+    await mount(SAMPLE_REVIEW);
+    await layoutSign();
+    expect(Reanimated.withRepeat as jest.Mock).toHaveBeenCalledTimes(1);
+  });
+  it('never starts the clock when the screen is inactive', async () => {
+    mockFocused = false;
+    await mount(SAMPLE_REVIEW);
+    await layoutSign();
+    expect(Reanimated.withRepeat as jest.Mock).not.toHaveBeenCalled();
+    expect(Reanimated.cancelAnimation as jest.Mock).toHaveBeenCalled();
+  });
+  it('Reduce Motion: no repeating clock, bulb groups steadily lit', async () => {
+    mockReduce = true;
+    await mount(SAMPLE_REVIEW);
+    await layoutSign();
+    expect(Reanimated.withRepeat as jest.Mock).not.toHaveBeenCalled();
+    const groups = screen.getAllByTestId('mq-bulb-on', hidden);
+    expect(groups).toHaveLength(3);
+    groups.forEach((g) => expect(StyleSheet.flatten(g.props.style).opacity).toBe(1));
+  });
+});
+
+describe('flap values are never truncated', () => {
+  it('shows SEP and 1000 DAYS, not SEPTEMBE or 1000 DAY', async () => {
+    const r = { ...SAMPLE_REVIEW, biggest_month: 'September', longest_streak: 1000 };
+    const cards = creditCards(r, 0);
+    await mount(r);
+    await goTo(cards.indexOf('rhythm'), cards.length);
+    const labels = screen.getAllByTestId('mq-flap', hidden).map((f) => f.props.accessibilityLabel);
+    expect(labels).toContain('SEP');
+    expect(labels).toContain('1000 DAYS');
+    expect(labels.some((l: string) => /SEPTEMBE|1000 DAY$/.test(l))).toBe(false);
   });
 });

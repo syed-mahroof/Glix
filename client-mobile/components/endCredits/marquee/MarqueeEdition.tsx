@@ -11,14 +11,12 @@ import { cardLabel } from '../../../lib/endCreditsA11y';
 import { useEditionFont } from '../../../lib/useEditionFont';
 import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
-import PagerShell from '../shells/PagerShell';
+import PagerShell, { PEEK_STEP } from '../shells/PagerShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
 import type { EditionProps } from '../types';
 import { MarqueeCard } from './MarqueeCards';
 import { ShareFrame, useMarqueeShare } from './MarqueeShare';
 import { MqCtx, palFor } from './marqueeUi';
-
-const PEEK = 0.88; // PagerShell's card step with `peek`
 
 /** Neighbouring cards lean away and shrink a little as they slide in; no effect under Reduce Motion. */
 function Tilt({ i, step, scroll, children }: { i: number; step: number; scroll: SharedValue<number>; children: React.ReactNode }) {
@@ -48,7 +46,7 @@ export default function MarqueeEdition({ review: r, theater, year, vol, look, ti
             <MqCtx.Provider value={{ look, pal, font, active, reduce: reduceMotion }}>
               {reduceMotion
                 ? <View testID={`mq-card-${kind}`} style={styles.card}>{body}</View>
-                : <Tilt i={i} step={width * PEEK} scroll={scroll}><View testID={`mq-card-${kind}`} style={styles.fill}>{body}</View></Tilt>}
+                : <Tilt i={i} step={width * PEEK_STEP} scroll={scroll}><View testID={`mq-card-${kind}`} style={styles.fill}>{body}</View></Tilt>}
             </MqCtx.Provider>
           );
         }} />

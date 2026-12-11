@@ -61,7 +61,7 @@ export function Rise({ delay = 0, style, children }: { delay?: number; style?: S
 export function Flap({ text, size, color }: { text: string; size: number; color?: string }) {
   const { pal, font } = useMq();
   return (
-    <View style={styles.flap}>
+    <View testID="mq-flap" accessibilityLabel={text} style={styles.flap}>
       {text.split('').map((c, i) => (
         <View key={i} style={[styles.tile, { width: size * 0.66, height: size * 1.12, backgroundColor: pal.flapBg }]}>
           <Text style={[bebas(font, size, { lineHeight: size * 1.12, color: color ?? pal.flapInk }), styles.tileText]}>{c}</Text>
