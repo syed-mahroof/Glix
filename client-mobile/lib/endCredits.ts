@@ -99,3 +99,61 @@ export function creditCards(r: YearReview, theaterVisits: number): CreditCard[] 
   ];
   return cards.filter((c): c is CreditCard => !!c);
 }
+
+// ---- Yearly edition schedule (pure) ----
+export type Edition = 'terrain' | 'mixtape' | 'rollcredits' | 'marquee' | 'channel' | 'aurora';
+export type EditionOrLegacy = Edition | 'posterwall';
+/** Block 0 order: 2027 = terrain, then one edition per year. */
+export const EDITIONS: readonly Edition[] = ['terrain', 'mixtape', 'rollcredits', 'marquee', 'channel', 'aurora'];
+export const FIRST_EDITION_YEAR = 2027;
+export const LOOK_NAMES: Record<Edition, readonly [string, string, string]> = {
+  terrain: ['Contour', 'Heat', 'Atlas'],
+  mixtape: ['Original', 'B-Side', 'Remix'],
+  rollcredits: ['Premiere', 'Noir', 'Technicolor'],
+  marquee: ['Lobby', 'Drive-in', 'Premiere Night'],
+  channel: ['Broadcast', 'VHS', 'Teletext'],
+  aurora: ['Northern', 'Dusk', 'Prism'],
+};
+
+const N = EDITIONS.length;
+
+function seeded(n: number): () => number {
+  let s = (n * 2654435761) >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const blockCache = new Map<number, number[]>();
+/** Shuffled edition order for block b (b>0), never starting with the previous block's last edition. */
+function blockOrder(b: number): number[] {
+  const hit = blockCache.get(b);
+  if (hit) return hit;
+  const o = EDITIONS.map((_, k) => k);
+  if (b > 0) {
+    const r = seeded(b);
+    for (let i = N - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [o[i], o[j]] = [o[j], o[i]];
+    }
+    if (o[0] === blockOrder(b - 1)[N - 1]) [o[0], o[1]] = [o[1], o[0]];
+  }
+  blockCache.set(b, o);
+  return o;
+}
+
+export function editionFor(year: number): EditionOrLegacy {
+  if (year < FIRST_EDITION_YEAR) return 'posterwall';
+  const i = year - FIRST_EDITION_YEAR;
+  return EDITIONS[blockOrder(Math.floor(i / N))[i % N]];
+}
+
+export function lookFor(year: number): { vol: number; look: 0 | 1 | 2 } {
+  if (year < FIRST_EDITION_YEAR) return { vol: 1, look: 0 };
+  const b = Math.floor((year - FIRST_EDITION_YEAR) / N);
+  return { vol: b + 1, look: (b % 3) as 0 | 1 | 2 };
+}
