@@ -1,6 +1,7 @@
 // Paging shell (HeroCarousel-style native paging) with pill dots.
 import React, { useRef } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedScrollHandler, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 import { CardA11y, PageDots, X_DOTS_BOTTOM, Y_DOTS_RIGHT } from '../EditionChrome';
 import { isFinale, type ShellProps } from './types';
@@ -9,7 +10,7 @@ import { useCardChange, useShellState, windowOf } from './useCardChange';
 const X_GUTTER = X_DOTS_BOTTOM + 16; // dots sit below the card
 const Y_GUTTER = Y_DOTS_RIGHT + 16 + 8; // dots sit right of the card
 
-export default function PagerShell({ cards, renderCard, labelFor, interactive = isFinale, onIndexChange, axis, peek }: ShellProps & { axis: 'x' | 'y'; peek?: boolean }) {
+export default function PagerShell({ cards, renderCard, labelFor, interactive = isFinale, onIndexChange, axis, peek, scrollOffset }: ShellProps & { axis: 'x' | 'y'; peek?: boolean; scrollOffset?: SharedValue<number> }) {
   const s = useShellState(cards.length, onIndexChange);
   const { width, height } = useWindowDimensions();
   const x = axis === 'x';
@@ -17,6 +18,10 @@ export default function PagerShell({ cards, renderCard, labelFor, interactive = 
   const h = x ? height - X_GUTTER : height;
   const step = (x ? w : h) * (peek ? 0.88 : 1);
   const ref = useRef<ScrollView>(null);
+  // Optional: feeds the scroll offset (x or y, per axis) to the edition on the UI thread, for neighbour tilt/scale. Absent = plain ScrollView as before.
+  const own = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => { (scrollOffset ?? own).value = x ? e.contentOffset.x : e.contentOffset.y; });
+  const Scroller: typeof ScrollView = scrollOffset ? (Animated.ScrollView as unknown as typeof ScrollView) : ScrollView;
   useCardChange(s.index, labelFor(cards[s.index]));
 
   const jump = (i: number) => {
@@ -27,8 +32,8 @@ export default function PagerShell({ cards, renderCard, labelFor, interactive = 
   return (
     <View style={styles.root}>
       {/* Native paging keeps a horizontal swipe from fighting vertical scrolls inside cards. */}
-      <ScrollView ref={ref} horizontal={x} pagingEnabled={!peek} snapToInterval={peek ? step : undefined} decelerationRate="fast"
-        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} scrollEventThrottle={16}
+      <Scroller ref={ref} horizontal={x} pagingEnabled={!peek} snapToInterval={peek ? step : undefined} decelerationRate="fast"
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} scrollEventThrottle={16} onScroll={scrollOffset ? (onScroll as any) : undefined}
         style={{ width: w, height: h }}
         onMomentumScrollEnd={(e) => {
           const o = e.nativeEvent.contentOffset;
@@ -47,7 +52,7 @@ export default function PagerShell({ cards, renderCard, labelFor, interactive = 
             </View>
           );
         })}
-      </ScrollView>
+      </Scroller>
       <PageDots count={cards.length} index={s.index} axis={axis} onSelect={jump} />
     </View>
   );

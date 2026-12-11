@@ -169,3 +169,11 @@ it('PagerShell x dots are labelled Card n of N', async () => {
   await mount(shells[1][1]);
   for (const n of [1, 2, 3]) expect(screen.getByLabelText(`Card ${n} of 3`)).toBeTruthy();
 });
+
+it('PagerShell accepts an optional scrollOffset shared value and still renders', async () => {
+  const { makeMutable } = require('react-native-reanimated');
+  const scrollOffset = makeMutable(0);
+  await mount((p) => <PagerShell {...p} axis="x" peek scrollOffset={scrollOffset} />);
+  expect(screen.getByText('card 0 on')).toBeTruthy();
+  expect(screen.getByLabelText('Card 2 of 3')).toBeTruthy();
+});

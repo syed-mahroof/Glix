@@ -67,3 +67,15 @@ Open `watchtracker://end-credits?edition=rollcredits&look=0&sample=1` (then `loo
 - [ ] VoiceOver / TalkBack: no auto-roll, each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, rain / blinds / curtains are not read.
 - [ ] `watchtracker://end-credits?edition=rollcredits&sample=worst`: the long title is one line with an ellipsis, billing is capped at four lines, nothing overlaps.
 - [ ] Background the app / open another screen: rain stops and rolling pauses.
+
+## 7. Box Office edition (Task 8, 2026-12-11)
+
+Open `watchtracker://end-credits?edition=marquee&look=0&sample=1` (then `look=1`, `look=2`) on a preview build.
+
+- [ ] All 3 looks (0 Lobby, 1 Drive-in, 2 Premiere Night) render every card. Lobby: velvet curtain folds and gold bulbs; Drive-in: neon pink bulbs on navy; Premiere Night: black and gold. Bebas Neue shows on the type (a brief app-font moment on first open is fine).
+- [ ] Sideways paged carousel: the next card peeks in, neighbours tilt and shrink a little as they slide (PagerShell `scrollOffset` is the one shell change, approved by the controller; check `scrollTo` from the dots still works with the Animated.ScrollView), pill dots widen, one haptic tick per snap (not two). Dots sit below the cards.
+- [ ] Sign card: bulbs run round the frame with one on every corner, chasing in three phases; the chase stops when the card is not on screen or the app is backgrounded. No flicker faster than about 1 Hz per bulb.
+- [ ] Ticket: top stripe is the personal tint (try a very light and a very dark poster colour). Share opens the sheet with a 9:16 image in the look (vol label, NOW SHOWING, hours, #1 title, tint chip). "Full breakdown" opens the breakdown. Both labels stay on one line.
+- [ ] Reduce Motion: bulbs stay steadily lit, no chase, no tilt or scale on neighbours, no rise-ins.
+- [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, bulbs are not read.
+- [ ] `watchtracker://end-credits?edition=marquee&sample=worst` at the largest font size: letterboard rows and titles stay on one line with an ellipsis, nothing overlaps, finale buttons clear the home indicator (also on 360 x 640).
