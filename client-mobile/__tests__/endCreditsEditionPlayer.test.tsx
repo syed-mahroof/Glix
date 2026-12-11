@@ -45,6 +45,11 @@ it('override picks edition and look', async () => {
   await render(<EditionPlayer {...base} year={2026} override={{ edition: 'terrain', look: 1 }} components={{ terrain: Stub }} />);
   expect(await screen.findByText('STUB vol 1 look 1')).toBeTruthy();
 });
+it('passes the review tint (accent_color, else the #1 show fallback)', async () => {
+  const Tinted = React.lazy(async () => ({ default: (p: any) => <Text>{`TINT ${p.tint}`}</Text> }));
+  await render(<EditionPlayer {...base} year={2027} review={{ ...base.review, accent_color: '#123456' }} components={{ terrain: Tinted }} />);
+  expect(await screen.findByText('TINT #123456')).toBeTruthy();
+});
 describe('edition modules stay lazy', () => {
   const fs = require('fs');
   const path = require('path');

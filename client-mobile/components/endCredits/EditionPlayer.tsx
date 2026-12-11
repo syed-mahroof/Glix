@@ -7,6 +7,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import EndCreditsStory from '../EndCreditsStory';
 import { editionFor, lookFor, type Edition } from '../../lib/endCredits';
+import { resolveTint } from '../../lib/endCreditsTint';
 import { useAppTheme } from '../../lib/theme';
 import type { TheaterYear } from '../../store/listsStore';
 import type { YearReview } from '../../store/watchStore';
@@ -20,7 +21,6 @@ export const EDITION_COMPONENTS: Registry = {
 };
 
 // ponytail: constant until Task 11 derives it from the user's accent.
-const TINT = '#3a6ea5';
 
 interface Props {
   review: YearReview;
@@ -41,7 +41,7 @@ export default function EditionPlayer({ review, theater, year, override, onClose
   const { vol, look } = lookFor(year);
   return (
     <Suspense fallback={<View style={styles.center}><ActivityIndicator size="large" color={theme.colors.accentInk} /></View>}>
-      <Edition review={review} theater={theater} year={year} vol={vol} look={override?.look ?? look} tint={TINT} onClose={onClose} onBreakdown={onBreakdown} />
+      <Edition review={review} theater={theater} year={year} vol={vol} look={override?.look ?? look} tint={resolveTint(review)} onClose={onClose} onBreakdown={onBreakdown} />
     </Suspense>
   );
 }
