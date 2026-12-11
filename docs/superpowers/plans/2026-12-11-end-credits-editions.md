@@ -339,7 +339,8 @@ Card-change effects: Late Night plays a static burst plus a haptic; Box Office a
 **Files:**
 - Create: `backend/core/poster_color.py`
 - Modify: `backend/core/year_review.py:155` (add `"accent_color"`)
-- Modify: `client-mobile/store/watchStore.ts` (`YearReview.accent_color?: string | null`)
+- Modify: `client-mobile/store/watchStore.ts` (`YearReview.accent_color?: string | null`), `client-mobile/lib/useEndCredits.ts` (`load()` sends `accent: 1`; clear the module `cache` Map when `useEndCreditsSeason()` turns null)
+- Modify: `backend/core/analytics_views.py` (year-review view: pass `accent=request.query_params.get('accent') == '1'` to `build_year_review`)
 - Modify: `client-mobile/components/endCredits/EditionPlayer.tsx` (`tint = resolveTint(review)`)
 - Test: `backend/core/tests/test_poster_color.py`, extend `backend/core/tests/test_year_review.py`
 
@@ -355,9 +356,10 @@ Card-change effects: Late Night plays a static burst plus a haptic; Box Office a
   - `None` poster → `None`.
   - `requests` raising → `None`.
   - A second call does not call `requests` (mock call count 1).
-  - The year review API includes `accent_color` (hex or null).
+  - The year review API includes `accent_color` (hex or null) only with `?accent=1`. Without it the key is absent and `dominant_color` is never called (mock call count 0). This is how Year in Review and old app builds call it.
+  - Client (jest): `useEndCreditsReview` requests `/analytics/year-review/` with `accent: 1`; Year in Review's `fetchYearReview` does not.
 - [ ] **Step 2:** Run `venv/Scripts/python.exe -m pytest backend/core/tests/test_poster_color.py backend/core/tests/test_year_review.py`. Expected: FAIL.
-- [ ] **Step 3:** Implement `dominant_color` and add `"accent_color": dominant_color(top["poster_path"]) if top else None` with `top = shows[0] if shows else (movies[0] if movies else None)`. On the client, `EditionPlayer` passes `resolveTint(review)`.
+- [ ] **Step 3:** Implement `dominant_color`. `build_year_review(user, year, zone, accent=False)` adds `"accent_color": dominant_color(top["poster_path"]) if top else None` only when `accent` is true with `top = shows[0] if shows else (movies[0] if movies else None)`. On the client, `EditionPlayer` passes `resolveTint(review)`.
 - [ ] **Step 4:** Run pytest (the whole `backend/` suite against the baseline), then `npx jest` and `npm run typecheck`: clean.
 - [ ] **Step 5:** Log; commit `feat(end-credits): personal tint from the #1 poster`.
 
