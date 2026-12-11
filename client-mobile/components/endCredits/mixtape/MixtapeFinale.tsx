@@ -25,7 +25,7 @@ export function MixtapeFinale({ r, onBreakdown, onShare, sharing }: { r: YearRev
   const btn = (text: string, onPress: () => void, solid: boolean, label: string, disabled?: boolean) => (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       style={[styles.btn, solid ? { backgroundColor: SOLID[look] } : { borderColor: block.ink, borderWidth: 2 }]}>
-      <Text numberOfLines={1} style={[display(font, 17, { letterSpacing: -0.3 }), { color: solid ? '#111' : block.ink }]}>{text}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[display(font, 17, { letterSpacing: -0.3 }), { color: solid ? '#111' : block.ink }]}>{text}</Text>
     </Pressable>
   );
   return (

@@ -64,6 +64,14 @@ describe('SAMPLE', () => {
     const glow = screen.getByTestId('rc-glow', hidden);
     expect(glow.children.some((c: any) => StyleSheet.flatten(c.props?.style)?.backgroundColor === '#3a6ea5')).toBe(true);
   });
+  it('Noir rain layer is hidden from accessibility', async () => {
+    await mount(SAMPLE_REVIEW, 1);
+    const walk = (n: any): any[] => [n, ...n.children.filter((c: any) => typeof c !== 'string').flatMap(walk)];
+    const rain = walk(screen.root!).filter((n) => n.props.pointerEvents === 'none' && n.props.accessibilityElementsHidden === true
+      && StyleSheet.flatten(n.props.style)?.opacity === 0.6);
+    expect(rain.length).toBeGreaterThan(0);
+    expect(rain[0].props.importantForAccessibility).toBe('no-hide-descendants');
+  });
   it.each([0, 1, 2] as const)('look %i renders every card', async (look) => {
     await mount(SAMPLE_REVIEW, look);
     expect(screen.getByText('GLIX PICTURES PRESENTS')).toBeTruthy();

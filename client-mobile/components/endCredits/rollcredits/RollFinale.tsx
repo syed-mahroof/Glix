@@ -34,7 +34,7 @@ export function RollFinale({ r, onBreakdown, onShare, sharing }: { r: YearReview
   const btn = (text: string, onPress: () => void, solid: boolean, label: string, disabled?: boolean) => (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       style={[styles.btn, solid ? { backgroundColor: '#efe7d6' } : { borderColor: rc.pal.ink, borderWidth: 2 }]}>
-      <Text numberOfLines={1} style={[styles.btnText, { color: solid ? '#111' : rc.pal.ink }]}>{text}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.btnText, { color: solid ? '#111' : rc.pal.ink }]}>{text}</Text>
     </Pressable>
   );
   return (

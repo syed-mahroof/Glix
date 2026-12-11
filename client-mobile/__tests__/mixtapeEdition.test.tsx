@@ -3,7 +3,8 @@ import { AppState, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
-jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => false }));
+let mockReduce = false;
+jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => mockReduce }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('lucide-react-native', () => ({ X: () => null }));
@@ -24,7 +25,7 @@ beforeEach(() => {
   jest.spyOn(require('react-native').AccessibilityInfo, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
   jest.spyOn(AppState, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => { mockReduce = false; jest.restoreAllMocks(); });
 
 const mount = async (review: YearReview, look: 0 | 1 | 2 = 0) => {
   await render(<MixtapeEdition review={review} year={2028} vol={1} look={look} tint="#3a6ea5" onClose={() => {}} onBreakdown={() => {}} />);
@@ -62,6 +63,16 @@ describe('SAMPLE', () => {
     for (let i = 0; i < cards.length; i++) await next();
     expect(screen.getByText('Full breakdown')).toBeTruthy();
     expect(screen.getByText('Share')).toBeTruthy();
+  });
+});
+
+describe('Reduce Motion', () => {
+  it('renders the #1 card content at once', async () => {
+    mockReduce = true;
+    await mount(SAMPLE_REVIEW);
+    await next(creditCards(SAMPLE_REVIEW, 0).indexOf('topShow'));
+    expect(screen.getByTestId('mx-scrim', hidden)).toBeTruthy();
+    expect(screen.getAllByText('Night Shift', hidden).length).toBeGreaterThan(0);
   });
 });
 

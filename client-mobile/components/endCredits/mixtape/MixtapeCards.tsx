@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { daysAndHours, primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
-import { overlayAlphaForWhite, resolveTint } from '../../../lib/endCreditsTint';
+import { overlayAlphaForWhite } from '../../../lib/endCreditsTint';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview, YearReviewTitle } from '../../../store/watchStore';
 import { MixtapeFinale } from './MixtapeFinale';
@@ -19,12 +19,13 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const day = (iso?: string) => { const [, m, d] = (iso ?? '').split('-').map(Number); return MONTHS[m - 1] && d ? `${MONTHS[m - 1]} ${d}` : null; };
 const hoursOf = (t?: YearReviewTitle) => (t ? Math.round(t.minutes_watched / 60) : null);
 
-export interface CardProps { r: YearReview; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean }
+export interface CardProps { r: YearReview; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean; tint: string }
 
 const Fill = () => <View style={[StyleSheet.absoluteFill, { backgroundColor: useMx().block.bg }]} />;
-const Small = ({ text, delay, color, style }: { text: string; delay: number; color?: string; style?: object }) => (
-  <Fade delay={delay} style={style}><Text style={[styles.small, { color: color ?? useMx().block.ink }]}>{text}</Text></Fade>
-);
+function Small({ text, delay, color, style }: { text: string; delay: number; color?: string; style?: object }) {
+  const mx = useMx();
+  return <Fade delay={delay} style={style}><Text style={[styles.small, { color: color ?? mx.block.ink }]}>{text}</Text></Fade>;
+}
 /** Bottom-anchored stack: safe-area inset plus a gutter, never a fixed top. */
 export function Stack({ children, style }: { children: React.ReactNode; style?: object }) {
   const { bottom } = useSafeAreaInsets();
@@ -72,10 +73,9 @@ function Poster({ path, style }: { path: string | null | undefined; style: objec
   return path ? <Image source={{ uri: `${TMDB}${path}` }} style={style} contentFit="cover" cachePolicy="memory-disk" /> : <View style={[style, { backgroundColor: 'rgba(255,255,255,0.18)' }]} />;
 }
 
-function TopShow({ r }: CardProps) {
+function TopShow({ r, tint }: CardProps) {
   const { top } = useSafeAreaInsets();
   const lead = r.top_shows[0] ?? r.most_watched_show;
-  const tint = resolveTint(r);
   if (!lead) return <><View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} /><Head lines={['No top show', 'this year.']} /></>;
   const t = (r.watched_shows ?? []).find((s) => s.tmdb_id === lead.tmdb_id);
   const name = lead.title.toUpperCase(), eps = `${lead.episodes_watched} EPISODES`;

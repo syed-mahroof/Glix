@@ -22,7 +22,6 @@ export const EDITION_COMPONENTS: Registry = {
   marquee: lazy(() => import('./marquee/MarqueeEdition')),
 };
 
-// ponytail: constant until Task 11 derives it from the user's accent.
 
 interface Props {
   review: YearReview;
