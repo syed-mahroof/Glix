@@ -79,3 +79,17 @@ Open `watchtracker://end-credits?edition=marquee&look=0&sample=1` (then `look=1`
 - [ ] Reduce Motion: bulbs stay steadily lit, no chase, no tilt or scale on neighbours, no rise-ins.
 - [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, bulbs are not read.
 - [ ] `watchtracker://end-credits?edition=marquee&sample=worst` at the largest font size: letterboard rows and titles stay on one line with an ellipsis, nothing overlaps, finale buttons clear the home indicator (also on 360 x 640).
+
+## 8. Late Night edition (Task 9, 2026-12-11)
+
+Open `watchtracker://end-credits?edition=channel&look=0&sample=1` (then `look=1`, `look=2`) on a preview build.
+
+- [ ] All 3 looks (0 Broadcast, 1 VHS, 2 Teletext) render every card. Broadcast: green phosphor, blue programme guide; VHS: "PLAY ▶ CH nn", date stamp top-left, a soft tracking bar drifting near the bottom; Teletext: P100 header, colour strip along the bottom edge. VT323 shows on the type (a brief app-font moment on first open is fine).
+- [ ] Vertical reels: swipe up/down, one full-screen page per channel, pill dots on the right, ONE haptic tick per change. Each arriving card gets a short grey static burst (about 0.2 s, one fade-out, no repeated flashes).
+- [ ] Guide card: the #1 show row is the personal tint with a dark scrim and white text (try a very light and a very dark poster colour); every row and subtitle is one line.
+- [ ] Nothing flashes: the rolling hold bar and VHS tracking bar glide smoothly, the RGB split on the big number slides slowly (about 0.8 s), no strobing anywhere (limit 3 flashes/s).
+- [ ] Share opens the sheet with a 9:16 image in the look (vol label, hours, HOURS ON AIR, #1 title, tint chip). "Full breakdown" opens the breakdown. Both labels stay on one line and clear the home indicator (also on 360 x 640).
+- [ ] Reduce Motion: no static burst, no rolling or tracking bars, no RGB-split motion.
+- [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, bursts, bars and OSD text are not read.
+- [ ] Background the app / open another screen: bars and jitter stop.
+- [ ] `watchtracker://end-credits?edition=channel&sample=worst` at the largest font size: long titles are one line with an ellipsis, nothing overlaps.

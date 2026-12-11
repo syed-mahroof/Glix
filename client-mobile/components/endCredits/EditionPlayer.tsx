@@ -20,6 +20,7 @@ export const EDITION_COMPONENTS: Registry = {
   mixtape: lazy(() => import('./mixtape/MixtapeEdition')),
   rollcredits: lazy(() => import('./rollcredits/RollCreditsEdition')),
   marquee: lazy(() => import('./marquee/MarqueeEdition')),
+  channel: lazy(() => import('./channel/ChannelEdition')),
 };
 
 
