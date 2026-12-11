@@ -1,5 +1,12 @@
 # Glix — Project Status
 
+## 2026-12-11 — End Credits editions: spec, audited mockup, build plan (no app code yet)
+
+- What: designed 6 yearly End Credits editions (Terrain 2027, Mixtape, Roll Credits, Box Office, Late Night, Aurora) × 3 looks, picked by a pure year schedule. Audited all 18 looks for overlap, clipping, small/faint text, indicators on content, keyboard and screen-reader access; fixed every real issue in the mockup. User approved the spec and Skia (`@shopify/react-native-skia`, Terrain only; not installed yet).
+- Files: `docs/prototypes/2026-12-11-end-credits-editions.html`, `docs/superpowers/specs/2026-12-11-end-credits-editions-design.md`, `docs/superpowers/plans/2026-12-11-end-credits-editions.md`.
+- Verified: automated layout audit across every card of every look in the browser (only false positives left: tight display numbers, clipped hidden guide rows, the tearing ticket stub); keyboard nav, labels and live announcements checked; no console errors.
+- Unverified: nothing built in the app; Terrain 60 fps is a gate in plan Task 4 and needs a device run.
+
 ## 2026-12-05 — Hero bleed: one masked blur band (no lines), Discover wash 340
 
 1. **Horizontal lines at the photo's bottom edge (Discover hero, show, movie, season, list, Theater, End Credits).** The progressive blur was 12 strips of the blurred copy, each with one flat opacity and a 1 px overlap; every strip edge showed as a line. Now one `BlurBand` (`components/ArtworkWash.tsx`): the same blurred w300 layer faded in by a 17-stop gradient mask (`t^curve`, transparent at the top, opaque at the photo edge, where the wash layer below continues with no seam). `HeroCarousel` uses it too (1 view per slide instead of 12). `STRIPS` removed.
