@@ -157,3 +157,9 @@ export function lookFor(year: number): { vol: number; look: 0 | 1 | 2 } {
   const b = Math.floor((year - FIRST_EDITION_YEAR) / N);
   return { vol: b + 1, look: (b % 3) as 0 | 1 | 2 };
 }
+
+/** Whether `year`'s End Credits can play on `now` (device local time): a
+ *  finished year always, the current/future year only in season (1 Dec – 15 Jan). */
+export function endCreditsUnlocked(year: number, now: Date): boolean {
+  return year < now.getFullYear() || year === endCreditsYear(now);
+}

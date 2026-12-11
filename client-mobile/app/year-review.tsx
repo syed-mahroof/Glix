@@ -17,6 +17,7 @@ import PressableScale from '../components/PressableScale';
 import { SegmentedControl } from '../components/SegmentedControl';
 import Snackbar from '../components/Snackbar';
 import YearReviewCard from '../components/YearReviewCard';
+import { endCreditsUnlocked } from '../lib/endCredits';
 import { extractErrorMessage } from '../lib/errors';
 import { staggerEntering, usePrefersReducedMotion } from '../lib/motion';
 import { useScreenActive } from '../lib/useScreenActive';
@@ -127,11 +128,13 @@ export default function YearReviewScreen() {
           : error && !review ? null
           : !hasActivity ? <View style={styles.empty}><Film color={c.accentInk} size={40} /><Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Your story starts with a watch</Text><Text style={[styles.detail, { color: c.textSecondary }]}>No movies or episodes logged in {year} yet.</Text></View>
           : review && <>
-            <PressableScale onPress={() => router.push(`/end-credits?year=${year}` as any)} accessibilityRole="button"
-              accessibilityLabel={`Play your ${year} End Credits`} style={[styles.playButton, { backgroundColor: c.accentFill }]}>
-              <Play color={c.onAccent} fill={c.onAccent} size={16} />
-              <Text style={[styles.pillText, { color: c.onAccent }]}>Play your {year} End Credits</Text>
-            </PressableScale>
+            {endCreditsUnlocked(year, new Date())
+              ? <PressableScale onPress={() => router.push(`/end-credits?year=${year}` as any)} accessibilityRole="button"
+                accessibilityLabel={`Play your ${year} End Credits`} style={[styles.playButton, { backgroundColor: c.accentFill }]}>
+                <Play color={c.onAccent} fill={c.onAccent} size={16} />
+                <Text style={[styles.pillText, { color: c.onAccent }]}>Play your {year} End Credits</Text>
+              </PressableScale>
+              : <Text style={[styles.detail, { color: c.textSecondary, textAlign: 'center' }]}>Your {year} End Credits arrive Dec 1</Text>}
             <View ref={shareCardRef} collapsable={false} style={[styles.hero, { backgroundColor: c.bg, borderColor: c.accentDim }]}>
               <AmbientGlow size={240} />
               <Text style={[styles.brand, { color: c.accentInk }]}>GLIX · {year}</Text>

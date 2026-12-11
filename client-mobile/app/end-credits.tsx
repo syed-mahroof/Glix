@@ -1,6 +1,6 @@
 // client-mobile/app/end-credits.tsx
 // End Credits route: loads one year (?year=, default the year in season, else
-// this year) and plays it with components/EndCreditsStory.tsx.
+// this year) and plays it with components/endCredits/EditionPlayer.tsx.
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Film, X } from 'lucide-react-native';
@@ -8,28 +8,33 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import EndCreditsStory from '../components/EndCreditsStory';
 import ErrorState from '../components/ErrorState';
+import EditionPlayer from '../components/endCredits/EditionPlayer';
 import PressableScale from '../components/PressableScale';
-import { endCreditsYear } from '../lib/endCredits';
+import { endCreditsUnlocked, endCreditsYear } from '../lib/endCredits';
+import { previewAllowed, previewOverride } from '../lib/endCreditsPreview';
 import { useAppTheme } from '../lib/theme';
 import { hasCredits, useEndCreditsReview } from '../lib/useEndCredits';
+import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { useListsStore } from '../store/listsStore';
 
 export default function EndCreditsScreen() {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
-  const params = useLocalSearchParams<{ year?: string }>();
+  const params = useLocalSearchParams<{ year?: string; edition?: string; look?: string; sample?: string }>();
   const year = Number(params.year) || endCreditsYear(new Date()) || new Date().getFullYear();
-  const { review, error, retry } = useEndCreditsReview(year);
+  const override = previewOverride(params, previewAllowed());
+  const locked = !override && !endCreditsUnlocked(year, new Date());
+  const { review: fetched, error, retry } = useEndCreditsReview(locked || override?.sample ? null : year);
+  const review = override?.sample === 'worst' ? WORST_CASE_REVIEW : override?.sample ? SAMPLE_REVIEW : fetched;
   const theater = useListsStore((s) => s.theaterByYear[String(year)]);
   const fetchTheater = useListsStore((s) => s.fetchTheater);
   useEffect(() => { fetchTheater(year); }, [year, fetchTheater]);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   if (review && hasCredits(review)) {
-    return <EndCreditsStory review={review} theater={theater} onClose={close}
+    return <EditionPlayer review={review} theater={theater} year={year} override={override} onClose={close}
       onBreakdown={() => router.replace(`/year-review?year=${year}` as any)} />;
   }
   return (
@@ -38,7 +43,8 @@ export default function EndCreditsScreen() {
         <X color={c.textPrimary} size={22} />
       </PressableScale>
       <View style={styles.center}>
-        {error ? <ErrorState message={error} onRetry={retry} />
+        {locked ? <><Film color={c.accentInk} size={40} /><Text style={[styles.title, { color: c.textPrimary }]}>Your {year} End Credits arrive Dec 1</Text></>
+          : error ? <ErrorState message={error} onRetry={retry} />
           : !review ? <><ActivityIndicator size="large" color={c.accentInk} /><Text style={{ color: c.textSecondary }}>Rolling the credits…</Text></>
           : <><Film color={c.accentInk} size={40} /><Text style={[styles.title, { color: c.textPrimary }]}>No credits to roll yet</Text>
             <Text style={{ color: c.textSecondary }}>Nothing logged in {year}. Watch something and come back.</Text></>}
