@@ -27,7 +27,7 @@ export default function EndCreditsScreen() {
   const override = previewOverride(params, previewAllowed());
   const locked = !override && !endCreditsUnlocked(year, new Date());
   const { review: fetched, error, retry } = useEndCreditsReview(locked || override?.sample ? null : year);
-  const review = override?.sample === 'worst' ? WORST_CASE_REVIEW : override?.sample ? SAMPLE_REVIEW : fetched;
+  const review = override?.sample === 'worst' ? { ...WORST_CASE_REVIEW, year } : override?.sample ? { ...SAMPLE_REVIEW, year } : fetched;
   const theater = useListsStore((s) => s.theaterByYear[String(year)]);
   const fetchTheater = useListsStore((s) => s.fetchTheater);
   useEffect(() => { fetchTheater(year); }, [year, fetchTheater]);

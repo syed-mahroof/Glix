@@ -3,7 +3,8 @@ import { Text } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 import type { YearReview } from '../store/watchStore';
 
-jest.mock('../components/EndCreditsStory', () => { const { Text: T } = require('react-native'); return () => <T>LEGACY STORY</T>; });
+const mockStory = jest.fn();
+jest.mock('../components/EndCreditsStory', () => { const { Text: T } = require('react-native'); return (p: any) => { mockStory(p); return <T>LEGACY STORY</T>; }; });
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: require('react-native').View }));
 jest.mock('lucide-react-native', () => ({ Film: () => null, X: () => null }));
 jest.mock('../components/PressableScale', () => require('react-native').Pressable);
@@ -44,10 +45,24 @@ it('override picks edition and look', async () => {
   await render(<EditionPlayer {...base} year={2026} override={{ edition: 'terrain', look: 1 }} components={{ terrain: Stub }} />);
   expect(await screen.findByText('STUB vol 1 look 1')).toBeTruthy();
 });
-it('importing EditionPlayer pulls in no edition module',  () => {
-  for (const e of ['terrain', 'mixtape', 'rollcredits', 'marquee', 'channel', 'aurora'])
-    jest.doMock(`../components/endCredits/${e}`, () => { throw new Error(`loaded ${e}`); }, { virtual: true });
-  jest.isolateModules(() => { require('../components/endCredits/EditionPlayer'); });
+describe('edition modules stay lazy', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const read = (rel: string) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8') as string;
+  const files = ['components/endCredits/EditionPlayer.tsx', 'app/end-credits.tsx'];
+  const names = 'terrain|mixtape|rollcredits|marquee|channel|aurora';
+  const staticImport = new RegExp(String.raw`^import[^\n]* from ['"][^'"]*(endCredits/|\./)(${names})/`, 'm');
+  it.each(files)('%s has no static edition import and no Skia', (f) => {
+    const src = read(f);
+    expect(src).not.toMatch(staticImport);
+    expect(src).not.toContain('@shopify/react-native-skia');
+  });
+  it('every edition import in EditionPlayer is wrapped in React.lazy', () => {
+    const src = read(files[0]);
+    const all = src.match(new RegExp(String.raw`import\(['"]\./(${names})/`, 'g')) ?? [];
+    const lazy = src.match(new RegExp(String.raw`lazy\(\s*\(\)\s*=>\s*import\(['"]\./(${names})/`, 'g')) ?? [];
+    expect(lazy.length).toBe(all.length);
+  });
 });
 
 describe('route', () => {
@@ -67,6 +82,7 @@ describe('route', () => {
     await render(<EndCreditsScreen />);
     expect(screen.getByText('LEGACY STORY')).toBeTruthy();
     expect(mockHook).toHaveBeenCalledWith(null);
+    expect(mockStory).toHaveBeenLastCalledWith(expect.objectContaining({ review: expect.objectContaining({ year: 2027 }) }));
   });
   it('an unlocked year fetches as before', async () => {
     jest.useFakeTimers({ now: new Date(2027, 6, 1) });
