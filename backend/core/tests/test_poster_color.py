@@ -75,3 +75,25 @@ def test_prefers_saturated_colour_over_larger_grey():
     with patch("core.poster_color.requests.get", return_value=resp):
         out = dominant_color("/mix.jpg")
     assert int(out[1:3], 16) > 150 and int(out[3:5], 16) < 90
+
+
+def test_path_without_leading_slash_returns_none_without_network():
+    with patch("core.poster_color.requests.get") as get:
+        assert dominant_color("http://evil.test/x.jpg") is None
+        assert dominant_color(123) is None
+    get.assert_not_called()
+
+
+def test_request_does_not_follow_redirects():
+    with patch("core.poster_color.requests.get", return_value=png_response()) as get:
+        dominant_color("/redir.jpg")
+    assert get.call_args.kwargs["allow_redirects"] is False
+
+
+def test_failure_sentinel_cached_for_an_hour_success_for_30_days():
+    with patch("core.poster_color.requests.get", side_effect=RuntimeError("boom")),          patch("core.poster_color.safe_cache_set") as put:
+        dominant_color("/bad2.jpg")
+    assert put.call_args.args[2] == 3600
+    with patch("core.poster_color.requests.get", return_value=png_response()),          patch("core.poster_color.safe_cache_set") as put:
+        dominant_color("/ok2.jpg")
+    assert put.call_args.args[2] == 30 * 24 * 3600

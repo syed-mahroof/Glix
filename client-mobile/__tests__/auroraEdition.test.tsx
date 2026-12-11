@@ -1,11 +1,17 @@
 import React from 'react';
 import { AppState, StyleSheet } from 'react-native';
+import * as Reanimated from 'react-native-reanimated';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockReduce = false;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
 jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => mockReduce }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual('react-native-reanimated');
+  const spies: Record<string, unknown> = { withRepeat: jest.fn(actual.withRepeat) };
+  return new Proxy(actual, { get: (t, k: string) => (k in spies ? spies[k] : t[k]) });
+});
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('lucide-react-native', () => ({ X: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
@@ -25,11 +31,12 @@ import type { YearReview } from '../store/watchStore';
 
 beforeEach(() => {
   mockReduce = false;
+  (Reanimated.withRepeat as jest.Mock).mockClear();
   jest.spyOn(require('react-native').AccessibilityInfo, 'isScreenReaderEnabled').mockImplementation(() => Promise.resolve(false));
   jest.spyOn(require('react-native').AccessibilityInfo, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
   jest.spyOn(AppState, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
 let cur: { review: YearReview; theater?: any; at: number };
 const mount = async (review: YearReview, look: 0 | 1 | 2 = 0, theater?: any) => {
@@ -81,8 +88,52 @@ describe('SAMPLE', () => {
     expect(screen.getByText('Full breakdown')).toBeTruthy();
     expect(screen.getByText('Share ↗')).toBeTruthy();
   });
-  it('every look keeps its accent text at 4.5:1 on its own glass', () => {
-    for (const p of Object.values(PALS)) expect(contrastRatio(p.accentText, over(p.glass, p.bg))).toBeGreaterThanOrEqual(4.5);
+  // Darkest-background case; lights under the glass only raise contrast.
+  it('every look keeps its accent, title, body, sub and kicker text at 4.5:1 on its own glass', () => {
+    for (const p of Object.values(PALS)) {
+      const base = over(p.glass, p.bg);
+      expect(contrastRatio(p.accentText, base)).toBeGreaterThanOrEqual(4.5);
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(p.ink.slice(i, i + 2), 16));
+      // ink at the opacities the cards use: 1 (titles), 0.85 (rows), 0.75 (legend), 0.7 (sub, kicker), 0.65 (finale labels); all small text
+      for (const a of [1, 0.85, 0.75, 0.7, 0.65]) expect(contrastRatio(over(`rgba(${r},${g},${b},${a})`, base), base)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('Prism: the #1 card sub text uses the dark ink, not white', async () => {
+    await mount(SAMPLE_REVIEW, 2);
+    await next(2);
+    const sub = screen.getByText(/^Your #1\./, hidden);
+    expect(StyleSheet.flatten(sub.props.style).color).toBe(PALS[2].ink);
+  });
+  it('light 0 is the personal tint', async () => {
+    await mount(SAMPLE_REVIEW);
+    const light = screen.getByTestId('au-light-0', hidden);
+    // the radial gradient's stops arrive as ARGB ints; match the tint's rgb
+    const hasTint = (el: any) => walk(el).some((n) => (n.props?.gradient ?? []).some((c: number) => c > 1 && (c & 0xffffff) === 0x3a6ea5));
+    expect(hasTint(light)).toBe(true);
+    expect(hasTint(screen.getByTestId('au-light-1', hidden))).toBe(false);
+  });
+  it('the glass title bar shows only after the hero', async () => {
+    await mount(SAMPLE_REVIEW);
+    expect(screen.queryByTestId('au-bar-on', hidden)).toBeNull();
+    expect(screen.getByTestId('au-bar-off', hidden)).toBeTruthy();
+    await next();
+    expect(screen.getByTestId('au-bar-on', hidden)).toBeTruthy();
+  });
+  it('at most 4 BlurViews stay mounted while stepping through every card', async () => {
+    await mount(SAMPLE_REVIEW);
+    for (let i = 0; i < cards.length; i++) {
+      expect(screen.getAllByTestId('au-blur', hidden).length).toBeLessThanOrEqual(4);
+      if (i < cards.length - 1) await next();
+    }
+  });
+  it('drift runs while the screen is active', async () => {
+    await mount(SAMPLE_REVIEW);
+    expect(Reanimated.withRepeat as jest.Mock).toHaveBeenCalled();
+  });
+  it('drift never starts under Reduce Motion', async () => {
+    mockReduce = true;
+    await mount(SAMPLE_REVIEW);
+    expect(Reanimated.withRepeat as jest.Mock).not.toHaveBeenCalled();
   });
   it('lights are hidden from accessibility', async () => {
     await mount(SAMPLE_REVIEW);

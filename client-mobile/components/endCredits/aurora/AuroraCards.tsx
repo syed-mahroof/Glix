@@ -35,11 +35,11 @@ function useFill(delay: number, ms: number) {
   return v;
 }
 
-export function Txt({ text, size, weight = '600', color, style, op = 1 }: { text: string; size: number; weight?: '200' | '600'; color?: string; style?: object; op?: number }) {
+export function Txt({ text, size, weight = '600', color, style, op = 1, minScale = 0.5 }: { text: string; size: number; weight?: '200' | '600'; color?: string; style?: object; op?: number; minScale?: number }) {
   const { pal } = useAu();
-  return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={[{ fontSize: size, fontWeight: weight, color: color ?? pal.ink, opacity: op }, style]}>{text}</Text>;
+  return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={minScale} style={[{ fontSize: size, fontWeight: weight, color: color ?? pal.ink, opacity: op }, style]}>{text}</Text>;
 }
-const Kick = ({ text }: { text: string }) => <Txt text={text} size={11} op={0.7} style={styles.k} />;
+const Kick = ({ text }: { text: string }) => <Txt text={text} size={11} op={0.7} minScale={0.85} style={styles.k} />;
 
 function Intro({ r }: CardProps) {
   const { pal } = useAu();
@@ -110,7 +110,7 @@ function Ring({ pct }: { pct: number }) {
 }
 
 function TopShow({ r }: CardProps) {
-  const { tint } = useAu();
+  const { pal, tint } = useAu();
   const lead = r.top_shows[0] ?? r.most_watched_show;
   const shows = r.watched_shows ?? [];
   const mine = lead && shows.find((s) => s.tmdb_id === lead.tmdb_id);
@@ -129,7 +129,7 @@ function TopShow({ r }: CardProps) {
           {pct != null ? <Ring pct={pct} /> : null}
           <View style={{ flex: 1 }}>
             <Txt text={lead.title} size={19} style={{ letterSpacing: -0.4 }} />
-            <Text numberOfLines={3} style={styles.sub}>{`Your #1.${pct != null ? ` ${pct}% of all your series time,` : ''} ${plural(lead.episodes_watched, 'episode')}.`}</Text>
+            <Text numberOfLines={3} style={[styles.sub, { color: pal.ink }]}>{`Your #1.${pct != null ? ` ${pct}% of all your series time,` : ''} ${plural(lead.episodes_watched, 'episode')}.`}</Text>
           </View>
         </Glass>
       </Rise>
@@ -148,7 +148,7 @@ function Section({ kick, big, rows = [], note }: { kick: string; big: string; ro
           <Txt text={big} size={34} style={{ letterSpacing: -0.8, marginTop: 10 }} />
           {note ? <Text style={[styles.sub, { color: pal.ink, marginTop: 8 }]}>{note}</Text> : null}
           <View style={{ marginTop: 12, gap: 6 }}>
-            {rows.filter((x): x is string => !!x).map((x) => <Txt key={x} text={x} size={16} op={0.85} />)}
+            {rows.filter((x): x is string => !!x).map((x, i) => <Txt key={`${i}-${x}`} text={x} size={16} op={0.85} />)}
           </View>
         </Glass>
       </Rise>
@@ -184,5 +184,5 @@ const styles = StyleSheet.create({
   ringGlass: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16 },
   ring: { width: 110, height: 110 },
   ringTxt: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
-  sub: { fontSize: 12, lineHeight: 17, opacity: 0.7, marginTop: 3, color: '#fff' },
+  sub: { fontSize: 12, lineHeight: 17, opacity: 0.7, marginTop: 3 },
 });

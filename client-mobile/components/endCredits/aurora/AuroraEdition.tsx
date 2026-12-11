@@ -22,7 +22,7 @@ function TitleBar({ shown, year, reduce }: { shown: boolean; year: number; reduc
   useEffect(() => { v.value = reduce ? (shown ? 1 : 0) : withTiming(shown ? 1 : 0, { duration: 350 }); }, [shown, reduce, v]);
   const { pal } = useAu();
   const st = useAnimatedStyle(() => ({ opacity: v.value, transform: [{ translateY: (v.value - 1) * 14 }] }));
-  return <Animated.View style={st}><Glass style={styles.barGlass}><Text numberOfLines={1} style={[styles.barText, { color: pal.ink }]}>{`End Credits · ${year}`}</Text></Glass></Animated.View>;
+  return <Animated.View testID={shown ? 'au-bar-on' : 'au-bar-off'} style={st}><Glass style={styles.barGlass}><Text numberOfLines={1} style={[styles.barText, { color: pal.ink }]}>{`End Credits · ${year}`}</Text></Glass></Animated.View>;
 }
 
 export default function AuroraEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
