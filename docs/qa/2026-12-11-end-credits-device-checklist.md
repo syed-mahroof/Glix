@@ -53,3 +53,17 @@ Open `watchtracker://end-credits?edition=mixtape&look=0&sample=1` (then `look=1`
 - [ ] VoiceOver / TalkBack: each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, kinetic rows and blobs are not read.
 - [ ] `watchtracker://end-credits?edition=mixtape&sample=worst` at the largest font size: titles stay on one line with an ellipsis, nothing overlaps, bottom content clears the home indicator.
 - [ ] Background the app / open another screen: burst, blobs and rows stop.
+
+## 6. Roll Credits edition (Task 7, 2026-12-11)
+
+Open `watchtracker://end-credits?edition=rollcredits&look=0&sample=1` (then `look=1`, `look=2`) on a preview build.
+
+- [ ] All 3 looks (0 Premiere, 1 Noir, 2 Technicolor) render every card. Noir: black and white with falling rain and slanted blind shadows. Technicolor: gold lead type on deep red, the curtains part on the title card.
+- [ ] The roll starts by itself (about 45 pt/s); a finger drag scrubs it, and it rolls on again 1.5 s after release. Cormorant Garamond shows on the type (a brief app-font moment on first open is fine).
+- [ ] Credit sections read in order: title, THE PRODUCTION, STARRING, AND / WITH, FEATURE PRESENTATIONS, SHOWINGS, GENRE, CALL TIME, CASTING, then the end frame. Content stays clear of the close button and the home indicator.
+- [ ] End frame: the glow is the personal tint (try a very light and a very dark poster colour); "The End" and the billing stay readable. The billing sits above the buttons and never touches "Share the poster ↗" (also at the largest font size and on a 360 x 640 screen).
+- [ ] Share: "Share the poster ↗" opens the sheet with a 9:16 image in the look (vol label, The End, hours and #1 title, tint glow). "Full breakdown" opens the breakdown. Both labels stay on one line.
+- [ ] Reduce Motion: it never rolls by itself (swipe still works), no fades, rain or curtains motion.
+- [ ] VoiceOver / TalkBack: no auto-roll, each card is one element with its label, Next / Previous actions work, the finale buttons are reachable, rain / blinds / curtains are not read.
+- [ ] `watchtracker://end-credits?edition=rollcredits&sample=worst`: the long title is one line with an ellipsis, billing is capped at four lines, nothing overlaps.
+- [ ] Background the app / open another screen: rain stops and rolling pauses.
