@@ -2,7 +2,7 @@
 
 ## 1. 60 fps gate (the user runs this)
 
-Open `glix://end-credits?edition=terrain&sample=1` on a mid-range Android and on an iPhone with the perf monitor on. It must hold 60 fps for 30 s while dragging.
+Open `watchtracker://end-credits?edition=terrain&sample=1` on a mid-range Android and on an iPhone with the perf monitor on. It must hold 60 fps for 30 s while dragging. While paused (hold), drag the camera: terrain repaints.
 
 If it misses, step down in this order and re-measure after each step (constants are at the top of `client-mobile/components/endCredits/terrain/TerrainCanvas.tsx`):
 

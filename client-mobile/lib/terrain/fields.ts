@@ -1,6 +1,7 @@
 // Pure maths for the Terrain edition, ported from the approved mockup
 // (docs/prototypes/2026-12-11-end-credits-editions.html). Every function is a
 // worklet because TerrainCanvas recomputes on the UI thread.
+/** Must be a 'worklet' function; a plain function crashes on the UI thread. */
 export type FieldFn = (x: number, y: number, t: number, beat: number) => number;
 
 export function TG(x: number, y: number, cx: number, cy: number, s: number): number {

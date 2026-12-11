@@ -15,6 +15,7 @@ export const TERRAIN_GLOW = true;
 const PAN = 0.75; // phone widths per camera unit (mockup's S)
 
 type Props = {
+  /** Must be a 'worklet' function; a plain function crashes on the UI thread. */
   field: FieldFn;
   /** 0 heat ramp + glow, 1 tint-only lines, 2 paper (dark lines on light). */
   look: 0 | 1 | 2;
@@ -33,6 +34,7 @@ function hueOf(hex: string): number {
 }
 
 function hsla(h: number, s: number, l: number, a: number): string {
+  'worklet';
   s /= 100; l /= 100;
   const k = (n: number) => (n + h / 30) % 12, f = (n: number) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
   return `rgba(${Math.round(f(0) * 255)},${Math.round(f(8) * 255)},${Math.round(f(4) * 255)},${a})`;
@@ -74,13 +76,12 @@ export function TerrainCanvas({ field, look, tint, camera, paused }: Props) {
     grid: new Float32Array(gw * gh),
     seg: new Float32Array((gw - 1) * (gh - 1) * 8),
     paths: [0, 1].map(() => Array.from({ length: TERRAIN_LEVELS }, () => Skia.Path.Make())) as SkPath[][],
+    i: 0, // buffer flipped on every recompute, so each result is a new instance
   }), [gw, gh]);
 
   const t = useSharedValue(0);
-  const tick = useSharedValue(0);
   const frame = useFrameCallback((info) => {
     t.value += Math.min(info.timeSincePreviousFrame ?? 16, 50) / 1000;
-    tick.value += 1;
   });
   useEffect(() => { frame.setActive(!paused); }, [paused, frame]);
 
@@ -88,7 +89,8 @@ export function TerrainCanvas({ field, look, tint, camera, paused }: Props) {
     const tt = t.value, s = tt * Math.PI * 1.7;
     const beat = Math.pow(Math.max(0, Math.sin(s)), 14) + 0.6 * Math.pow(Math.max(0, Math.sin(s - 0.45)), 14);
     sampleField(field, gw, gh, tt, pool.grid, TERRAIN_CELL / W, beat, camera.value * PAN);
-    const set = pool.paths[tick.value % 2];
+    pool.i = 1 - pool.i;
+    const set = pool.paths[pool.i];
     for (let li = 0; li < TERRAIN_LEVELS; li++) {
       const p = set[li];
       p.reset();
@@ -109,20 +111,24 @@ export function TerrainCanvas({ field, look, tint, camera, paused }: Props) {
         <RadialGradient c={vec(W * 0.5, H * 0.6)} r={H * 0.8} colors={ground} />
       </Fill>
       {Array.from({ length: TERRAIN_LEVELS }, (_, li) => (
-        <Level key={li} all={all} li={li} style={levelStyle(look, tint, li)} />
+        <Level key={li} all={all} t={t} li={li} look={look} hue={hueOf(tint)} style={levelStyle(look, tint, li)} />
       ))}
     </Canvas>
   );
 }
 
-function Level({ all, li, style }: { all: SharedValue<SkPath[]>; li: number; style: Style }) {
+function Level({ all, t, li, look, hue, style }: { all: SharedValue<SkPath[]>; t: SharedValue<number>; li: number; look: 0 | 1 | 2; hue: number; style: Style }) {
   const path = useDerivedValue(() => all.value[li]);
+  // look 1 drifts the tint hue by t*22 (mockup), computed on the UI thread from t
+  const idx = li % INDEX_EVERY === INDEX_EVERY - 1, al = 0.3 + 0.7 * Math.min(1, li / 14);
+  const line = useDerivedValue(() => (look === 1 ? hsla((hue + li * 9 + t.value * 22) % 360, 95, idx ? 74 : 63, al) : style.line));
+  const glow = useDerivedValue(() => (look === 1 ? hsla((hue + li * 9 + t.value * 22) % 360, 95, 60, 0.12 * al) : style.glow ?? 'transparent'));
   return (
     <>
       {TERRAIN_GLOW && style.glow ? (
-        <Path path={path} style="stroke" strokeWidth={style.glowW} color={style.glow} blendMode="plus" />
+        <Path path={path} style="stroke" strokeWidth={style.glowW} color={glow} blendMode="plus" />
       ) : null}
-      <Path path={path} style="stroke" strokeWidth={style.w} color={style.line} />
+      <Path path={path} style="stroke" strokeWidth={style.w} color={line} />
     </>
   );
 }
