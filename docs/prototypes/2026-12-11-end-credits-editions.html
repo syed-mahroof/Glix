@@ -173,7 +173,7 @@ h1 b{color:#E4FA1A}
 .mq .scene.on{animation:dip .5s ease}
 @keyframes dip{from{filter:brightness(0)}to{filter:none}}
 .mq .sign{position:absolute;left:24px;right:24px;top:150px;background:#120304;border-radius:16px;padding:40px 20px 34px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.6),inset 0 0 0 2px #5a1a12}
-.mq .bulb{position:absolute;width:9px;height:9px;border-radius:50%;background:#4a2a14;animation:bulb .9s infinite}
+.mq .bulb{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#4a2a14;animation:bulb .9s infinite}
 @keyframes bulb{0%,32%{background:#FFE2A0;box-shadow:0 0 10px 3px rgba(255,200,110,.8)}33%,100%{background:#4a2a14;box-shadow:none}}
 .mq .now{font-size:20px;letter-spacing:8px;color:#fff3d6}
 .flap{display:inline-flex;flex-wrap:wrap;justify-content:center;perspective:300px}
@@ -1024,9 +1024,13 @@ function runOdo(scene){scene.querySelectorAll('.odo').forEach(el=>{
   cols.forEach((s,k)=>{s.style.transition=`transform ${1.6+k*.35}s cubic-bezier(.2,.8,.2,1) .4s`;s.style.transform=`translateY(-${10+ +digits[k]}em)`})})}
 function staticBurst(ph){const cv=ph.querySelector('canvas.static');if(!cv)return;const g=cv.getContext('2d'),img=g.createImageData(cv.width,cv.height);const end=performance.now()+320;cv.style.opacity=1;
   const f=now=>{for(let i=0;i<img.data.length;i+=4){const v=Math.random()*255|0;img.data[i]=img.data[i+1]=img.data[i+2]=v;img.data[i+3]=255}g.putImageData(img,0,0);if(now<end)requestAnimationFrame(f);else cv.style.opacity=0};requestAnimationFrame(f)}
-document.querySelectorAll('[data-bulbs]').forEach(sign=>{const w=sign.offsetWidth||282,h=sign.offsetHeight||250,step=17;let k=0;
-  const add=(x,y)=>{const b=document.createElement('i');b.className='bulb';b.style.left=x+'px';b.style.top=y+'px';b.style.animationDelay=(k++%3)*.3+'s';sign.appendChild(b)};
-  for(let x=8;x<w-12;x+=step)add(x,6);for(let y=6+step;y<h-12;y+=step)add(w-15,y);for(let x=w-15;x>8;x-=step)add(x,h-15);for(let y=h-15;y>6+step;y-=step)add(8,y)});
+// Bulbs run clockwise round the frame at an even spacing, one on every corner, placed in % so they
+// stay on the frame if the sign's size changes after load.
+document.querySelectorAll('[data-bulbs]').forEach(sign=>{const w=sign.offsetWidth||282,h=sign.offsetHeight||250,I=11,GAP=17,
+  nx=Math.max(2,Math.round((w-2*I)/GAP)),ny=Math.max(2,Math.round((h-2*I)/GAP));let k=0;
+  const at=f=>`calc(${I}px + (100% - ${2*I}px) * ${f.toFixed(4)})`;
+  const add=(fx,fy)=>{const b=document.createElement('i');b.className='bulb';b.style.left=at(fx);b.style.top=at(fy);b.style.animationDelay=(k++%3)*.3+'s';sign.appendChild(b)};
+  for(let i=0;i<nx;i++)add(i/nx,0);for(let j=0;j<ny;j++)add(1,j/ny);for(let i=0;i<nx;i++)add(1-i/nx,1);for(let j=0;j<ny;j++)add(0,1-j/ny)});
 document.querySelectorAll('[data-particles]').forEach(el=>{for(let i=0;i<22;i++){const p=document.createElement('i');p.className='pt';p.style.left=Math.random()*100+'%';p.style.animationDuration=5+Math.random()*6+'s';p.style.animationDelay=-Math.random()*8+'s';p.style.opacity=.3+Math.random()*.5;el.appendChild(p)}});
 
 function announce(s,ph){const sr=ph.querySelector('.sr');if(!sr)return;const c=s.cloneNode(true);
