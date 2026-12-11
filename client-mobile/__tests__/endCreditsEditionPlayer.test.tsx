@@ -16,7 +16,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), replace: 
 jest.mock('../lib/useEndCredits', () => ({ useEndCreditsReview: (y: number | null) => mockHook(y), hasCredits: () => true }));
 jest.mock('../store/listsStore', () => ({ useListsStore: (sel: any) => sel({ theaterByYear: {}, fetchTheater: jest.fn() }) }));
 
-import EditionPlayer from '../components/endCredits/EditionPlayer';
+import EditionPlayer, { EDITION_COMPONENTS } from '../components/endCredits/EditionPlayer';
 import EndCreditsScreen from '../app/end-credits';
 import { SAMPLE_REVIEW } from '../fixtures/endCreditsSample';
 
@@ -78,11 +78,15 @@ describe('route', () => {
   });
   it('preview override bypasses the lock; sample skips the fetch', async () => {
     jest.useFakeTimers({ now: new Date(2027, 6, 1) });
-    mockParams = { year: '2028', sample: '1' }; // 2028 = Mixtape, not built yet -> legacy story (2027 is Terrain, lazy-loaded)
-    await render(<EndCreditsScreen />);
-    expect(screen.getByText('LEGACY STORY')).toBeTruthy();
+    mockParams = { year: '2027', sample: '1' };
+    // jest can't run the registry's dynamic import(), so stub the registered edition; stays valid as editions get registered.
+    const real = EDITION_COMPONENTS.terrain;
+    EDITION_COMPONENTS.terrain = React.lazy(async () => ({ default: () => <Text>TERRAIN STUB</Text> }));
+    try {
+      await render(<EndCreditsScreen />);
+      expect(await screen.findByText('TERRAIN STUB')).toBeTruthy();
+    } finally { EDITION_COMPONENTS.terrain = real; }
     expect(mockHook).toHaveBeenCalledWith(null);
-    expect(mockStory).toHaveBeenLastCalledWith(expect.objectContaining({ review: expect.objectContaining({ year: 2028 }) }));
   });
   it('an unlocked year fetches as before', async () => {
     jest.useFakeTimers({ now: new Date(2027, 6, 1) });

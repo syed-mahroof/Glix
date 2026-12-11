@@ -22,6 +22,7 @@ import { palFor } from './terrainUi';
 const CARD_MS = 5600;
 const SPRING = { mass: 1, stiffness: 60, damping: 14.7 }; // k = 60, ~0.95 of critical damping (mockup)
 const PAN = 0.75;
+const clamp = (v: number, lo: number, hi: number) => { 'worklet'; return Math.max(lo, Math.min(hi, v)); };
 
 export default function TerrainEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
   const { width: W } = useWindowDimensions();
@@ -60,8 +61,7 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
     return composite(cam, fields.map((f, i) => (on.has(i) ? f : undefined)));
   }, [fields, mounted, cam]);
 
-  const clamp = (v: number, lo: number, hi: number) => { 'worklet'; return Math.max(lo, Math.min(hi, v)); };
-  const gesture = Gesture.Race(
+  const gesture = useMemo(() => Gesture.Race(
     Gesture.Pan().activeOffsetX([-8, 8]).failOffsetY([-24, 24])
       .onBegin(() => { startCam.value = cam.value; })
       .onStart(() => { runOnJS(setDragging)(true); })
@@ -69,18 +69,18 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
       .onEnd((e) => {
         const near = Math.round(clamp(cam.value, 0, n - 1));
         const to = near === idx.value ? clamp(idx.value + (e.translationX < -40 ? 1 : e.translationX > 40 ? -1 : 0), 0, n - 1) : near;
-        cam.value = reduceMotion ? to : withSpring(to, SPRING);
-        runOnJS(setIndex)(to);
+        if (to === idx.value) cam.value = reduceMotion ? to : withSpring(to, SPRING); // back to the same card: no index change to trigger the effect
+        runOnJS(setIndex)(to); // a new card: the index effect springs the camera
       })
       .onFinalize(() => { runOnJS(setDragging)(false); }),
     Gesture.LongPress().minDuration(220).runOnJS(true).onStart(() => setHeld(true)).onFinalize(() => setHeld(false)),
     Gesture.Tap().maxDistance(10).runOnJS(true).onEnd((e, ok) => { if (ok) go(e.x < W / 3 ? -1 : 1); }),
-  );
+  ), [W, n, reduceMotion, go, setIndex, cam, startCam, idx]);
 
   if (!n) return null;
   return (
     <View style={styles.root}>
-      <TerrainCanvas field={field} look={canvasLook(look)} tint={tint} camera={cam} paused={!active || reduceMotion} />
+      <TerrainCanvas field={field} look={canvasLook(look)} tint={tint} camera={cam} paused={!active || reduceMotion || held} />
       <GestureDetector gesture={gesture}>
         <View style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no-hide-descendants" />
       </GestureDetector>

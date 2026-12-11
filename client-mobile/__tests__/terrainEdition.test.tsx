@@ -1,7 +1,8 @@
 import React from 'react';
-import { AppState } from 'react-native';
+import { AppState, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
 jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => false }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -60,5 +61,30 @@ describe('WORST_CASE', () => {
     expect(screen.queryByText('Taller = more hours that month')).toBeNull();
     const title = screen.getByText(WORST_CASE_REVIEW.top_shows[0].title);
     expect(title.props.numberOfLines).toBe(1);
+  });
+});
+
+describe('small screen (375 x 667)', () => {
+  // The first absolutely positioned ancestor of a key / legend is its anchor.
+  const anchor = (text: string) => {
+    let n: any = screen.getByText(text).parent;
+    while (n && StyleSheet.flatten(n.props.style)?.position !== 'absolute') n = n.parent;
+    return StyleSheet.flatten(n.props.style);
+  };
+  const cards = creditCards(SAMPLE_REVIEW, 0);
+  it('time card: legend and tiles share one bottom column', async () => {
+    await mount(SAMPLE_REVIEW);
+    await goTo(cards.indexOf('time'), cards.length);
+    const key = anchor('Taller = more hours that month'), tile = anchor('a typical month');
+    expect(key.bottom).toBeGreaterThan(0);
+    expect(key.top).toBeUndefined();
+    expect(tile).toEqual(key);
+  });
+  it('topShows ring key anchors to the bottom', async () => {
+    await mount(SAMPLE_REVIEW);
+    await goTo(cards.indexOf('topShows'), cards.length);
+    const key = anchor('Bigger mountain = more hours · each ring ≈ 3 h');
+    expect(key.bottom).toBeGreaterThan(0);
+    expect(key.top === undefined || key.top <= 667).toBe(true);
   });
 });

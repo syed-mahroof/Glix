@@ -2,6 +2,9 @@
 import React from 'react';
 import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { X_DOTS_BOTTOM } from '../EditionChrome';
 
 export type Pal = { ink: string; sub: string; accent: string; glass: string; border: string; onAccent: string };
 const DARK: Pal = { ink: '#fff', sub: 'rgba(255,255,255,0.78)', accent: '#E4FA1A', glass: 'rgba(8,8,12,0.55)', border: 'rgba(255,255,255,0.2)', onAccent: '#111' };
@@ -14,6 +17,12 @@ export function Rise({ reduce, delay = 0, style, pointerEvents, children }: {
   reduce: boolean; delay?: number; style?: StyleProp<ViewStyle>; pointerEvents?: 'none' | 'box-none'; children: React.ReactNode;
 }) {
   return <Animated.View entering={reduce ? undefined : FadeInDown.delay(delay).duration(500)} pointerEvents={pointerEvents} style={style}>{children}</Animated.View>;
+}
+
+/** Keys, legends and tiles anchor to the bottom: safe-area inset + the dots' gutter (dots sit X_DOTS_BOTTOM up). `lift` stacks above another bottom item. */
+export function BottomRise({ reduce, delay = 0, lift = 0, style, children }: { reduce: boolean; delay?: number; lift?: number; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const { bottom } = useSafeAreaInsets();
+  return <Rise reduce={reduce} delay={delay} style={[s.bottom, { bottom: bottom + X_DOTS_BOTTOM + 16 + lift }, style]}>{children}</Rise>;
 }
 
 export const Eyebrow = ({ pal, text }: { pal: Pal; text: string }) => (
@@ -57,6 +66,7 @@ export function Pin({ pal, x, y, rank, text, value, rev }: { pal: Pal; x: number
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export const s = StyleSheet.create({
+  bottom: { position: 'absolute', left: 22, right: 22 },
   eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 3, marginBottom: 8 },
   legend: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingLeft: 7, paddingRight: 11, borderRadius: 999, borderWidth: 1, maxWidth: '100%' },
   ring: { width: 14, height: 14, borderRadius: 7, borderWidth: 2 },

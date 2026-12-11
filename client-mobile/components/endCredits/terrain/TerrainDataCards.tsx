@@ -8,7 +8,7 @@ import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg'
 import { monthX, PEAK_XY, SUMMIT } from '../../../lib/terrain/fields';
 import type { YearReview } from '../../../store/watchStore';
 import { hoursPerRing, monthHours, scaleMax } from './terrainScale';
-import { Eyebrow, Legend, MONTH_NAMES, Pin, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
+import { BottomRise, Eyebrow, Legend, MONTH_NAMES, Pin, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
 
 /** `live` is false while the screen is unfocused or backgrounded (pulses stop). */
 export type DataCardProps = { r: YearReview; pal: Pal; reduce: boolean; live: boolean; top: number };
@@ -69,14 +69,14 @@ export function TimeCard({ r, pal, reduce, top }: DataCardProps) {
               </View>
             ))}
           </Rise>
-          <Rise reduce={reduce} delay={1300} style={[styles.abs, { top: 1.45 * W, left: 22 }]}><Legend pal={pal} text="Taller = more hours that month" /></Rise>
-          <Rise reduce={reduce} delay={1600} style={styles.bottom}>
+          <BottomRise reduce={reduce} delay={1300} style={{ gap: 10 }}>
+            <Legend pal={pal} text="Taller = more hours that month" />
             <Tiles>
               <Tile pal={pal} big={MONTH_NAMES[peak]} small={`busiest · ${max} h`} />
               <Tile pal={pal} big={MONTH_NAMES[mh.indexOf(min)]} small={`quietest · ${min} h`} />
               <Tile pal={pal} big={`${Math.round(mh.reduce((a, b) => a + b, 0) / 12)} h`} small="a typical month" />
             </Tiles>
-          </Rise>
+          </BottomRise>
         </>
       ) : null}
     </>
@@ -85,10 +85,10 @@ export function TimeCard({ r, pal, reduce, top }: DataCardProps) {
 
 function Pulse({ delay, color }: { delay: number; color: string }) {
   const { width: W } = useWindowDimensions();
-  const k = useSharedValue(0);
+  const size = 0.9 * W, k = useSharedValue(0);
   useEffect(() => { k.value = withDelay(delay, withRepeat(withTiming(1, { duration: 2200, easing: Easing.out(Easing.quad) }), -1)); return () => cancelAnimation(k); }, [delay, k]);
-  const st = useAnimatedStyle(() => ({ width: 10 + k.value * 0.9 * W, height: 10 + k.value * 0.9 * W, borderRadius: W, opacity: 0.9 * (1 - k.value), transform: [{ translateX: -(10 + k.value * 0.9 * W) / 2 }, { translateY: -(10 + k.value * 0.9 * W) / 2 }] }));
-  return <Animated.View pointerEvents="none" style={[styles.pulse, { left: SUMMIT.x * W, top: SUMMIT.y * W, borderColor: color }, st]} />;
+  const st = useAnimatedStyle(() => ({ opacity: 0.9 * (1 - k.value), transform: [{ scale: 10 / size + k.value * (1 - 10 / size) }] }));
+  return <Animated.View pointerEvents="none" style={[styles.pulse, { left: SUMMIT.x * W - size / 2, top: SUMMIT.y * W - size / 2, width: size, height: size, borderRadius: size / 2, borderColor: color }, st]} />;
 }
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -111,7 +111,7 @@ export function TopShowCard({ r, pal, reduce, live }: DataCardProps) {
           <Image source={{ uri: `${TMDB}${show.poster_path}` }} cachePolicy="memory-disk" contentFit="cover" style={{ width: 0.35 * W, height: 0.53 * W, borderRadius: 12 }} />
         </Rise>
       ) : null}
-      <Rise reduce={reduce} delay={400} style={styles.bottom}>
+      <BottomRise reduce={reduce} delay={400}>
         <Eyebrow pal={pal} text="YOUR SUMMIT" />
         <Text numberOfLines={1} style={[styles.big, { color: pal.ink }]}>{title}</Text>
         <Tiles>
@@ -120,13 +120,12 @@ export function TopShowCard({ r, pal, reduce, live }: DataCardProps) {
           {pct != null ? <Tile pal={pal} big={`${pct}%`} small="of your show time" /> : null}
         </Tiles>
         {a && b ? <Legend pal={pal} style={{ marginTop: 10 }} text={`Watched ${a} → ${b}`} /> : null}
-      </Rise>
+      </BottomRise>
     </>
   );
 }
 
 export function TopShowsCard({ r, pal, reduce, top }: DataCardProps) {
-  const { width: W } = useWindowDimensions();
   const shows = (r.watched_shows ?? []).slice(0, PEAK_XY.length);
   return (
     <>
@@ -139,16 +138,15 @@ export function TopShowsCard({ r, pal, reduce, top }: DataCardProps) {
           <Pin pal={pal} x={PEAK_XY[i][0]} y={PEAK_XY[i][1]} rank={String(i + 1)} text={`${t.title} · ${Math.round(t.minutes_watched / 60)} h`} />
         </Rise>
       ))}
-      <Rise reduce={reduce} delay={1400} style={[styles.abs, { top: 1.84 * W, left: 22 }]}>
+      <BottomRise reduce={reduce} delay={1400}>
         <Legend pal={pal} text={`Bigger mountain = more hours · each ring ≈ ${Math.max(1, Math.round(hoursPerRing(scaleMax(r))))} h`} />
-      </Rise>
+      </BottomRise>
     </>
   );
 }
 
 const styles = StyleSheet.create({
   top: { position: 'absolute', left: 22, right: 22 },
-  bottom: { position: 'absolute', left: 22, right: 22, bottom: 66 },
   abs: { position: 'absolute' },
   fill: { ...StyleSheet.absoluteFillObject },
   num: { fontSize: 96, fontWeight: '800', letterSpacing: -6, lineHeight: 104 },

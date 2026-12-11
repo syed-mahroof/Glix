@@ -8,7 +8,7 @@ import { CRATER, MOVIE_XY, PLATEAU_XY, RHYTHM, rhythmHourXY } from '../../../lib
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
 import { TimeCard, TopShowCard, TopShowsCard, type DataCardProps } from './TerrainDataCards';
-import { Eyebrow, Legend, Pin, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
+import { BottomRise, Eyebrow, Legend, Pin, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
 
 type P = DataCardProps & { theater?: TheaterYear };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -22,18 +22,18 @@ function Head({ pal, reduce, top, eyebrow, title }: { pal: Pal; reduce: boolean;
   );
 }
 const Key = ({ pal, reduce, text }: { pal: Pal; reduce: boolean; text: string }) => (
-  <Rise reduce={reduce} delay={1200} style={styles.bottom}><Legend pal={pal} text={text} /></Rise>
+  <BottomRise reduce={reduce} delay={1200}><Legend pal={pal} text={text} /></BottomRise>
 );
 
 function Intro({ r, pal, reduce }: P) {
   return (
-    <Rise reduce={reduce} delay={200} style={styles.bottom}>
+    <BottomRise reduce={reduce} delay={200}>
       <Eyebrow pal={pal} text="GLIX END CREDITS" />
       <Text style={[styles.line, { color: pal.ink }]}>Your</Text>
       <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.year, { color: pal.accent }]}>{r.year}</Text>
       <Text style={[styles.line, { color: pal.ink }]}>mapped.</Text>
       <Text style={[styles.sub, { color: pal.sub }]}>Every peak is something you couldn't stop watching.</Text>
-    </Rise>
+    </BottomRise>
   );
 }
 
@@ -89,14 +89,14 @@ function Rhythm({ r, pal, reduce, top }: P) {
     <>
       <Head pal={pal} reduce={reduce} top={top} eyebrow="YOUR RHYTHM" title={hour >= 0 ? `You peak around ${primeTime(hc)}.` : 'Your day, mapped.'} />
       {hour >= 0 ? <Rise reduce={reduce} delay={600} pointerEvents="none" style={StyleSheet.absoluteFill}><Pin pal={pal} rev={px >= RHYTHM.x} x={px} y={py} rank="★" text="Prime time" value={primeTime(hc) ?? undefined} /></Rise> : null}
-      <Rise reduce={reduce} delay={1000} style={styles.bottom}>
+      <BottomRise reduce={reduce} delay={1000}>
         <Tiles>
           {r.longest_streak > 1 ? <Tile pal={pal} big={`${r.longest_streak} days`} small="longest streak" /> : null}
           <Tile pal={pal} big={String(r.active_days ?? 0)} small="active days" />
           {r.biggest_month ? <Tile pal={pal} big={r.biggest_month} small="biggest month" /> : null}
         </Tiles>
         <Legend pal={pal} style={{ marginTop: 10 }} text="24 bumps = 24 hours · taller = more watches" />
-      </Rise>
+      </BottomRise>
     </>
   );
 }
@@ -104,12 +104,12 @@ function Rhythm({ r, pal, reduce, top }: P) {
 function Type({ r, pal, reduce }: P) {
   const w = watcherType(r);
   return (
-    <Rise reduce={reduce} delay={300} style={styles.bottom}>
+    <BottomRise reduce={reduce} delay={300}>
       <Eyebrow pal={pal} text="YOU ARE" />
       <Text numberOfLines={2} style={[styles.big, { color: pal.ink }]}>{w.title}</Text>
       <Text style={[styles.sub, { color: pal.sub, marginBottom: 12 }]}>{w.blurb}</Text>
       <View style={{ gap: 8 }}>{w.facts.map((f) => <Legend key={f} pal={pal} text={f} />)}</View>
-    </Rise>
+    </BottomRise>
   );
 }
 
@@ -136,10 +136,10 @@ function Finale({ r, pal, reduce, top, onBreakdown, onShare, sharing }: P & { on
         </Tiles>
         <Text numberOfLines={1} style={[styles.tty, { color: pal.accent }]}>{w.title}{lead ? <Text style={{ color: pal.sub, fontWeight: '500', fontSize: 12 }}>{` · summit: ${lead.title}`}</Text> : null}</Text>
       </Rise>
-      <Rise reduce={reduce} delay={1200} style={[styles.bottom, { bottom: 76, flexDirection: 'row', gap: 10 }]}>
+      <BottomRise reduce={reduce} delay={1200} lift={10} style={{ flexDirection: 'row', gap: 10 }}>
         {btn(sharing ? 'Preparing…' : 'Share', onShare, true, `Share your ${r.year} End Credits`, sharing)}
         {btn('Full breakdown', onBreakdown, false, 'Full breakdown')}
-      </Rise>
+      </BottomRise>
     </>
   );
 }
@@ -164,7 +164,6 @@ export function TerrainCard({ kind, theater, onBreakdown, onShare, sharing, ...p
 
 const styles = StyleSheet.create({
   top: { position: 'absolute', left: 22, right: 22 },
-  bottom: { position: 'absolute', left: 22, right: 22, bottom: 66 },
   line: { fontSize: 48, fontWeight: '800', letterSpacing: -2.5, lineHeight: 50, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 12 },
   year: { fontSize: 110, fontWeight: '800', letterSpacing: -7, lineHeight: 112 },
   sub: { fontSize: 14, fontWeight: '500', lineHeight: 20, marginTop: 12, maxWidth: 280 },
