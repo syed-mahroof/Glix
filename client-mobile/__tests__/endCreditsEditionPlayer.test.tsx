@@ -78,11 +78,11 @@ describe('route', () => {
   });
   it('preview override bypasses the lock; sample skips the fetch', async () => {
     jest.useFakeTimers({ now: new Date(2027, 6, 1) });
-    mockParams = { year: '2027', sample: '1' };
+    mockParams = { year: '2028', sample: '1' }; // 2028 = Mixtape, not built yet -> legacy story (2027 is Terrain, lazy-loaded)
     await render(<EndCreditsScreen />);
     expect(screen.getByText('LEGACY STORY')).toBeTruthy();
     expect(mockHook).toHaveBeenCalledWith(null);
-    expect(mockStory).toHaveBeenLastCalledWith(expect.objectContaining({ review: expect.objectContaining({ year: 2027 }) }));
+    expect(mockStory).toHaveBeenLastCalledWith(expect.objectContaining({ review: expect.objectContaining({ year: 2028 }) }));
   });
   it('an unlocked year fetches as before', async () => {
     jest.useFakeTimers({ now: new Date(2027, 6, 1) });

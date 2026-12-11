@@ -1,0 +1,112 @@
+// Terrain: a fly-over across one live contour map, one landscape per credit card.
+// Drag tracks the finger 1:1 (cam = start - dx / (W * 0.75)) and springs to the nearest card.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { runOnJS, useAnimatedReaction, useSharedValue, withSpring } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { creditCards, LOOK_NAMES } from '../../../lib/endCredits';
+import { cardLabel } from '../../../lib/endCreditsA11y';
+import { composite, FIELDS, type FieldFn } from '../../../lib/terrain/fields';
+import Snackbar from '../../Snackbar';
+import { CardA11y, CloseButton, PageDots } from '../EditionChrome';
+import { useCardChange, useShellState, windowOf } from '../shells/useCardChange';
+import type { EditionProps } from '../types';
+import { TerrainCanvas } from './TerrainCanvas';
+import { TerrainCard } from './TerrainCards';
+import { canvasLook } from './terrainLook';
+import { ShareFrame, useTerrainShare } from './TerrainShare';
+import { palFor } from './terrainUi';
+
+const CARD_MS = 5600;
+const SPRING = { mass: 1, stiffness: 60, damping: 14.7 }; // k = 60, ~0.95 of critical damping (mockup)
+const PAN = 0.75;
+
+export default function TerrainEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
+  const { width: W } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const cards = useMemo(() => creditCards(r, theater?.stats?.visits ?? 0), [r, theater]);
+  const n = cards.length;
+  const { index, go, setIndex, reduceMotion, screenReader, active } = useShellState(n);
+  const pal = palFor(look);
+  const label = (k: (typeof cards)[number] | undefined) => (k ? cardLabel(k, r, theater) : '');
+  useCardChange(index, label(cards[index]));
+  const share = useTerrainShare(year);
+
+  const cam = useSharedValue(0), startCam = useSharedValue(0), idx = useSharedValue(0);
+  const [mid, setMid] = useState(0); // card nearest the camera: its field must be mounted too
+  const [held, setHeld] = useState(false), [dragging, setDragging] = useState(false);
+
+  useEffect(() => { idx.value = index; cam.value = reduceMotion ? index : withSpring(index, SPRING); }, [index, reduceMotion, cam, idx]);
+  useAnimatedReaction(() => Math.round(Math.max(0, Math.min(n - 1, cam.value))), (c, p) => { if (c !== p) runOnJS(setMid)(c); }, [n]);
+
+  // Auto-advance: paused on hold or drag, off for a screen reader and on the last card; resumes with the time left.
+  const remaining = useRef(CARD_MS), startedAt = useRef(0);
+  useEffect(() => { remaining.current = CARD_MS; }, [index]);
+  const running = active && !screenReader && !held && !dragging && index < n - 1;
+  useEffect(() => {
+    if (!running) return;
+    const rem = remaining.current;
+    startedAt.current = Date.now();
+    const t = setTimeout(() => go(1), rem);
+    return () => { clearTimeout(t); remaining.current = Math.max(0, rem - (Date.now() - startedAt.current)); };
+  }, [running, index, go]);
+
+  const fields = useMemo(() => cards.map((k) => FIELDS[k](r)), [cards, r]);
+  const mounted = [...new Set([...windowOf(index, n), ...windowOf(mid, n)])].join();
+  const field = useMemo<FieldFn>(() => {
+    const on = new Set(mounted.split(',').map(Number));
+    return composite(cam, fields.map((f, i) => (on.has(i) ? f : undefined)));
+  }, [fields, mounted, cam]);
+
+  const clamp = (v: number, lo: number, hi: number) => { 'worklet'; return Math.max(lo, Math.min(hi, v)); };
+  const gesture = Gesture.Race(
+    Gesture.Pan().activeOffsetX([-8, 8]).failOffsetY([-24, 24])
+      .onBegin(() => { startCam.value = cam.value; })
+      .onStart(() => { runOnJS(setDragging)(true); })
+      .onUpdate((e) => { cam.value = clamp(startCam.value - e.translationX / (W * PAN), -0.3, n - 0.7); })
+      .onEnd((e) => {
+        const near = Math.round(clamp(cam.value, 0, n - 1));
+        const to = near === idx.value ? clamp(idx.value + (e.translationX < -40 ? 1 : e.translationX > 40 ? -1 : 0), 0, n - 1) : near;
+        cam.value = reduceMotion ? to : withSpring(to, SPRING);
+        runOnJS(setIndex)(to);
+      })
+      .onFinalize(() => { runOnJS(setDragging)(false); }),
+    Gesture.LongPress().minDuration(220).runOnJS(true).onStart(() => setHeld(true)).onFinalize(() => setHeld(false)),
+    Gesture.Tap().maxDistance(10).runOnJS(true).onEnd((e, ok) => { if (ok) go(e.x < W / 3 ? -1 : 1); }),
+  );
+
+  if (!n) return null;
+  return (
+    <View style={styles.root}>
+      <TerrainCanvas field={field} look={canvasLook(look)} tint={tint} camera={cam} paused={!active || reduceMotion} />
+      <GestureDetector gesture={gesture}>
+        <View style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no-hide-descendants" />
+      </GestureDetector>
+      {windowOf(index, n).map((i) => {
+        const here = i === index, fin = cards[i] === 'finale';
+        return (
+          <CardA11y key={cards[i]} focused={here} interactive={fin} label={label(cards[i])} onStep={go}
+            style={[StyleSheet.absoluteFill, { zIndex: here ? 1 : 0 }]} pointerEvents={here && fin ? 'box-none' : 'none'}>
+            {here ? <TerrainCard kind={cards[i]} r={r} pal={pal} reduce={reduceMotion} live={active} theater={theater}
+              onBreakdown={onBreakdown} onShare={share.share} sharing={share.capturing} /> : null}
+          </CardA11y>
+        );
+      })}
+      <View pointerEvents="box-none" style={[styles.chrome, { top: insets.top + 4 }]}>
+        <Text style={[styles.vol, { color: pal.ink }]}>{`VOL. ${vol} · ${LOOK_NAMES.terrain[look].toUpperCase()}`}</Text>
+        <CloseButton onClose={onClose} color={pal.ink} />
+      </View>
+      <PageDots count={n} index={index} axis="x" onSelect={setIndex} color={pal.ink} />
+      {share.capturing ? <ShareFrame r={r} look={look} vol={vol} tint={tint} frameRef={share.ref} /> : null}
+      <Snackbar visible={!!share.error} message={share.error ?? ''} onDismiss={share.clearError} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#060408' },
+  chrome: { position: 'absolute', left: 22, right: 8, zIndex: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  vol: { fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
+});

@@ -1,0 +1,64 @@
+import React from 'react';
+import { AppState } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => false }));
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('lucide-react-native', () => ({ X: () => null, Share2: () => null }));
+jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
+jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn(() => Promise.resolve()) }));
+jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn(() => Promise.resolve('file://x.png')), releaseCapture: jest.fn() }));
+jest.mock('../components/endCredits/terrain/TerrainCanvas', () => ({ TerrainCanvas: () => null }));
+
+import TerrainEdition from '../components/endCredits/terrain/TerrainEdition';
+import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
+import { creditCards } from '../lib/endCredits';
+import type { YearReview } from '../store/watchStore';
+
+beforeEach(() => {
+  jest.spyOn(require('react-native').AccessibilityInfo, 'isScreenReaderEnabled').mockImplementation(() => Promise.resolve(false));
+  jest.spyOn(require('react-native').AccessibilityInfo, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((() => ({ remove: () => {} })) as any);
+});
+afterEach(() => jest.restoreAllMocks());
+
+const mount = async (review: YearReview, look: 0 | 1 | 2 = 0) => {
+  await render(<TerrainEdition review={review} year={2027} vol={1} look={look} tint="#3a6ea5" onClose={() => {}} onBreakdown={() => {}} />);
+  await act(async () => {});
+};
+const goTo = async (i: number, n: number) => { await act(async () => { fireEvent.press(screen.getByLabelText(`Card ${i + 1} of ${n}`)); }); };
+
+describe('SAMPLE', () => {
+  const cards = creditCards(SAMPLE_REVIEW, 0);
+  it('time card shows month hours, key, tiles and the pin', async () => {
+    await mount(SAMPLE_REVIEW);
+    await goTo(cards.indexOf('time'), cards.length);
+    expect(screen.getAllByText('October').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('58 h').length).toBeGreaterThan(0);
+    expect(screen.getByText('Taller = more hours that month')).toBeTruthy();
+    expect(screen.getByText('a typical month')).toBeTruthy();
+  });
+  it('topShows card pins "Title · N h" and the ring key', async () => {
+    await mount(SAMPLE_REVIEW);
+    await goTo(cards.indexOf('topShows'), cards.length);
+    expect(screen.getByText('Night Shift · 61 h')).toBeTruthy();
+    expect(screen.getByText('Bigger mountain = more hours · each ring ≈ 3 h')).toBeTruthy();
+  });
+  it.each([1, 2] as const)('look %i renders every card', async (look) => {
+    await mount(SAMPLE_REVIEW, look);
+    for (let i = 0; i < cards.length; i++) await goTo(i, cards.length);
+  });
+});
+
+describe('WORST_CASE', () => {
+  const cards = creditCards(WORST_CASE_REVIEW, 0);
+  it('renders every card, no month labels, single-line #1 title', async () => {
+    await mount(WORST_CASE_REVIEW);
+    for (let i = 0; i < cards.length; i++) await goTo(i, cards.length);
+    await goTo(cards.indexOf('topShow'), cards.length);
+    expect(screen.queryByText('Taller = more hours that month')).toBeNull();
+    const title = screen.getByText(WORST_CASE_REVIEW.top_shows[0].title);
+    expect(title.props.numberOfLines).toBe(1);
+  });
+});

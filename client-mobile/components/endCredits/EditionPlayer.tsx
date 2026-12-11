@@ -2,7 +2,7 @@
 // React.lazy module so nothing loads until /end-credits opens. No edition
 // registered yet -> today's EndCreditsStory.
 
-import React, { Suspense } from 'react';
+import React, { lazy, Suspense } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import EndCreditsStory from '../EndCreditsStory';
@@ -14,7 +14,9 @@ import type { EditionProps } from './types';
 
 type Registry = Partial<Record<Edition, React.LazyExoticComponent<React.ComponentType<EditionProps>>>>;
 
-export const EDITION_COMPONENTS: Registry = {};
+export const EDITION_COMPONENTS: Registry = {
+  terrain: lazy(() => import('./terrain/TerrainEdition')),
+};
 
 // ponytail: constant until Task 11 derives it from the user's accent.
 const TINT = '#3a6ea5';

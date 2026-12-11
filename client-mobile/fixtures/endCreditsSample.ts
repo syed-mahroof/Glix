@@ -7,6 +7,10 @@ const month = (m: number, label: string, hours: number) => ({
 const MONTHS = [22, 18, 30, 26, 34, 28, 31, 40, 36, 58, 48, 41];
 const LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const title = (s: { tmdb_id: number; title: string; poster_path: null; episodes_watched: number }, hours: number, first: string, last: string) => ({
+  ...s, media_type: 'tv' as const, minutes_watched: hours * 60, watches: s.episodes_watched, rewatches: 0, first_watched: first, last_watched: last, rating: null,
+});
+
 const nightShift = { tmdb_id: 1001, title: 'Night Shift', poster_path: null, episodes_watched: 86 };
 
 export const SAMPLE_REVIEW: YearReview = {
@@ -26,6 +30,11 @@ export const SAMPLE_REVIEW: YearReview = {
     nightShift,
     { tmdb_id: 1002, title: 'The Long Harbor', poster_path: null, episodes_watched: 52 },
     { tmdb_id: 1003, title: 'Paper Moons', poster_path: null, episodes_watched: 40 },
+  ],
+  watched_shows: [
+    title(nightShift, 61, '2026-03-03', '2026-11-28'),
+    title({ tmdb_id: 1002, title: 'The Long Harbor', poster_path: null, episodes_watched: 52 }, 34, '2026-01-10', '2026-09-02'),
+    title({ tmdb_id: 1003, title: 'Paper Moons', poster_path: null, episodes_watched: 40 }, 27, '2026-02-14', '2026-10-19'),
   ],
   top_genres: [{ genre: 'Drama', count: 40 }, { genre: 'Sci-Fi', count: 22 }],
   series_hours: 360,
@@ -52,6 +61,7 @@ export const WORST_CASE_REVIEW: YearReview = {
   biggest_month: null,
   biggest_week: null,
   top_shows: [worstShow],
+  watched_shows: [title(worstShow, 3, '2026-05-01', '2026-05-01')],
   top_genres: [],
   unique_shows: 1,
   unique_movies: 0,
