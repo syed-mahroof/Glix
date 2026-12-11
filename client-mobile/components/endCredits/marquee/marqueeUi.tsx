@@ -17,7 +17,7 @@ export const bebas = (font: string | undefined, size: number, extra?: TextStyle)
   ({ fontSize: size, ...(font ? { fontFamily: font, fontWeight: 'normal' } : { fontWeight: '800' }), ...extra });
 
 const CYCLE = 900, PHASES = 3; // each bulb lights for a third of a 0.9 s cycle: ~1.1 Hz, under the 3 flashes/s limit
-const BULB = 9;
+const BULB = 9, SIGN_LINE = 2; // bulbs sit inside the sign's border, so they are laid out from the inner box
 
 /** Card background: look gradient, plus curtain folds in the Lobby look. */
 export function Scene({ children }: { children?: React.ReactNode }) {
@@ -106,7 +106,7 @@ export function Sign({ children }: { children: React.ReactNode }) {
   const { pal } = useMq();
   const [size, setSize] = useState({ w: 0, h: 0 });
   return (
-    <View testID="mq-sign" onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+    <View testID="mq-sign" onLayout={(e) => setSize({ w: e.nativeEvent.layout.width - 2 * SIGN_LINE, h: e.nativeEvent.layout.height - 2 * SIGN_LINE })}
       style={[styles.sign, { backgroundColor: pal.signBg, borderColor: pal.signLine }]}>
       {children}
       {size.w > 0 ? <Bulbs w={size.w} h={size.h} /> : null}
@@ -121,7 +121,7 @@ export function Letterboard({ rows }: { rows: string[] }) {
     <View style={[styles.lboard, { borderColor: pal.board }]}>
       {rows.map((t, i) => (
         <Rise key={i} delay={200 + i * 150}>
-          <Text testID="mq-lrow" numberOfLines={1} style={[bebas(font, 27, { letterSpacing: 3, lineHeight: 36, color: i === 0 ? pal.flapInk : '#f4f4f4' })]}>{t}</Text>
+          <Text testID="mq-lrow" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[bebas(font, 27, { letterSpacing: 3, lineHeight: 36, color: i === 0 ? pal.flapInk : '#f4f4f4' })]}>{t}</Text>
         </Rise>
       ))}
     </View>
@@ -138,6 +138,6 @@ const styles = StyleSheet.create({
   tileText: { textAlign: 'center' },
   bulb: { position: 'absolute', width: BULB, height: BULB, borderRadius: BULB / 2 },
   glow: { shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } },
-  sign: { borderRadius: 16, borderWidth: 2, paddingTop: 40, paddingBottom: 34, paddingHorizontal: 20, alignItems: 'center' },
+  sign: { borderRadius: 16, borderWidth: SIGN_LINE, paddingTop: 40, paddingBottom: 34, paddingHorizontal: 20, alignItems: 'center' },
   lboard: { borderWidth: 12, borderRadius: 6, backgroundColor: '#161616', paddingVertical: 16, paddingHorizontal: 14 },
 });

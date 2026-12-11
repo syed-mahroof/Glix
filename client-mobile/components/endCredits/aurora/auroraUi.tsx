@@ -28,7 +28,7 @@ export interface Pal {
 // Northern (lime / teal / violet / blue on near-black), Dusk (sunset on plum), Prism (pastel light on pearl): the mockup's .au, .au.v2, .au.v3.
 export const PALS: Record<Look, Pal> = {
   0: { bg: '#04050a', ink: '#ffffff', accent: '#E4FA1A', accentText: '#E4FA1A', accent2: '#16d3b0', glass: 'rgba(14,8,36,0.42)', edge: 'rgba(255,255,255,0.18)', blur: 'dark', lights: ['#16d3b0', '#7B5CFF', '#2E6BFF'] },
-  1: { bg: '#120814', ink: '#ffffff', accent: '#FFC857', accentText: '#FFC857', accent2: '#FF3E7F', glass: 'rgba(14,8,36,0.42)', edge: 'rgba(255,255,255,0.18)', blur: 'dark', lights: ['#FF3E7F', '#5B2A86', '#FFC857'] },
+  1: { bg: '#120814', ink: '#ffffff', accent: '#FFC857', accentText: '#FFC857', accent2: '#FF3E7F', glass: 'rgba(14,8,36,0.66)', edge: 'rgba(255,255,255,0.18)', blur: 'dark', lights: ['#FF3E7F', '#5B2A86', '#FFC857'] },
   2: { bg: '#EEF0F6', ink: '#15151f', accent: '#7B5CFF', accentText: '#5535D6', accent2: '#ff6bb5', glass: 'rgba(255,255,255,0.5)', edge: 'rgba(255,255,255,0.95)', blur: 'light', lights: ['#FFB3E6', '#C9B8FF', '#A8F0FF'] },
 };
 
@@ -130,6 +130,6 @@ export function Page({ children, end }: { children: React.ReactNode; end?: boole
 const styles = StyleSheet.create({
   glass: { borderRadius: 28, borderWidth: 1, overflow: 'hidden', padding: 22 },
   page: { flex: 1, paddingHorizontal: 20 },
-  sun: { position: 'absolute', alignSelf: 'center', top: '36%', width: 190, height: 190, borderRadius: 95, shadowColor: '#FF8C50', shadowOpacity: 0.45, shadowRadius: 40 },
+  sun: { position: 'absolute', alignSelf: 'center', top: '22%', width: 190, height: 190, borderRadius: 95, shadowColor: '#FF8C50', shadowOpacity: 0.45, shadowRadius: 40 },
   horizon: { position: 'absolute', left: 0, right: 0, top: '62%', bottom: 0 },
 });

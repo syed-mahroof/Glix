@@ -95,8 +95,8 @@ function TopShow({ r, tint }: CardProps) {
       <Pop delay={1200} rotate={12} style={[styles.sticker, { top: top + 90 }]}><Text style={styles.stickerText}>#1</Text></Pop>
       <LinearGradient testID="mx-scrim" pointerEvents="none" colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)', 'rgba(0,0,0,0.72)']} locations={[0, 0.58, 1]} style={styles.scrim} />
       <Stack>
-        <Ln text={lead.title} size={44} color="#fff" delay={1300} />
-        <Small delay={1700} color="#fff" text={`${plural(lead.episodes_watched, 'episode')}${h != null ? ` · ${plural(h, 'hour')}` : ''}${dates}`} />
+        <Ln text={lead.title} size={44} color="#fff" delay={1300} lines={2} fit />
+        <Small delay={1700} color="#fff" style={{ marginTop: 14 }} text={`${plural(lead.episodes_watched, 'episode')}${h != null ? ` · ${plural(h, 'hour')}` : ''}${dates}`} />
       </Stack>
     </View>
   );
@@ -120,7 +120,7 @@ function TopShows({ r }: CardProps) {
               <Text style={[display(font, 40), styles.em, { color: block.ink }]}>{i + 1}</Text>
               <Poster path={s.poster_path} style={styles.thumb} />
               <View style={{ flex: 1 }}>
-                <Text numberOfLines={1} style={[display(font, 19), { color: block.ink }]}>{s.title}</Text>
+                <Text numberOfLines={2} style={[display(font, 19), { color: block.ink }]}>{s.title}</Text>
                 <Text numberOfLines={1} style={[styles.small11, { color: block.ink }]}>{h != null ? `${h} h` : plural(s.episodes_watched, 'episode')}</Text>
               </View>
             </SlideIn>
@@ -168,7 +168,7 @@ export function MixtapeCard({ kind, ...p }: { kind: CreditCard } & CardProps) {
     }
     case 'rhythm': {
       const t = primeTime(r.hour_counts);
-      return <Plain decor="burst" head={['You hit play', t ? 'most around' : 'on']} big={t ?? String(r.active_days ?? 0)} word={t ? 'prime time.' : 'active days.'} size={t ? 96 : 120}
+      return <Plain decor="burst" head={['You hit play', t ? 'most around' : 'on']} big={t ?? String(r.active_days ?? 0)} word={t ? 'prime time.' : r.active_days === 1 ? 'active day.' : 'active days.'} size={t ? 96 : 120}
         small={[r.longest_streak > 1 ? `${r.longest_streak}-day streak` : null, t ? plural(r.active_days ?? 0, 'active day') : null, r.biggest_month ? `Biggest month: ${r.biggest_month}` : null].filter((s): s is string => !!s)} />;
     }
     case 'type': {

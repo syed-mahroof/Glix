@@ -39,11 +39,11 @@ function Board({ head, rows, note }: { head: string; rows: [string, string][]; n
     <>
       <Scene />
       <Body>
-        <Text numberOfLines={1} style={[bebas(font, 34, { letterSpacing: 3, color: pal.now }), styles.head]}>{head}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[bebas(font, 34, { letterSpacing: 3, color: pal.now }), styles.head]}>{head}</Text>
         <View style={styles.dep}>
           {rows.map(([k, v], i) => (
             <Rise key={k} delay={150 + i * 120} style={[styles.row, { borderBottomColor: pal.boardLine, borderBottomWidth: i === rows.length - 1 ? 0 : 1 }]}>
-              <Text numberOfLines={1} style={[styles.k, { color: '#999' }]}>{k}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.k, { color: '#999' }]}>{k}</Text>
               <Flap text={up(v)} size={flapSize(v.length)} />
             </Rise>
           ))}
@@ -60,7 +60,7 @@ function Boarded({ head, rows, note }: { head: string; rows: string[]; note?: st
     <>
       <Scene />
       <Body>
-        <Text numberOfLines={1} style={[bebas(font, 34, { letterSpacing: 3, color: pal.now }), styles.head]}>{head}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[bebas(font, 34, { letterSpacing: 3, color: pal.now }), styles.head]}>{head}</Text>
         <Letterboard rows={rows} />
       </Body>
       {note ? <Note text={note} /> : null}
@@ -90,7 +90,7 @@ export function MarqueeCard({ kind, ...p }: CardProps & { kind: CreditCard }) {
     case 'bigScreen': return <Board head="THE BIG SCREEN" rows={[['THEATER TRIPS', String(theater?.stats?.visits ?? 0)]]} />;
     case 'taste': return <Boarded head="GENRE" rows={['NOW SHOWING', ...ranked(r.top_genres.slice(0, 5).map((g) => g.genre))]} />;
     case 'rhythm':
-      return <Board head="SHOWTIMES" rows={[['PEAK SHOW', primeTime(r.hour_counts) ?? '—'], ['BUSIEST MONTH', mon(r.biggest_month)], ['LONGEST STREAK', `${r.longest_streak ?? 0} DAYS`], ['ACTIVE DAYS', String(r.active_days ?? '—')]]} />;
+      return <Board head="SHOWTIMES" rows={[['PEAK SHOW', primeTime(r.hour_counts) ?? '—'], ['BUSIEST MONTH', mon(r.biggest_month)], ['LONGEST STREAK', `${r.longest_streak ?? 0} DAY${r.longest_streak === 1 ? '' : 'S'}`], ['ACTIVE DAYS', String(r.active_days ?? '—')]]} />;
     case 'type': {
       const w = watcherType(r);
       return <Boarded head="YOUR BILLING" rows={['YOU ARE', up(w.title), ...w.facts.map(up)]} note={w.blurb} />;

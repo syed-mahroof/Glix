@@ -40,10 +40,11 @@ describe('SAMPLE', () => {
     expect(screen.getByText('Taller = more hours that month')).toBeTruthy();
     expect(screen.getByText('a typical month')).toBeTruthy();
   });
-  it('topShows card pins "Title · N h" and the ring key', async () => {
+  it('topShows card pins the title and its hours apart, so a long title never hides the hours', async () => {
     await mount(SAMPLE_REVIEW);
     await goTo(cards.indexOf('topShows'), cards.length);
-    expect(screen.getByText('Night Shift · 61 h')).toBeTruthy();
+    expect(screen.getByText('Night Shift')).toBeTruthy();
+    expect(screen.getByText('61 h')).toBeTruthy();
     expect(screen.getByText('Bigger mountain = more hours · each ring ≈ 3 h')).toBeTruthy();
   });
   it.each([1, 2] as const)('look %i renders every card', async (look) => {
@@ -54,13 +55,14 @@ describe('SAMPLE', () => {
 
 describe('WORST_CASE', () => {
   const cards = creditCards(WORST_CASE_REVIEW, 0);
-  it('renders every card, no month labels, single-line #1 title', async () => {
+  it('renders every card, no month labels, #1 title shrinks over at most 2 lines', async () => {
     await mount(WORST_CASE_REVIEW);
     for (let i = 0; i < cards.length; i++) await goTo(i, cards.length);
     await goTo(cards.indexOf('topShow'), cards.length);
     expect(screen.queryByText('Taller = more hours that month')).toBeNull();
     const title = screen.getByText(WORST_CASE_REVIEW.top_shows[0].title);
-    expect(title.props.numberOfLines).toBe(1);
+    expect(title.props.numberOfLines).toBe(2);
+    expect(title.props.adjustsFontSizeToFit).toBe(true);
   });
 });
 

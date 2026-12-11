@@ -4,6 +4,7 @@
 import React, { createContext, useContext, useEffect } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSpring, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { CreditCard } from '../../../lib/endCredits';
 
@@ -56,15 +57,15 @@ function useLoop(ms: number, reverse = false) {
   return v;
 }
 
-/** A line that rises out of a mask. */
-export function Ln({ text, size, color, delay = 0, fit = false }: { text: string; size: number; color?: string; delay?: number; fit?: boolean }) {
+/** A line that rises out of a mask. The mask hangs below the line box so g, y and p are not cut. */
+export function Ln({ text, size, color, delay = 0, fit = false, lines = 1 }: { text: string; size: number; color?: string; delay?: number; fit?: boolean; lines?: number }) {
   const { font, block } = useMx();
   const v = useEnter(delay);
-  const st = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - v.value) * size * 1.1 }] }));
+  const st = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - v.value) * size * 1.2 * lines }] }));
   return (
-    <View style={{ overflow: 'hidden' }}>
-      <Animated.Text numberOfLines={1} adjustsFontSizeToFit={fit} minimumFontScale={0.4}
-        style={[display(font, size, { color: color ?? block.ink }), st]}>{text}</Animated.Text>
+    <View style={{ overflow: 'hidden', marginBottom: -size * 0.16 }}>
+      <Animated.Text numberOfLines={lines} adjustsFontSizeToFit={fit} minimumFontScale={0.4}
+        style={[display(font, size, { color: color ?? block.ink, paddingBottom: size * 0.16 }), st]}>{text}</Animated.Text>
     </View>
   );
 }
@@ -135,33 +136,43 @@ export const Deco = ({ children, ...p }: React.ComponentProps<typeof View>) => (
 
 const spinStyle = (v: { value: number }) => ({ transform: [{ rotate: `${v.value * 360}deg` }] });
 
+/** The free band between the headline and the bottom stack: its middle, and how far the 342 pt decor must shrink to stay inside it. */
+export function decorBand(H: number, top: number, bottom: number) {
+  const from = top + 156, free = Math.max(120, H - bottom - 306 - from);
+  return { cy: from + free / 2, k: Math.min(1, free / 342) };
+}
+const useBand = () => { const { height } = useWindowDimensions(), { top, bottom } = useSafeAreaInsets(); return decorBand(height, top, bottom); };
+
 /** Sunburst: 20 rays on a ring, turning slowly. */
 export function Burst({ color }: { color: string }) {
+  const { width: W } = useWindowDimensions();
+  const { cy, k } = useBand();
   const v = useLoop(24000);
   const st = useAnimatedStyle(() => spinStyle(v));
   return (
-    <Animated.View style={[styles.burst, st]}>
+    <View style={[styles.burst, { left: W / 2 - 260, top: cy - 260, transform: [{ scale: k }] }]}><Animated.View style={[StyleSheet.absoluteFill, st]}>
       {Array.from({ length: 20 }, (_, i) => <View key={i} style={[styles.ray, { backgroundColor: color, transform: [{ rotate: `${i * 18}deg` }, { translateX: 113 }] }]} />)}
-    </Animated.View>
+    </Animated.View></View>
   );
 }
 
-function Blob({ size, left, top, color, ms, outline }: { size: number; left: number; top: number; color: string; ms: number; outline: boolean }) {
+function Blob({ size, x, y, color, ms, outline }: { size: number; x: number; y: number; color: string; ms: number; outline: boolean }) {
   const v = useLoop(ms, true);
   const st = useAnimatedStyle(() => ({ transform: [{ rotate: `${v.value * 170}deg` }, { scaleX: 1 + v.value * 0.14 }, { scaleY: 1.1 - v.value * 0.1 }] }));
-  return <Animated.View style={[{ position: 'absolute', left, top, width: size, height: size * 0.86, borderRadius: size / 2 }, outline ? { borderWidth: 3, borderColor: '#00E5FF' } : { backgroundColor: color }, st]} />;
+  return <Animated.View style={[{ position: 'absolute', left: x - size / 2, top: y - size * 0.43, width: size, height: size * 0.86, borderRadius: size / 2 }, outline ? { borderWidth: 3, borderColor: '#00E5FF' } : { backgroundColor: color }, st]} />;
 }
-/** Three morphing shapes (outlined in Remix, none in B-Side). */
+/** Three morphing shapes (outlined in Remix, none in B-Side), kept clear of the close button, headline and stack. */
 export function Blobs() {
   const { look } = useMx();
   const { width: W } = useWindowDimensions();
+  const { cy, k } = useBand();
   if (look === 1) return null;
   const o = look === 2;
   return (
     <Deco>
-      <Blob size={300} left={W - 210} top={40} color="#E4FA1A" ms={9000} outline={o} />
-      <Blob size={150} left={-40} top={300} color="#FF3EA5" ms={7000} outline={o} />
-      <Blob size={70} left={W * 0.4} top={140} color="#2340FF" ms={5000} outline={o} />
+      <Blob size={300 * k} x={W - 90 * k} y={cy} color="#E4FA1A" ms={9000} outline={o} />
+      <Blob size={150 * k} x={35 * k} y={cy + 80 * k} color="#FF3EA5" ms={7000} outline={o} />
+      <Blob size={70 * k} x={W * 0.36} y={cy - 110 * k} color="#2340FF" ms={5000} outline={o} />
     </Deco>
   );
 }
@@ -205,7 +216,7 @@ export function Tape({ top }: { top: number }) {
 
 const styles = StyleSheet.create({
   clip: { position: 'absolute', overflow: 'hidden' },
-  burst: { position: 'absolute', width: 520, height: 520, left: -95, top: 40 },
+  burst: { position: 'absolute', width: 520, height: 520 },
   ray: { position: 'absolute', left: 217, top: 253, width: 86, height: 14 },
   rows: { transform: [{ rotate: '-12deg' }], justifyContent: 'center', gap: 2, top: '-10%', bottom: '-10%' },
   tapeLabel: { position: 'absolute', left: 14, right: 14, top: 14, height: 44, borderRadius: 6, backgroundColor: '#FF5A1F' },

@@ -3,12 +3,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS, useAnimatedReaction, useSharedValue, withSpring } from 'react-native-reanimated';
+import { runOnJS, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { creditCards, LOOK_NAMES } from '../../../lib/endCredits';
 import { cardLabel } from '../../../lib/endCreditsA11y';
-import { composite, FIELDS, type FieldFn } from '../../../lib/terrain/fields';
+import { LANDS, PAN, yScale } from '../../../lib/terrain/fields';
+import { packLand } from '../../../lib/terrain/shader';
 import Snackbar from '../../Snackbar';
 import { CardA11y, CloseButton, PageDots } from '../EditionChrome';
 import { useCardChange, useShellState, windowOf } from '../shells/useCardChange';
@@ -21,11 +22,10 @@ import { palFor } from './terrainUi';
 
 const CARD_MS = 5600;
 const SPRING = { mass: 1, stiffness: 60, damping: 14.7 }; // k = 60, ~0.95 of critical damping (mockup)
-const PAN = 0.75;
 const clamp = (v: number, lo: number, hi: number) => { 'worklet'; return Math.max(lo, Math.min(hi, v)); };
 
 export default function TerrainEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
-  const { width: W } = useWindowDimensions();
+  const { width: W, height: H } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const cards = useMemo(() => creditCards(r, theater?.stats?.visits ?? 0), [r, theater]);
   const n = cards.length;
@@ -36,11 +36,9 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
   const share = useTerrainShare(year);
 
   const cam = useSharedValue(0), startCam = useSharedValue(0), idx = useSharedValue(0);
-  const [mid, setMid] = useState(0); // card nearest the camera: its field must be mounted too
   const [held, setHeld] = useState(false), [dragging, setDragging] = useState(false);
 
   useEffect(() => { idx.value = index; cam.value = reduceMotion ? index : withSpring(index, SPRING); }, [index, reduceMotion, cam, idx]);
-  useAnimatedReaction(() => Math.round(Math.max(0, Math.min(n - 1, cam.value))), (c, p) => { if (c !== p) runOnJS(setMid)(c); }, [n]);
 
   // Auto-advance: paused on hold or drag, off for a screen reader and on the last card; resumes with the time left.
   const remaining = useRef(CARD_MS), startedAt = useRef(0);
@@ -54,12 +52,7 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
     return () => { clearTimeout(t); remaining.current = Math.max(0, rem - (Date.now() - startedAt.current)); };
   }, [running, index, go]);
 
-  const fields = useMemo(() => cards.map((k) => FIELDS[k](r)), [cards, r]);
-  const mounted = [...new Set([...windowOf(index, n), ...windowOf(mid, n)])].join();
-  const field = useMemo<FieldFn>(() => {
-    const on = new Set(mounted.split(',').map(Number));
-    return composite(cam, fields.map((f, i) => (on.has(i) ? f : undefined)));
-  }, [fields, mounted, cam]);
+  const lands = useMemo(() => cards.map((k) => packLand(LANDS[k](r, yScale(W, H)))), [cards, r, W, H]);
 
   const gesture = useMemo(() => Gesture.Race(
     Gesture.Pan().activeOffsetX([-8, 8]).failOffsetY([-24, 24])
@@ -80,7 +73,7 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
   if (!n) return null;
   return (
     <View style={styles.root}>
-      <TerrainCanvas field={field} look={canvasLook(look)} tint={tint} camera={cam} paused={!active || reduceMotion || held} />
+      <TerrainCanvas lands={lands} look={canvasLook(look)} tint={tint} camera={cam} paused={!active || reduceMotion || held} />
       <GestureDetector gesture={gesture}>
         <View style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no-hide-descendants" />
       </GestureDetector>

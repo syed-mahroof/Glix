@@ -1,6 +1,6 @@
 // Paging shell (HeroCarousel-style native paging) with pill dots.
 import React, { useRef } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
 
 import { CardA11y, PageDots, X_DOTS_BOTTOM, Y_DOTS_RIGHT } from '../EditionChrome';
@@ -31,16 +31,18 @@ export default function PagerShell({ cards, renderCard, labelFor, interactive = 
     ref.current?.scrollTo({ [x ? 'x' : 'y']: n * step, animated: !s.reduceMotion });
     s.setIndex(n);
   };
+  const settle = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const o = e.nativeEvent.contentOffset;
+    s.setIndex(Math.round((x ? o.x : o.y) / step));
+  };
   return (
     <View style={styles.root}>
       {/* Native paging keeps a horizontal swipe from fighting vertical scrolls inside cards. */}
-      <Scroller ref={ref} horizontal={x} pagingEnabled={!peek} snapToInterval={peek ? step : undefined} decelerationRate="fast"
+      <Scroller ref={ref} testID="pager" horizontal={x} pagingEnabled={!peek} snapToInterval={peek ? step : undefined} decelerationRate="fast"
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} scrollEventThrottle={16} onScroll={scrollOffset ? (onScroll as any) : undefined}
         style={{ width: w, height: h }}
-        onMomentumScrollEnd={(e) => {
-          const o = e.nativeEvent.contentOffset;
-          s.setIndex(Math.round((x ? o.x : o.y) / step));
-        }}>
+        disableIntervalMomentum onScrollBeginDrag={settle} /* a second swipe can interrupt the first before it settles: mount its neighbours now, or the next card is blank */
+        onMomentumScrollEnd={settle}>
         {cards.map((kind, i) => {
           const near = windowOf(s.index, cards.length).includes(i);
           const here = i === s.index;

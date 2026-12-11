@@ -83,7 +83,7 @@ export function Scene({ ch, children }: { ch: number; children?: React.ReactNode
       )}
       {look === 1 ? (
         <>
-          <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[vt(font, 22, { color: '#fff', position: 'absolute', left: 18, top: top + 58 }), styles.stampShadow]}>{`DEC 31 ${year} 11:59 PM`}</Text>
+          <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[vt(font, 18, { color: '#fff', lineHeight: 18, position: 'absolute', left: 18, top: top + 58 }), styles.stampShadow]}>{`DEC 31 ${year}\n11:59 PM`}</Text>
           {reduce ? null : <Roller testID="ch-vhs" from={height * 0.86} to={height * 0.93} ms={TRACK_MS} reverse style={styles.vhs} />}
         </>
       ) : null}
@@ -106,8 +106,8 @@ export function Jitter({ text, size, color }: { text: string; size: number; colo
   const base = vt(font, size, { lineHeight: size * 0.9, textAlign: 'center' });
   return (
     <View>
-      <Animated.Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" numberOfLines={1} style={[base, styles.layer, { color: 'rgba(255,0,90,0.75)' }, red]}>{text}</Animated.Text>
-      <Animated.Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" numberOfLines={1} style={[base, styles.layer, { color: 'rgba(0,170,255,0.75)' }, cyan]}>{text}</Animated.Text>
+      <Animated.Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" numberOfLines={1} adjustsFontSizeToFit style={[base, styles.layer, { color: 'rgba(255,0,90,0.75)' }, red]}>{text}</Animated.Text>
+      <Animated.Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" numberOfLines={1} adjustsFontSizeToFit style={[base, styles.layer, { color: 'rgba(0,170,255,0.75)' }, cyan]}>{text}</Animated.Text>
       <Text numberOfLines={1} adjustsFontSizeToFit style={[base, { color }]}>{text}</Text>
     </View>
   );

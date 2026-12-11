@@ -8,7 +8,8 @@ import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { LOOK_NAMES } from '../../../lib/endCredits';
 import { extractErrorMessage } from '../../../lib/errors';
-import { FIELDS } from '../../../lib/terrain/fields';
+import { LANDS } from '../../../lib/terrain/fields';
+import { packLand } from '../../../lib/terrain/shader';
 import type { YearReview } from '../../../store/watchStore';
 import { SHARE_H, SHARE_W } from '../../EndCreditsShareImage';
 import { TerrainCanvas } from './TerrainCanvas';
@@ -17,12 +18,12 @@ import { canvasLook } from './terrainLook';
 export function ShareFrame({ r, look, vol, tint, frameRef }: { r: YearReview; look: 0 | 1 | 2; vol: number; tint: string; frameRef: React.RefObject<View | null> }) {
   const { width: W } = useWindowDimensions();
   const cam = useSharedValue(0);
-  const field = React.useMemo(() => FIELDS.finale(r), [r]);
+  const lands = React.useMemo(() => [packLand(LANDS.finale(r, 1))], [r]);
   const ink = look === 2 ? '#2a1d12' : '#fff';
   return (
     <View ref={frameRef} collapsable={false} style={styles.frame}>
       <View style={{ width: W, transform: [{ scale: SHARE_W / W }], transformOrigin: 'top left' }}>
-        <TerrainCanvas field={field} look={canvasLook(look)} tint={tint} camera={cam} paused />
+        <TerrainCanvas lands={lands} look={canvasLook(look)} tint={tint} camera={cam} paused />
       </View>
       <View style={styles.text}>
         <Text style={[styles.vol, { color: ink }]}>{`GLIX END CREDITS · VOL. ${vol} · ${LOOK_NAMES.terrain[look].toUpperCase()}`}</Text>

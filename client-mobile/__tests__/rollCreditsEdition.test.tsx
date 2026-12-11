@@ -1,9 +1,14 @@
 import React from 'react';
-import { AppState, ScrollView, StyleSheet } from 'react-native';
+import { AppState, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockReduce = false;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
+const mockScrollTo = jest.fn();
+jest.mock('react-native-reanimated', () => {
+  const real = jest.requireActual('react-native-reanimated');
+  return new Proxy(real, { get: (t, k) => (k === 'scrollTo' ? (...a: unknown[]) => mockScrollTo(...a) : t[k]) });
+});
 jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => mockReduce }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -125,11 +130,10 @@ describe('small screen (375 x 667)', () => {
 describe('auto-roll', () => {
   const offsets = async () => {
     jest.useFakeTimers();
-    const spy = jest.spyOn(ScrollView.prototype as any, 'scrollTo').mockImplementation(() => {});
     await mount(SAMPLE_REVIEW);
-    spy.mockClear();
+    mockScrollTo.mockClear();
     await act(async () => { jest.advanceTimersByTime(5000); });
-    return spy.mock.calls.map((c: any) => c[0].y);
+    return mockScrollTo.mock.calls.map((c: any) => c[2]);
   };
   it('rolls on its own', async () => { expect((await offsets()).length).toBeGreaterThan(0); });
   it('stays at offset 0 with Reduce Motion', async () => { mockReduce = true; expect(await offsets()).toEqual([]); });

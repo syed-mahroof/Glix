@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, ScrollView, Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockReduce = false;
@@ -10,7 +10,7 @@ jest.mock('lucide-react-native', () => ({ X: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 
 import PagerShell from '../components/endCredits/shells/PagerShell';
-import ScrollShell from '../components/endCredits/shells/ScrollShell';
+import ScrollShell, { rollStep } from '../components/endCredits/shells/ScrollShell';
 import TapStoryShell from '../components/endCredits/shells/TapStoryShell';
 import { SAMPLE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards, type CreditCard } from '../lib/endCredits';
@@ -152,17 +152,35 @@ describe.each(shells)('%s', (_name, make) => {
 });
 
 describe('ScrollShell roll', () => {
-  const scrolls = async () => {
-    const spy = jest.spyOn(ScrollView.prototype as any, 'scrollTo').mockImplementation(() => {});
-    spy.mockClear();
-    const view = await render(shells[3][1]({ cards: ten, renderCard, labelFor }));
-    await act(async () => { jest.advanceTimersByTime(4000); });
-    const n = spy.mock.calls.length;
-    await view.unmount();
-    return n;
+  const run = (ms: number, dt: number, from = { pos: 0, idle: 0 }, y = 0, busy = false, max = 1000) => {
+    let s = from; const steps: number[] = [];
+    for (let t = 0; t < ms; t += dt) { const n = rollStep(s, dt, s.idle + dt < 1500 ? y : s.pos, max, busy); steps.push(n.pos - s.pos); s = n; }
+    return { ...s, biggest: Math.max(...steps) };
   };
-  it('auto-scrolls after the idle delay', async () => expect(await scrolls()).toBeGreaterThan(0));
-  it('does not auto-scroll with Reduce Motion', async () => { mockReduce = true; expect(await scrolls()).toBe(0); });
+  it('waits 1.5 s, then moves every frame in sub-point steps at 45 pt/s', () => {
+    expect(run(1400, 16).pos).toBe(0);
+    const r = run(3500, 16);
+    expect(r.pos).toBeGreaterThan(85);
+    expect(r.pos).toBeLessThan(95);
+    expect(r.biggest).toBeLessThan(1); // the old 50 ms timer jumped 2.25 pt at a time
+  });
+  it('follows a long fling instead of snapping back, then rolls on from where it stopped', () => {
+    const flung = run(3000, 16, { pos: 100, idle: 5000 }, 700, true);
+    expect(flung).toMatchObject({ pos: 700, idle: 0 });
+    expect(run(2500, 16, flung, 700).pos).toBeGreaterThan(740);
+  });
+  it('gives way when the list moves without a drag (status-bar tap, mouse wheel)', () => {
+    expect(rollStep({ pos: 700, idle: 5000 }, 16, 0, 1000, false)).toEqual({ pos: 0, idle: 0 });
+  });
+  it('stops at the last card', () => expect(run(60000, 16).pos).toBe(1000));
+});
+
+it('PagerShell mounts the next card when a swipe interrupts the one before it', async () => {
+  await render(shells[1][1]({ cards: ten, renderCard, labelFor }));
+  calls.length = 0;
+  const { width } = require('react-native').Dimensions.get('window');
+  await act(async () => { fireEvent(screen.getByTestId('pager'), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: width, y: 0 } } }); });
+  expect(calls.map((c) => c[1])).toContain(2);
 });
 
 it('PagerShell x dots are labelled Card n of N', async () => {
@@ -176,4 +194,13 @@ it('PagerShell accepts an optional scrollOffset shared value and still renders',
   await mount((p) => <PagerShell {...p} axis="x" peek scrollOffset={scrollOffset} />);
   expect(screen.getByText('card 0 on')).toBeTruthy();
   expect(screen.getByLabelText('Card 2 of 3')).toBeTruthy();
+});
+
+it('Mixtape decor stays between the headline and the stack on every phone', () => {
+  const { decorBand } = require('../components/endCredits/mixtape/mixtapeUi');
+  for (const [H, top, bottom] of [[640, 24, 0], [667, 20, 0], [844, 47, 34], [932, 59, 34]]) {
+    const { cy, k } = decorBand(H, top, bottom);
+    expect(cy - 171 * k).toBeGreaterThanOrEqual(top + 152); // under the two headline lines
+    expect(cy + 171 * k).toBeLessThanOrEqual(H - bottom - 300); // over the tallest stack
+  }
 });

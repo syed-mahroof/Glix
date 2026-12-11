@@ -44,7 +44,7 @@ function Cr({ label, value, delay = 0 }: { label: string; value: string; delay?:
   return (
     <Slow delay={delay} style={styles.cr}>
       <Text numberOfLines={1} style={[styles.crLabel, { color: rc.pal.ink }]}>{label}</Text>
-      <Text numberOfLines={1} style={[serif(rc, 19), styles.crValue, { color: rc.pal.ink }]}>{value}</Text>
+      <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={[serif(rc, 19), styles.crValue, { color: rc.pal.ink }]}>{value}</Text>
     </Slow>
   );
 }

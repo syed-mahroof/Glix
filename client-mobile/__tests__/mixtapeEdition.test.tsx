@@ -78,10 +78,10 @@ describe('Reduce Motion', () => {
 
 describe('WORST_CASE', () => {
   const cards = creditCards(WORST_CASE_REVIEW, 0);
-  it('renders every card, single-line title, no undefined/NaN/null', async () => {
+  it('renders every card, a title of at most 2 fitted lines, no undefined/NaN/null', async () => {
     await mount(WORST_CASE_REVIEW);
     for (let i = 0; i < cards.length; i++) {
-      if (cards[i] === 'topShow') expect(screen.getAllByText(WORST_CASE_REVIEW.top_shows[0].title, hidden).every((t) => t.props.numberOfLines === 1)).toBe(true);
+      if (cards[i] === 'topShow') expect(screen.getAllByText(WORST_CASE_REVIEW.top_shows[0].title, hidden).every((t) => t.props.numberOfLines <= 2)).toBe(true);
       expect(screen.queryByText(/undefined|NaN|null/, hidden)).toBeNull();
       await next();
     }

@@ -58,7 +58,7 @@ function Lines({ ch, head, lines, tickers }: { ch: number; head: string; lines: 
         <View style={[styles.box, { borderColor: pal.boxLine }]}>
           {lines.map((t, i) => (
             <View key={i} style={styles.line}>
-              <Text testID="ch-line" numberOfLines={1} style={[vt(font, 26, { color: pal.boxInk }), styles.grow]}>{t}</Text>
+              <Text testID="ch-line" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={vt(font, 26, { color: pal.boxInk })}>{t}</Text>
               {tickers?.[i] ? <Text numberOfLines={1} style={vt(font, 22, { color: pal.meta })}>{tickers[i]}</Text> : null}
             </View>
           ))}
@@ -96,7 +96,7 @@ function Clock({ ch, r }: { ch: number; r: YearReview }) {
   const time = h == null ? '--:--' : `${String(h % 12 || 12)}:00`;
   return (
     <Hero ch={ch} n={time} label={h == null ? 'PRIME TIME' : `PRIME TIME ${h < 12 ? 'AM' : 'PM'}`}
-      meta={[`BUSIEST MONTH ${up(r.biggest_month ?? '—')}`, `${r.longest_streak ?? 0}-DAY STREAK`, `${r.active_days ?? '—'} ACTIVE DAYS`]} />
+      meta={[`BUSIEST MONTH ${up(r.biggest_month ?? '—')}`, `${r.longest_streak ?? 0}-DAY STREAK`, `${r.active_days ?? '—'} ACTIVE DAY${r.active_days === 1 ? '' : 'S'}`]} />
   );
 }
 
@@ -106,7 +106,7 @@ export function ChannelCard({ kind, ...p }: CardProps & { kind: CreditCard }) {
   const mins = new Map((r.watched_shows ?? []).map((s) => [s.tmdb_id, s.minutes_watched]));
   switch (kind) {
     case 'intro': return <Intro {...p} />;
-    case 'time': return <Hero ch={ch} n={String(h)} label="HOURS ON AIR" meta={[up(daysAndHours(h)), `${r.active_days ?? 0} ACTIVE DAYS`, `${r.longest_streak ?? 0}-DAY STREAK`]} />;
+    case 'time': return <Hero ch={ch} n={String(h)} label="HOURS ON AIR" meta={[up(daysAndHours(h)), `${r.active_days ?? 0} ACTIVE DAY${r.active_days === 1 ? '' : 'S'}`, `${r.longest_streak ?? 0}-DAY STREAK`]} />;
     case 'topShow': return <Guide r={r} tint={p.tint} ch={ch} />;
     case 'topShows': {
       const xs = r.top_shows.slice(0, 5);
@@ -129,8 +129,7 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center' },
   meta: { marginTop: 18, alignSelf: 'center', gap: 2 },
   box: { borderWidth: 2, padding: 12 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 3 },
-  grow: { flex: 1, flexShrink: 1 },
+  line: { paddingVertical: 3 },
   gm: { paddingVertical: 4 },
   bar: { height: 10, marginTop: 2 },
 });

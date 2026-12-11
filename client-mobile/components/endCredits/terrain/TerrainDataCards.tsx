@@ -5,7 +5,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
-import { monthX, PEAK_XY, SUMMIT } from '../../../lib/terrain/fields';
+import { monthX, PEAK_XY, SUMMIT, yScale } from '../../../lib/terrain/fields';
 import type { YearReview } from '../../../store/watchStore';
 import { hoursPerRing, monthHours, scaleMax } from './terrainScale';
 import { BottomRise, Eyebrow, Legend, MONTH_NAMES, Pin, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
@@ -19,12 +19,12 @@ const TMDB = 'https://image.tmdb.org/t/p/w342';
 
 /** Area chart of the 12 months that draws in left to right (instantly under Reduce Motion). */
 function Profile({ hours, pal, reduce }: { hours: number[]; pal: Pal; reduce: boolean }) {
-  const { width: W } = useWindowDimensions();
+  const { width: W, height: H } = useWindowDimensions();
   const reveal = useSharedValue(reduce ? W : 0);
   useEffect(() => { reveal.value = reduce ? W : withDelay(600, withTiming(W, { duration: 1600, easing: Easing.bezier(0.4, 0, 0.2, 1) })); }, [reduce, W, reveal]);
   const clip = useAnimatedStyle(() => ({ width: reveal.value }));
-  const max = Math.max(1, ...hours), base = PROFILE_BASE * W;
-  const pts = hours.map((h, i): [number, number] => [monthX(i) * W, base - (h / max) * PROFILE_H * W]);
+  const max = Math.max(1, ...hours), base = PROFILE_BASE * yScale(W, H) * W;
+  const pts = hours.map((h, i): [number, number] => [monthX(i) * W, base - (h / max) * PROFILE_H * yScale(W, H) * W]);
   let line = `M${pts[0][0]},${pts[0][1]}`;
   for (let i = 1; i < pts.length; i++) {
     const [px, py] = pts[i - 1], [x, y] = pts[i];
@@ -45,7 +45,7 @@ function Profile({ hours, pal, reduce }: { hours: number[]; pal: Pal; reduce: bo
 }
 
 export function TimeCard({ r, pal, reduce, top }: DataCardProps) {
-  const { width: W } = useWindowDimensions();
+  const { width: W, height: H } = useWindowDimensions();
   const mh = monthHours(r), hours = Math.round(r.hours_watched || 0);
   const max = mh ? Math.max(...mh) : 0, min = mh ? Math.min(...mh) : 0;
   const hi = mh ? [...mh.keys()].sort((a, b) => mh[b] - mh[a]).slice(0, 3) : [];
@@ -61,7 +61,7 @@ export function TimeCard({ r, pal, reduce, top }: DataCardProps) {
         <>
           <Profile hours={mh} pal={pal} reduce={reduce} />
           <Pin pal={pal} rev x={monthX(peak)} y={PROFILE_BASE - PROFILE_H - 0.07} rank="↑" text={MONTH_NAMES[peak]} value={`${max} h`} />
-          <Rise reduce={reduce} delay={900} style={[styles.months, { top: 1.295 * W, left: 0.02 * W }]}>
+          <Rise reduce={reduce} delay={900} style={[styles.months, { top: (PROFILE_BASE * yScale(W, H) + 0.019) * W, left: 0.02 * W }]}>
             {mh.map((h, i) => (
               <View key={i} style={{ width: 0.08 * W, alignItems: 'center' }}>
                 <Text style={[styles.mHours, { color: hi.includes(i) ? pal.accent : pal.ink }]}>{h}</Text>
@@ -84,18 +84,18 @@ export function TimeCard({ r, pal, reduce, top }: DataCardProps) {
 }
 
 function Pulse({ delay, color }: { delay: number; color: string }) {
-  const { width: W } = useWindowDimensions();
+  const { width: W, height: H } = useWindowDimensions();
   const size = 0.9 * W, k = useSharedValue(0);
   useEffect(() => { k.value = withDelay(delay, withRepeat(withTiming(1, { duration: 2200, easing: Easing.out(Easing.quad) }), -1)); return () => cancelAnimation(k); }, [delay, k]);
   const st = useAnimatedStyle(() => ({ opacity: 0.9 * (1 - k.value), transform: [{ scale: 10 / size + k.value * (1 - 10 / size) }] }));
-  return <Animated.View pointerEvents="none" style={[styles.pulse, { left: SUMMIT.x * W - size / 2, top: SUMMIT.y * W - size / 2, width: size, height: size, borderRadius: size / 2, borderColor: color }, st]} />;
+  return <Animated.View pointerEvents="none" style={[styles.pulse, { left: SUMMIT.x * W - size / 2, top: SUMMIT.y * yScale(W, H) * W - size / 2, width: size, height: size, borderRadius: size / 2, borderColor: color }, st]} />;
 }
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = (iso?: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? ''); return m ? `${MONTH_SHORT[+m[2] - 1]} ${+m[3]}` : null; };
 
 export function TopShowCard({ r, pal, reduce, live }: DataCardProps) {
-  const { width: W } = useWindowDimensions();
+  const { width: W, height: H } = useWindowDimensions();
   const show = r.watched_shows?.[0];
   const top = r.top_shows[0] ?? r.most_watched_show;
   const title = show?.title ?? top?.title ?? '';
@@ -107,13 +107,13 @@ export function TopShowCard({ r, pal, reduce, live }: DataCardProps) {
     <>
       {!reduce && live ? <><Pulse delay={600} color={pal.accent} /><Pulse delay={1700} color={pal.accent} /></> : null}
       {show?.poster_path ? (
-        <Rise reduce={reduce} delay={300} style={[styles.abs, { left: 0.324 * W, top: 0.57 * W }]}>
+        <Rise reduce={reduce} delay={300} style={[styles.abs, { left: 0.324 * W, top: (SUMMIT.y * yScale(W, H) - 0.27) * W }]}>
           <Image source={{ uri: `${TMDB}${show.poster_path}` }} cachePolicy="memory-disk" contentFit="cover" style={{ width: 0.35 * W, height: 0.53 * W, borderRadius: 12 }} />
         </Rise>
       ) : null}
       <BottomRise reduce={reduce} delay={400}>
         <Eyebrow pal={pal} text="YOUR SUMMIT" />
-        <Text numberOfLines={1} style={[styles.big, { color: pal.ink }]}>{title}</Text>
+        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.big, { color: pal.ink }]}>{title}</Text>
         <Tiles>
           <Tile pal={pal} big={`${hours} h`} small="watched" />
           <Tile pal={pal} big={String(show?.episodes_watched ?? top?.episodes_watched ?? 0)} small="episodes" />
@@ -135,7 +135,7 @@ export function TopShowsCard({ r, pal, reduce, top }: DataCardProps) {
       </Rise>
       {shows.map((t, i) => (
         <Rise key={t.tmdb_id} reduce={reduce} delay={500 + i * 150} pointerEvents="none" style={styles.fill}>
-          <Pin pal={pal} x={PEAK_XY[i][0]} y={PEAK_XY[i][1]} rank={String(i + 1)} text={`${t.title} · ${Math.round(t.minutes_watched / 60)} h`} />
+          <Pin pal={pal} x={PEAK_XY[i][0]} y={PEAK_XY[i][1]} rank={String(i + 1)} text={t.title} value={`${Math.round(t.minutes_watched / 60)} h`} />
         </Rise>
       ))}
       <BottomRise reduce={reduce} delay={1400}>

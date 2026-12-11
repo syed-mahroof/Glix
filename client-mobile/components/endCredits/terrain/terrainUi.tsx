@@ -4,6 +4,7 @@ import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewS
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { yScale } from '../../../lib/terrain/fields';
 import { X_DOTS_BOTTOM } from '../EditionChrome';
 
 export type Pal = { ink: string; sub: string; accent: string; glass: string; border: string; onAccent: string };
@@ -39,26 +40,26 @@ export const Legend = ({ pal, text, style }: { pal: Pal; text: string; style?: S
 
 export const Tile = ({ pal, big, small }: { pal: Pal; big: string; small: string }) => (
   <View style={[s.tile, { backgroundColor: pal.glass, borderColor: pal.border }]}>
-    <Text numberOfLines={1} style={[s.tileBig, { color: pal.ink }]}>{big}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[s.tileBig, { color: pal.ink }]}>{big}</Text>
     <Text numberOfLines={2} style={[s.tileSmall, { color: pal.sub }]}>{small}</Text>
   </View>
 );
 
 export const Tiles = ({ children }: { children: React.ReactNode }) => <View style={s.tiles}>{children}</View>;
 
-/** A label pinned to a landmark at field coords (x, y) in phone widths. `rev` grows the pin to the left of the anchor. */
-export function Pin({ pal, x, y, rank, text, value, rev }: { pal: Pal; x: number; y: number; rank?: string; text: string; value?: string; rev?: boolean }) {
-  const { width: W } = useWindowDimensions();
+/** A label pinned to a landmark at land coords (x, y). It grows towards the side with more room (or left with `rev`), and `value` is never cut. */
+export function Pin({ pal, x, y, rank, text, value, rev = x > 0.5 }: { pal: Pal; x: number; y: number; rank?: string; text: string; value?: string; rev?: boolean }) {
+  const { width: W, height: H } = useWindowDimensions();
   const px = x * W;
   const maxWidth = Math.max(120, rev ? px + 11 - 8 : W - px - 8);
   return (
-    <View pointerEvents="none" style={[s.pin, { backgroundColor: pal.glass, borderColor: pal.border, top: y * W - 15, maxWidth },
+    <View pointerEvents="none" style={[s.pin, { backgroundColor: pal.glass, borderColor: pal.border, top: y * yScale(W, H) * W - 15, maxWidth },
       rev ? { right: W - px - 11, flexDirection: 'row-reverse', paddingLeft: 11, paddingRight: 5 } : { left: px - 11 }]}>
       <View style={[s.pinDot, { backgroundColor: pal.accent }]}>
         <Text style={[s.pinDotText, { color: pal.onAccent }]}>{rank ?? '•'}</Text>
       </View>
       <Text numberOfLines={1} style={[s.pinText, { color: pal.ink }]}>{text}</Text>
-      {value ? <Text numberOfLines={1} style={[s.pinText, { color: pal.accent }]}>{value}</Text> : null}
+      {value ? <Text numberOfLines={1} style={[s.pinText, { color: pal.accent, flexShrink: 0 }]}>{value}</Text> : null}
     </View>
   );
 }

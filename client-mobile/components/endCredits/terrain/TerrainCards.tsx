@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
-import { CRATER, MOVIE_XY, PLATEAU_XY, RHYTHM, rhythmHourXY } from '../../../lib/terrain/fields';
+import { CRATER, MOVIE_XY, PLATEAU_XY, rhythmHourXY, yScale } from '../../../lib/terrain/fields';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
 import { TimeCard, TopShowCard, TopShowsCard, type DataCardProps } from './TerrainDataCards';
@@ -44,7 +44,7 @@ function Movies({ r, pal, reduce, top }: P) {
       <Head pal={pal} reduce={reduce} top={top} eyebrow="ON THE BIG AND SMALL SCREEN" title={`${plural(r.movies_watched ?? 0, 'film')}, one cone each.`} />
       {movies.map((m, i) => (
         <Rise key={m.tmdb_id} reduce={reduce} delay={400 + i * 120} pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Pin pal={pal} x={MOVIE_XY[i][0]} y={MOVIE_XY[i][1]} text={`${m.title} · ${Math.round(m.minutes_watched / 60)} h`} />
+          <Pin pal={pal} x={MOVIE_XY[i][0]} y={MOVIE_XY[i][1]} text={m.title} value={`${Math.round(m.minutes_watched / 60)} h`} />
         </Rise>
       ))}
       <Key pal={pal} reduce={reduce} text={`${Math.round(r.movie_hours ?? 0)} h of film · taller cone = more hours`} />
@@ -53,12 +53,12 @@ function Movies({ r, pal, reduce, top }: P) {
 }
 
 function BigScreen({ pal, reduce, top, theater }: P) {
-  const { width: W } = useWindowDimensions();
+  const { width: W, height: H } = useWindowDimensions();
   const visits = theater?.stats?.visits ?? 0;
   return (
     <>
       <Head pal={pal} reduce={reduce} top={top} eyebrow="THE BIG SCREEN" title="Seats in the dark." />
-      <Rise reduce={reduce} delay={500} pointerEvents="none" style={[styles.center, { top: CRATER.y * W - 44, width: W }]}>
+      <Rise reduce={reduce} delay={500} pointerEvents="none" style={[styles.center, { top: CRATER.y * yScale(W, H) * W - 44, width: W }]}>
         <Text style={[styles.craterNum, { color: pal.ink }]}>{visits}</Text>
         <Text style={[styles.craterSub, { color: pal.sub }]}>{visits === 1 ? 'cinema visit' : 'cinema visits'}</Text>
       </Rise>
@@ -74,7 +74,7 @@ function Taste({ r, pal, reduce, top }: P) {
       <Head pal={pal} reduce={reduce} top={top} eyebrow="YOUR TASTE" title={g[0] ? `${g[0].genre} held the high ground.` : 'Your taste, mapped.'} />
       {g.map((x, i) => (
         <Rise key={x.genre} reduce={reduce} delay={400 + i * 150} pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Pin pal={pal} x={PLATEAU_XY[i][0]} y={PLATEAU_XY[i][1]} rank={String(i + 1)} text={`${x.genre} · ${Math.round((x.count / total) * 100)}%`} />
+          <Pin pal={pal} x={PLATEAU_XY[i][0]} y={PLATEAU_XY[i][1]} rank={String(i + 1)} text={x.genre} value={`${Math.round((x.count / total) * 100)}%`} />
         </Rise>
       ))}
       <Key pal={pal} reduce={reduce} text="Bigger plateau = bigger share of your watching" />
@@ -84,15 +84,16 @@ function Taste({ r, pal, reduce, top }: P) {
 
 function Rhythm({ r, pal, reduce, top }: P) {
   const hc = r.hour_counts ?? [], hour = hc.some((n) => n > 0) ? hc.indexOf(Math.max(...hc)) : -1;
-  const [px, py] = rhythmHourXY(Math.max(0, hour));
+  const { width: W, height: H } = useWindowDimensions(), k = yScale(W, H);
+  const [px, py] = rhythmHourXY(Math.max(0, hour), k);
   return (
     <>
       <Head pal={pal} reduce={reduce} top={top} eyebrow="YOUR RHYTHM" title={hour >= 0 ? `You peak around ${primeTime(hc)}.` : 'Your day, mapped.'} />
-      {hour >= 0 ? <Rise reduce={reduce} delay={600} pointerEvents="none" style={StyleSheet.absoluteFill}><Pin pal={pal} rev={px >= RHYTHM.x} x={px} y={py} rank="★" text="Prime time" value={primeTime(hc) ?? undefined} /></Rise> : null}
+      {hour >= 0 ? <Rise reduce={reduce} delay={600} pointerEvents="none" style={StyleSheet.absoluteFill}><Pin pal={pal} x={px} y={py / k} rank="★" text="Prime time" value={primeTime(hc) ?? undefined} /></Rise> : null}
       <BottomRise reduce={reduce} delay={1000}>
         <Tiles>
           {r.longest_streak > 1 ? <Tile pal={pal} big={`${r.longest_streak} days`} small="longest streak" /> : null}
-          <Tile pal={pal} big={String(r.active_days ?? 0)} small="active days" />
+          <Tile pal={pal} big={String(r.active_days ?? 0)} small={r.active_days === 1 ? 'active day' : 'active days'} />
           {r.biggest_month ? <Tile pal={pal} big={r.biggest_month} small="biggest month" /> : null}
         </Tiles>
         <Legend pal={pal} style={{ marginTop: 10 }} text="24 bumps = 24 hours · taller = more watches" />
@@ -118,7 +119,7 @@ function Finale({ r, pal, reduce, top, onBreakdown, onShare, sharing }: P & { on
   const btn = (text: string, onPress: () => void, solid: boolean, label: string, disabled?: boolean) => (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       style={[styles.btn, solid ? { backgroundColor: pal.accent } : { backgroundColor: pal.glass, borderColor: pal.border, borderWidth: 1 }]}>
-      <Text numberOfLines={1} style={[styles.btnText, { color: solid ? pal.onAccent : pal.ink }]}>{text}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.btnText, { color: solid ? pal.onAccent : pal.ink }]}>{text}</Text>
     </Pressable>
   );
   return (
