@@ -1,6 +1,5 @@
 // Mixtape cards: a colour block per card, giant stacked type, kinetic rows, sticker pops.
 // Mockup cards: intro, time, topShow, topShows, finale. The rest reuse the same pieces.
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -11,9 +10,9 @@ import { overlayAlphaForWhite } from '../../../lib/endCreditsTint';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview, YearReviewTitle } from '../../../store/watchStore';
 import { MixtapeFinale } from './MixtapeFinale';
+import { Poster } from './mixtapeCharts';
 import { Blobs, Burst, Deco, display, Drop, Fade, Ln, Pop, Rows, SlideIn, Tape, useMx } from './mixtapeUi';
 
-const TMDB = 'https://image.tmdb.org/t/p/w342';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = (iso?: string) => { const [, m, d] = (iso ?? '').split('-').map(Number); return MONTHS[m - 1] && d ? `${MONTHS[m - 1]} ${d}` : null; };
@@ -67,10 +66,6 @@ function Time({ r }: CardProps) {
       </Stack>
     </>
   );
-}
-
-function Poster({ path, style }: { path: string | null | undefined; style: object }) {
-  return path ? <Image source={{ uri: `${TMDB}${path}` }} style={style} contentFit="cover" cachePolicy="memory-disk" /> : <View style={[style, { backgroundColor: 'rgba(255,255,255,0.18)' }]} />;
 }
 
 function TopShow({ r, tint }: CardProps) {

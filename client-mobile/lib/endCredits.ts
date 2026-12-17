@@ -19,7 +19,7 @@ export function endCreditsYear(now: Date): number | null {
   return null;
 }
 
-const hourLabel = (h: number) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+export const hourLabel =(h: number) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
 
 /** The local hour with the most watches ("10 pm"), earliest on a tie. */
 export function primeTime(hourCounts: number[] | undefined): string | null {
