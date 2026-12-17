@@ -1,6 +1,7 @@
 // Aurora cards: one glass section per card over the drifting light.
-// Mocked: intro (hero), time (stat glass + split bar), topShow (tilting poster + ring), finale.
-// Unmocked cards (topShows, movies, bigScreen, taste, rhythm, type) each get one glass section.
+// Mocked: intro (hero), time (stat glass + month ribbon), topShow (tilting poster + ring), finale.
+// topShows, movies, bigScreen, taste and rhythm draw their numbers in light (auroraCharts); `Section` is their fallback when data is missing.
+// type gets one glass section.
 import { Image } from 'expo-image';
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -13,13 +14,16 @@ import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
 import { X_DOTS_BOTTOM } from '../EditionChrome';
 import { AuroraFinale } from './AuroraFinale';
-import { Glass, Page, Rise, useAu } from './auroraUi';
+import { CountUp, Ranked, Ribbon, Rings, genreShares, monthHours, peakIndex, rankRows } from './auroraCharts';
+import { Deco, Glass, Light, Page, Rise, useAu } from './auroraUi';
 
 export interface CardProps { r: YearReview; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean }
 export const TMDB = 'https://image.tmdb.org/t/p/w342';
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
 const hoursOf = (min: number) => Math.round(min / 60);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LETTERS = 'JFMAMJJASOND'.split('');
 
 /** 0 -> 1 once the card is active (instant under Reduce Motion). */
 function useFill(delay: number, ms: number) {
@@ -61,14 +65,24 @@ function Time({ r }: CardProps) {
   const fill = useFill(1000, 1400);
   const a = useAnimatedStyle(() => ({ width: `${fill.value * (pct ?? 0)}%` }));
   const b = useAnimatedStyle(() => ({ width: `${fill.value * (100 - (pct ?? 0))}%` }));
+  const hrs = monthHours(r), pk = hrs ? peakIndex(hrs) : -1;
+  const name = (i: number) => r.months?.find((m) => m.month === i + 1)?.label ?? MON[i];
   return (
     <Page>
       <Rise delay={150}>
         <Glass>
           <Kick text="TIME WITH STORIES" />
-          <Txt text={h.toLocaleString('en-US')} size={112} weight="200" style={{ letterSpacing: -6, marginTop: 10 }} />
+          <CountUp value={h} size={112} style={{ letterSpacing: -6, marginTop: 10 }} />
           <Txt text={`${h === 1 ? 'hour' : 'hours'} · ${daysAndHours(h)}`} size={18} />
-          {pct != null ? (
+          {hrs && pk >= 0 ? (
+            <>
+              <View style={{ marginTop: 18 }}>
+                <Ribbon values={hrs} labels={LETTERS} label={`Hours by month. ${name(pk)} was highest, ${plural(Math.round(hrs[pk]), 'hour')}.`} />
+              </View>
+              <Txt text={`${name(pk)} glowed brightest: ${Math.round(hrs[pk])} h`} size={14} op={0.85} style={{ marginTop: 14 }} />
+              {pct != null ? <Txt text={`Series ${pct}% · Films ${100 - pct}%`} size={12} op={0.75} style={{ marginTop: 4 }} /> : null}
+            </>
+          ) : pct != null ? (
             <>
               <View style={[styles.split, { backgroundColor: pal.ink === '#ffffff' ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.08)' }]}>
                 <Animated.View style={[{ backgroundColor: pal.accent }, a]} /><Animated.View style={[{ backgroundColor: pal.accent2 }, b]} />
@@ -120,6 +134,7 @@ function TopShow({ r }: CardProps) {
   return (
     <Page>
       <Rise delay={100} style={styles.stage}>
+        <Deco style={styles.halo}><Light color={tint} size={340} /></Deco>
         <Tilt>
           {lead.poster_path ? <Image source={{ uri: `${TMDB}${lead.poster_path}` }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} />}
         </Tilt>
@@ -156,19 +171,113 @@ function Section({ kick, big, rows = [], note }: { kick: string; big: string; ro
   );
 }
 
+/** Up to 3 posters fanned (#1 centre, tilted, side ones smaller and dimmer) over a halo in the poster tint. */
+function Fan({ shows }: { shows: { poster_path: string | null }[] }) {
+  const { tint } = useAu();
+  const slots = [[-78, -12, 0.82, 0.8, 1], [78, 12, 0.82, 0.8, 2], [0, 0, 1, 1, 0]] as const; // x, deg, scale, opacity, show index
+  return (
+    <View style={styles.fan}>
+      <Deco style={styles.halo}><Light color={tint} size={280} /></Deco>
+      <Deco style={styles.halo}>
+        {slots.filter(([, , , , i]) => shows[i]).map(([x, deg, sc, op, i]) => (
+          <View key={i} style={[styles.fanPoster, { opacity: op, transform: [{ translateX: x }, { rotate: `${deg}deg` }, { scale: sc }] }]}>
+            {shows[i].poster_path ? <Image source={{ uri: `${TMDB}${shows[i].poster_path}` }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} />}
+          </View>
+        ))}
+      </Deco>
+    </View>
+  );
+}
+
+function TopShows({ r }: CardProps) {
+  const rows = rankRows(r.top_shows, r.watched_shows ?? [], 5);
+  if (!rows.length) return <Section kick="THE REST OF THE CAST" big={r.top_shows[1]?.title ?? 'Just one star'} rows={r.top_shows.slice(2, 5).map((s) => s.title)} />;
+  return (
+    <Page>
+      <Rise delay={100}><Fan shows={r.top_shows.slice(0, 3)} /></Rise>
+      <Rise delay={400}><Ranked rows={rows} head={<Kick text="YOUR TOP 5" />} /></Rise>
+    </Page>
+  );
+}
+
+function Movies({ r }: CardProps) {
+  const list = (r.top_movies?.length ? r.top_movies : r.watched_movies ?? []).slice(0, 4);
+  const big = plural(r.movies_watched ?? 0, 'film');
+  if (!list.length) return <Section kick="FILMS" big={big} rows={[]} />;
+  return (
+    <Page>
+      <Rise delay={150}><Ranked thumbs rows={rankRows(list, r.watched_movies ?? [], 4)} head={<><Kick text="FILMS" /><Txt text={big} size={34} style={{ letterSpacing: -0.8, marginTop: 10 }} /></>} /></Rise>
+    </Page>
+  );
+}
+
+function BigScreen({ theater }: CardProps) {
+  const s = theater?.stats;
+  const by = s?.by_month;
+  const pk = by?.length === 12 ? peakIndex(by) : -1;
+  const trips = plural(s?.visits ?? 0, 'trip');
+  const line = [plural(s?.films ?? 0, 'film'), s?.minutes ? `${plural(hoursOf(s.minutes), 'hour')} in the dark` : null].filter(Boolean).join(' · ');
+  if (!by || pk < 0) return <Section kick="BIG SCREEN" big={trips} rows={[`${plural(s?.films ?? 0, 'film')}`, s?.minutes ? `${plural(hoursOf(s.minutes), 'hour')} in the dark` : null, s?.favorite_weekday ? `Favourite night: ${s.favorite_weekday}` : null]} />;
+  return (
+    <Page>
+      <Rise delay={150}>
+        <Glass>
+          <Kick text="BIG SCREEN" />
+          <Txt text={trips} size={34} style={{ letterSpacing: -0.8, marginTop: 10 }} />
+          <View style={{ marginTop: 18 }}><Ribbon values={by} labels={LETTERS} label={`Trips by month. ${MON[pk]} was busiest.`} /></View>
+          {s?.favorite_weekday ? <Txt text={`Favourite night: ${s.favorite_weekday}`} size={14} op={0.85} style={{ marginTop: 14 }} /> : null}
+          <Txt text={line} size={14} op={0.85} style={{ marginTop: 4 }} />
+        </Glass>
+      </Rise>
+    </Page>
+  );
+}
+
+function Taste({ r }: CardProps) {
+  const shares = genreShares(r.top_genres);
+  const genre = r.top_genres[0]?.genre ?? r.favorite_genre ?? 'Genre-less';
+  if (!shares.length) return <Section kick="YOUR GENRE" big={genre} rows={r.top_genres.slice(1, 5).map((g) => g.genre)} />;
+  return (
+    <Page>
+      <Rise delay={150}>
+        <Glass>
+          <Kick text="YOUR TASTE" />
+          <Txt text={`Mostly ${genre}`} size={34} style={{ letterSpacing: -0.8, marginTop: 10 }} />
+          <Txt text="of your top genres" size={14} op={0.75} style={{ marginTop: 4, marginBottom: 18 }} />
+          <Rings shares={shares} label={`Top genres: ${shares.map((g) => `${g.genre} ${g.pct}%`).join(', ')}`} />
+        </Glass>
+      </Rise>
+    </Page>
+  );
+}
+
+function Rhythm({ r }: CardProps) {
+  const hc = r.hour_counts, pt = primeTime(hc), streak = r.longest_streak > 1 ? r.longest_streak : 0;
+  if (!hc || hc.length !== 24 || !pt) return <Section kick="YOUR RHYTHM" big={pt ?? 'Any hour'} rows={[r.biggest_month && `Biggest month: ${r.biggest_month}`, r.longest_streak > 1 && `${r.longest_streak} days straight`, (r.active_days ?? 0) > 0 && plural(r.active_days ?? 0, 'active day')]} />;
+  const stats = [[streak, 'day streak'], [r.active_days ?? 0, 'active days'], [r.biggest_month, 'biggest month']].filter(([v]) => !!v);
+  return (
+    <Page>
+      <Rise delay={150}>
+        <Glass>
+          <Kick text="YOUR RHYTHM" />
+          <Txt text={pt} size={34} style={{ letterSpacing: -0.8, marginTop: 10 }} />
+          <View style={{ marginTop: 18 }}>
+            <Ribbon values={hc} labels={hc.map((_, i) => ({ 0: '12a', 6: '6a', 12: '12p', 18: '6p' } as Record<number, string>)[i] ?? '')} label={`Watches by hour. Busiest at ${pt}.`} />
+          </View>
+          {stats.length ? (
+            <View style={styles.stats}>
+              {stats.map(([v, l]) => <View key={l as string} style={{ flex: 1 }}><Txt text={String(v)} size={20} /><Txt text={l as string} size={11} op={0.75} /></View>)}
+            </View>
+          ) : null}
+        </Glass>
+      </Rise>
+    </Page>
+  );
+}
+
 const CARDS: Record<CreditCard, (p: CardProps) => React.ReactElement> = {
   intro: Intro, time: Time, topShow: TopShow,
-  topShows: ({ r }) => <Section kick="THE REST OF THE CAST" big={r.top_shows[1]?.title ?? 'Just one star'} rows={r.top_shows.slice(2, 5).map((s) => s.title)} />,
-  movies: ({ r }) => {
-    const list = (r.top_movies?.length ? r.top_movies : r.watched_movies ?? []).slice(0, 4);
-    return <Section kick="FILMS" big={plural(r.movies_watched ?? 0, 'film')} rows={list.map((m) => m.title)} />;
-  },
-  bigScreen: ({ theater }) => {
-    const s = theater?.stats;
-    return <Section kick="BIG SCREEN" big={plural(s?.visits ?? 0, 'trip')} rows={[`${plural(s?.films ?? 0, 'film')}`, s?.minutes ? `${plural(hoursOf(s.minutes), 'hour')} in the dark` : null, s?.favorite_weekday ? `Favourite night: ${s.favorite_weekday}` : null]} />;
-  },
-  taste: ({ r }) => <Section kick="YOUR GENRE" big={r.top_genres[0]?.genre ?? r.favorite_genre ?? 'Genre-less'} rows={r.top_genres.slice(1, 5).map((g) => g.genre)} />,
-  rhythm: ({ r }) => <Section kick="YOUR RHYTHM" big={primeTime(r.hour_counts) ?? 'Any hour'} rows={[r.biggest_month && `Biggest month: ${r.biggest_month}`, r.longest_streak > 1 && `${r.longest_streak} days straight`, (r.active_days ?? 0) > 0 && plural(r.active_days ?? 0, 'active day')]} />,
+  topShows: TopShows, movies: Movies, bigScreen: BigScreen, taste: Taste, rhythm: Rhythm,
   type: ({ r }) => { const w = watcherType(r); return <Section kick="YOUR TYPE" big={w.title} note={w.blurb} />; },
   finale: (p) => <AuroraFinale r={p.r} onBreakdown={p.onBreakdown} onShare={p.onShare} sharing={p.sharing} />,
 };
@@ -180,6 +289,10 @@ const styles = StyleSheet.create({
   split: { height: 8, borderRadius: 4, overflow: 'hidden', flexDirection: 'row', marginTop: 18, marginBottom: 8 },
   lg: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   stage: { alignItems: 'center', marginBottom: 18 },
+  halo: { alignItems: 'center', justifyContent: 'center' },
+  fan: { height: 150, marginBottom: 14 },
+  fanPoster: { position: 'absolute', width: 84, height: 126, borderRadius: 12, overflow: 'hidden' },
+  stats: { flexDirection: 'row', gap: 12, marginTop: 18 },
   poster: { width: 180, height: 270, borderRadius: 18, overflow: 'hidden' },
   ringGlass: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16 },
   ring: { width: 110, height: 110 },

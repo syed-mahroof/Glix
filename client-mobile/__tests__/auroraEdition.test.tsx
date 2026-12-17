@@ -165,10 +165,35 @@ describe('unmocked cards get one glass section', () => {
     const seen = new Set<string>();
     const n = creditCards(r, 3).length;
     for (let i = 0; i < n; i++) {
-      for (const h of ['THE REST OF THE CAST', 'FILMS', 'BIG SCREEN', 'YOUR GENRE', 'YOUR RHYTHM', 'YOUR TYPE']) if (screen.queryByText(h, hidden)) seen.add(h);
+      for (const h of ['YOUR TOP 5', 'FILMS', 'BIG SCREEN', 'YOUR TASTE', 'YOUR RHYTHM', 'YOUR TYPE']) if (screen.queryByText(h, hidden)) seen.add(h);
       if (i < n - 1) await next();
     }
     expect(seen.size).toBe(6);
+  });
+});
+
+describe('cards draw the year in light', () => {
+  it('time: 12 month bars with a label; no months keeps the split bar and no ribbon', async () => {
+    await mount(SAMPLE_REVIEW);
+    await next();
+    expect(screen.getAllByTestId('au-bar', hidden)).toHaveLength(12);
+    expect(screen.getByLabelText(/^Hours by month\./, hidden)).toBeTruthy();
+    await screen.unmount();
+    await mount({ ...SAMPLE_REVIEW, months: undefined });
+    await next();
+    expect(screen.queryAllByTestId('au-bar', hidden)).toHaveLength(0);
+    expect(screen.getByText(/^Series/, hidden)).toBeTruthy();
+  });
+  it('rhythm: 24 hour bars', async () => {
+    await mount(SAMPLE_REVIEW);
+    await next(creditCards(SAMPLE_REVIEW, 0).indexOf('rhythm'));
+    expect(screen.getAllByTestId('au-bar', hidden)).toHaveLength(24);
+  });
+  it('taste: rings of the top genres', async () => {
+    await mount(SAMPLE_REVIEW);
+    await next(creditCards(SAMPLE_REVIEW, 0).indexOf('taste'));
+    expect(screen.getByText('of your top genres', hidden)).toBeTruthy();
+    expect(screen.getAllByText('Drama', hidden).length).toBeGreaterThan(0);
   });
 });
 

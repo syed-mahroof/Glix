@@ -130,11 +130,12 @@ export function genreShares(g: { genre: string; count: number }[]) {
 }
 
 /** Glass list rows: rank, optional poster thumb, title (2 lines), a light bar and the figure. #1 is lit. */
-export function Ranked({ rows, thumbs }: { rows: ReturnType<typeof rankRows>; thumbs?: boolean }) {
+export function Ranked({ rows, thumbs, head }: { rows: ReturnType<typeof rankRows>; thumbs?: boolean; head?: React.ReactNode }) {
   const { pal } = useAu();
   const top = rows[0]?.value || 1;
   return (
-    <Glass style={{ paddingVertical: 14, gap: 12 }}>
+    <Glass style={{ paddingVertical: 18, gap: 12 }}>
+      {head}
       {rows.map((x, i) => (
         <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Text style={{ width: 18, fontSize: 14, fontWeight: '600', color: pal.ink, opacity: 0.7 }}>{i + 1}</Text>
