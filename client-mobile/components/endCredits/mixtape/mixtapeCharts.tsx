@@ -58,7 +58,7 @@ export function Bubble({ text, edge = 'center' }: { text: string; edge?: 'start'
 
 const edgeOf = (i: number, n: number) => (i < n / 3 ? 'start' : i >= (2 * n) / 3 ? 'end' : 'center');
 
-const hmm =(min: number) => (min > 0 ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}` : '');
+const hmm = (min: number) => (min > 0 ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}` : '');
 
 export interface TrackRow { title: string; poster: string | null; minutes: number; date: string | null }
 /** Numbered tracks B1..: poster, title, length (h:mm). */
