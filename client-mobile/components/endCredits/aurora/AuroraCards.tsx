@@ -4,7 +4,7 @@
 // type gets one glass section.
 import { Image } from 'expo-image';
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { cancelAnimation, Easing, useAnimatedProps, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
@@ -14,7 +14,7 @@ import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
 import { X_DOTS_BOTTOM } from '../EditionChrome';
 import { AuroraFinale } from './AuroraFinale';
-import { CountUp, Ranked, Ribbon, Rings, genreShares, monthHours, peakIndex, rankRows } from './auroraCharts';
+import { CountUp, Ranked, Ribbon, Rings, SHORT_H, genreShares, monthHours, peakIndex, rankRows } from './auroraCharts';
 import { Deco, Glass, Light, Page, Rise, useAu } from './auroraUi';
 
 export interface CardProps { r: YearReview; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean }
@@ -174,9 +174,10 @@ function Section({ kick, big, rows = [], note }: { kick: string; big: string; ro
 /** Up to 3 posters fanned (#1 centre, tilted, side ones smaller and dimmer) over a halo in the poster tint. */
 function Fan({ shows }: { shows: { poster_path: string | null }[] }) {
   const { tint } = useAu();
+  const short = useWindowDimensions().height < SHORT_H;
   const slots = [[-78, -12, 0.82, 0.8, 1], [78, 12, 0.82, 0.8, 2], [0, 0, 1, 1, 0]] as const; // x, deg, scale, opacity, show index
   return (
-    <View style={styles.fan}>
+    <View style={[styles.fan, short && { height: 112, transform: [{ scale: 0.75 }] }]}>
       <Deco style={styles.halo}><Light color={tint} size={280} /></Deco>
       <Deco style={styles.halo}>
         {slots.filter(([, , , , i]) => shows[i]).map(([x, deg, sc, op, i]) => (

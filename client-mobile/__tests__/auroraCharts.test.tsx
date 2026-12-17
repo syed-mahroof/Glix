@@ -1,7 +1,8 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react-native';
 
-jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
+let mockH = 667;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: mockH, scale: 2, fontScale: 1 }) }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('lucide-react-native', () => ({ X: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -78,10 +79,12 @@ describe('data helpers', () => {
 });
 
 describe('Ranked and Rings', () => {
-  it('Ranked shows title and text', async () => {
+  it('Ranked shows title and text (2 lines on a tall phone)', async () => {
+    mockH = 844;
     await render(wrap(<Ranked rows={[{ id: 1, title: 'Night Shift', poster: null, value: 5, text: '61 h' }]} />));
     expect(screen.getByText('Night Shift', hidden).props.numberOfLines).toBe(2);
     expect(screen.getByText('61 h', hidden)).toBeTruthy();
+    mockH = 667;
   });
   it('Rings legend', async () => {
     await render(wrap(<Rings shares={[{ genre: 'Drama', pct: 65 }, { genre: 'Sci-Fi', pct: 35 }]} label="Top genres" />));

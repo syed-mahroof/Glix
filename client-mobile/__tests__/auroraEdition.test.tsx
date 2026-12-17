@@ -198,6 +198,15 @@ describe('cards draw the year in light', () => {
     await next(creditCards(r, 0).indexOf('rhythm'));
     expect(screen.getByText('active day', hidden)).toBeTruthy();
   });
+  it('short screen (667 pt): top 5 titles keep to one line so five rows fit', async () => {
+    const long = 'The Extraordinarily Long Chronicles of a Very Long Title';
+    const r: YearReview = { ...SAMPLE_REVIEW, top_shows: SAMPLE_REVIEW.top_shows.map((s) => ({ ...s, title: `${long} ${s.tmdb_id}` })) };
+    await mount(r);
+    await next(creditCards(r, 0).indexOf('topShows'));
+    const titles = screen.getAllByText(new RegExp(`^${long}`), hidden);
+    expect(titles.length).toBeGreaterThan(1);
+    expect(titles.every((t) => t.props.numberOfLines === 1)).toBe(true);
+  });
   it('taste: rings of the top genres', async () => {
     await mount(SAMPLE_REVIEW);
     await next(creditCards(SAMPLE_REVIEW, 0).indexOf('taste'));

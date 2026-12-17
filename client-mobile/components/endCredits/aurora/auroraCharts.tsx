@@ -3,7 +3,7 @@
 // Each chart is one labelled element for screen readers; its bars and rings are hidden from them.
 import React, { useEffect, useState } from 'react';
 import { Image } from 'expo-image';
-import { Text, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
 import Svg, { Circle } from 'react-native-svg';
@@ -32,6 +32,9 @@ export const peakIndex = (values: number[]) => {
   const max = Math.max(0, ...values);
   return max > 0 ? values.indexOf(max) : -1;
 };
+
+/** Below this window height the ranked lists and the poster fan compact. */
+export const SHORT_H = 740;
 
 const HIDE = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 const dim = (look: number) => (look === 2 ? 0.25 : 0.35);
@@ -64,7 +67,8 @@ export function Ribbon({ values, labels, label }: { values: number[]; labels: st
         ))}
       </View>
       <View {...HIDE} style={{ flexDirection: 'row', gap: values.length > 12 ? 2 : 4, marginTop: 6 }}>
-        {values.map((_, i) => <Text key={i} numberOfLines={1} style={{ flex: 1, fontSize: 10, textAlign: 'center', color: pal.ink, opacity: 0.7 }}>{labels[i] ?? ''}</Text>)}
+        {/* Each label may be wider than its bar (24 hours): it starts at its bar and overflows to the right instead of truncating. */}
+        {values.map((_, i) => <View key={i} style={{ flex: 1, overflow: 'visible' }}><Text style={{ width: 32, fontSize: 10, textAlign: values.length > 12 ? 'left' : 'center', alignSelf: values.length > 12 ? 'flex-start' : 'center', color: pal.ink, opacity: 0.7 }}>{labels[i] ?? ''}</Text></View>)}
       </View>
     </View>
   );
@@ -134,6 +138,7 @@ export function genreShares(g: { genre: string; count: number }[]) {
 /** Glass list rows: rank, optional poster thumb, title (2 lines), a light bar and the figure. #1 is lit. */
 export function Ranked({ rows, thumbs, head }: { rows: ReturnType<typeof rankRows>; thumbs?: boolean; head?: React.ReactNode }) {
   const { pal } = useAu();
+  const lines = useWindowDimensions().height < SHORT_H ? 1 : 2; // five 2-line rows overflow a short phone
   const top = rows[0]?.value || 1;
   return (
     <Glass style={{ paddingVertical: 18, gap: 12 }}>
@@ -143,7 +148,7 @@ export function Ranked({ rows, thumbs, head }: { rows: ReturnType<typeof rankRow
           <Text style={{ width: 18, fontSize: 14, fontWeight: '600', color: pal.ink, opacity: 0.7 }}>{i + 1}</Text>
           {thumbs ? <View style={{ width: 28, height: 42, borderRadius: 5, overflow: 'hidden', backgroundColor: pal.lights[0] }}>{x.poster ? <Image source={{ uri: `https://image.tmdb.org/t/p/w92${x.poster}` }} style={{ flex: 1 }} contentFit="cover" cachePolicy="memory-disk" /> : null}</View> : null}
           <View style={{ flex: 1, gap: 6 }}>
-            <Text numberOfLines={2} style={{ fontSize: 15, fontWeight: '600', color: pal.ink }}>{x.title}</Text>
+            <Text numberOfLines={lines} style={{ fontSize: 15, fontWeight: '600', color: pal.ink }}>{x.title}</Text>
             <LightBar share={x.value / top} peak={i === 0} />
           </View>
           <Text numberOfLines={1} style={{ minWidth: 44, textAlign: 'right', fontSize: 14, fontWeight: '600', color: pal.ink, opacity: 0.85 }}>{x.text}</Text>
