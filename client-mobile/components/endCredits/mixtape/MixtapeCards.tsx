@@ -5,7 +5,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { daysAndHours, primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
+import { daysAndHours, hourLabel, primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
 import { overlayAlphaForWhite } from '../../../lib/endCreditsTint';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview, YearReviewTitle } from '../../../store/watchStore';
@@ -28,7 +28,7 @@ function Small({ text, delay, color, style }: { text: string; delay: number; col
 /** Chart block under the two-line Head (44 pt lines). */
 function Chart({ children }: { children: React.ReactNode }) {
   const { top } = useSafeAreaInsets();
-  return <View style={[styles.head, { top: top + 169 }]}>{children}</View>;
+  return <View style={[styles.head, { top: top + 180 }]}>{children}</View>;
 }
 /** Bottom-anchored stack: safe-area inset plus a gutter, never a fixed top. */
 export function Stack({ children, style }: { children: React.ReactNode; style?: object }) {
@@ -150,12 +150,49 @@ function Plain({ head, big, word, small, size = 120, decor }: { head: string[]; 
 
 const lenWords = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
 
+const movieRows = (r: YearReview) => (r.top_movies?.length ? r.top_movies : r.watched_movies ?? []).slice(0, 5)
+  .map((t) => ({ title: t.title, poster: t.poster_path, minutes: t.minutes_watched, date: day(t.first_watched) }));
+const bigCols = (theater?: TheaterYear) => {
+  const m = theater?.stats?.by_month ?? [];
+  return m.some((n) => n > 0) ? MONTHS.map((mon, i) => ({ label: 'JFMAMJJASOND'[i], value: m[i] ?? 0, note: `${mon} · ${plural(m[i] ?? 0, 'trip')}` })) : null;
+};
+const tasteCols = (r: YearReview) => {
+  const g = r.top_genres.slice(0, 5), sum = g.reduce((a, x) => a + x.count, 0);
+  return sum ? g.map((x) => {
+    const pct = Math.round((x.count / sum) * 100);
+    return { label: x.genre, value: pct, note: `${x.genre} · ${pct}% · ${plural(x.count, 'title')}`, text: `${x.genre} ${pct}%`, count: x.count };
+  }) : null;
+};
+
+/** The sentence a card's chart reads aloud; '' when the card has no chart (or falls back to Plain). The card's own label already covers the type card. */
+export function chartLabel(kind: CreditCard, r: YearReview, theater?: TheaterYear): string {
+  if (kind === 'movies') {
+    const rows = movieRows(r);
+    return rows.length ? `Side B tracklist. ${rows.map((t, i) => `B${i + 1} ${t.title}${t.minutes > 0 ? `, ${lenWords(t.minutes)}` : ''}${t.date ? `, watched ${t.date}` : ''}.`).join(' ')}` : '';
+  }
+  if (kind === 'bigScreen') {
+    const cols = bigCols(theater);
+    return cols ? `Cinema trips by month. ${cols.filter((c) => c.value > 0).map((c) => `${c.note.replace(' · ', ' ')}.`).join(' ')}` : '';
+  }
+  if (kind === 'taste') {
+    const cols = tasteCols(r);
+    return cols ? `Genre levels. ${cols.map((c) => `${c.text}, ${plural(c.count, 'title')}.`).join(' ')}` : '';
+  }
+  if (kind === 'rhythm') {
+    const t = primeTime(r.hour_counts);
+    if (!t) return '';
+    const hours = r.hour_counts as number[], peak = hours.indexOf(Math.max(...hours));
+    const rest = hours.map((v, i) => (v > 0 && i !== peak ? `${hourLabel(i)} ${plural(v, 'play')}` : '')).filter(Boolean);
+    return `Hours of the day. Busiest ${t}, ${plural(hours[peak], 'play')}.${rest.length ? ` ${rest.join(', ')}.` : ''}`;
+  }
+  return '';
+}
+
 function Movies({ r }: CardProps) {
-  const rows = (r.top_movies?.length ? r.top_movies : r.watched_movies ?? []).slice(0, 5)
-    .map((t) => ({ title: t.title, poster: t.poster_path, minutes: t.minutes_watched, date: day(t.first_watched) }));
+  const rows = movieRows(r);
   const n = r.movies_watched ?? 0, h = Math.round(r.movie_hours ?? 0);
   if (!rows.length) return <Plain decor="blobs" head={['You also', 'hit play on']} big={String(n)} word={n === 1 ? 'film.' : 'films.'} small={[`${plural(h, 'hour')} of film.`]} />;
-  const label = `Side B tracklist. ${rows.map((t, i) => `B${i + 1} ${t.title}${t.minutes > 0 ? `, ${lenWords(t.minutes)}` : ''}${t.date ? `, watched ${t.date}` : ''}.`).join(' ')}`;
+  const label = chartLabel('movies', r);
   return (
     <>
       <Fill />
@@ -166,11 +203,11 @@ function Movies({ r }: CardProps) {
   );
 }
 
-function BigScreen({ theater }: CardProps) {
-  const st = theater?.stats, m = st?.by_month ?? [], v = st?.visits ?? 0, films = st?.films ?? 0;
-  if (!m.some((n) => n > 0)) return <Plain decor="burst" head={['Seats in', 'the dark.']} big={String(v)} word={v === 1 ? 'cinema visit.' : 'cinema visits.'} small={[plural(films, 'film') + ' on the big screen.']} />;
-  const cols = MONTHS.map((mon, i) => ({ label: 'JFMAMJJASOND'[i], value: m[i] ?? 0, note: `${mon} · ${plural(m[i] ?? 0, 'trip')}` }));
-  const label = `Cinema trips by month. ${cols.filter((c) => c.value > 0).map((c) => `${c.note.replace(' · ', ' ')}.`).join(' ')}`;
+function BigScreen({ r, theater }: CardProps) {
+  const st = theater?.stats, v = st?.visits ?? 0, films = st?.films ?? 0;
+  const cols = bigCols(theater);
+  if (!cols) return <Plain decor="burst" head={['Seats in', 'the dark.']} big={String(v)} word={v === 1 ? 'cinema visit.' : 'cinema visits.'} small={[plural(films, 'film') + ' on the big screen.']} />;
+  const label = chartLabel('bigScreen', r, theater);
   return (
     <>
       <Fill />
@@ -182,13 +219,9 @@ function BigScreen({ theater }: CardProps) {
 }
 
 function Taste({ r }: CardProps) {
-  const g = r.top_genres.slice(0, 5), sum = g.reduce((a, x) => a + x.count, 0);
-  if (!sum) return <Plain decor="blobs" head={['Your taste', 'ran on']} big={r.favorite_genre ?? 'Everything'} size={72} small={[]} />;
-  const cols = g.map((x) => {
-    const pct = Math.round((x.count / sum) * 100);
-    return { label: x.genre, value: pct, note: `${x.genre} · ${pct}% · ${plural(x.count, 'title')}`, text: `${x.genre} ${pct}%`, count: x.count };
-  });
-  const label = `Genre levels. ${cols.map((c) => `${c.text}, ${plural(c.count, 'title')}.`).join(' ')}`;
+  const cols = tasteCols(r);
+  if (!cols) return <Plain decor="blobs" head={['Your taste', 'ran on']} big={r.favorite_genre ?? 'Everything'} size={72} small={[]} />;
+  const label = chartLabel('taste', r);
   return (
     <>
       <Fill />
@@ -211,7 +244,7 @@ function Rhythm({ r }: CardProps) {
       <Head lines={['You hit play', 'most around']} />
       <Chart>
         <Ln text={t} size={84} color={block.hot === block.ink ? block.ink : block.hot} delay={450} fit />
-        <View style={{ marginTop: 14 }}><Wave values={hours} label={`Hours of the day. Busiest ${t}, ${plural(Math.max(...hours), 'play')}.`} /></View>
+        <View style={{ marginTop: 14 }}><Wave values={hours} label={chartLabel('rhythm', r)} /></View>
       </Chart>
       <Stack>{small.map((s, i) => <Small key={s} delay={1200 + i * 150} style={{ marginTop: i ? 4 : 0 }} text={s} />)}</Stack>
     </>

@@ -25,7 +25,9 @@ export const TILES: Record<Look, { bg: string; ink: string }[]> = {
   2: [{ bg: '#00E5FF', ink: '#050505' }, { bg: '#E4FA1A', ink: '#050505' }, { bg: '#FF2BD6', ink: '#050505' }, { bg: '#1C0B3B', ink: '#fff' }],
 };
 
-export interface Mx { active: boolean; reduce: boolean; look: Look; font?: string; block: Block; hold?: { x: number; y: number } | null; playing?: boolean }
+/** The held finger's point, read and watched outside React state so a move does not re-render the edition. */
+export interface HoldSource { get(): { x: number; y: number } | null; subscribe(fn: () => void): () => void }
+export interface Mx { active: boolean; reduce: boolean; look: Look; font?: string; block: Block; hold?: HoldSource; playing?: boolean }
 export const MxCtx = createContext<Mx>(null as unknown as Mx);
 export const useMx = () => useContext(MxCtx);
 export const display = (font: string | undefined, size: number, extra?: TextStyle): TextStyle =>

@@ -18,6 +18,7 @@ jest.mock('../lib/useEditionFont', () => ({ useEditionFont: () => true }));
 import MixtapeEdition from '../components/endCredits/mixtape/MixtapeEdition';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
+import { cardLabel } from '../lib/endCreditsA11y';
 import { watcherType } from '../lib/endCredits';
 import type { TheaterYear } from '../store/listsStore';
 import type { YearReview } from '../store/watchStore';
@@ -127,11 +128,17 @@ describe('Side B cards', () => {
     expect(screen.getAllByTestId('mx-seg-on', hidden)).toHaveLength(25); // Drama 65% -> 16, Sci-Fi 35% -> round(35/65*16) = 9
     expect(screen.getByLabelText(/^Genre levels\. Drama 65%, 40 titles\. Sci-Fi 35%, 22 titles/)).toBeTruthy();
   });
+  it('taste: the card element carries the chart numbers for screen readers', async () => {
+    await goTo(SAMPLE_REVIEW, 'taste');
+    const card = cardLabel('taste', SAMPLE_REVIEW);
+    const labels = screen.getAllByLabelText(/Genre levels/, hidden).map((n) => n.props.accessibilityLabel as string);
+    expect(labels.some((l) => l.includes(card) && l.includes('Genre levels') && l.includes('Drama'))).toBe(true);
+  });
   it('rhythm: 24 bars and the prime time', async () => {
     await goTo(SAMPLE_REVIEW, 'rhythm');
     expect(screen.getAllByTestId('mx-wave-bar', hidden)).toHaveLength(24);
     expect(screen.getAllByText('8 pm', hidden).length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('Hours of the day. Busiest 8 pm, 52 plays.')).toBeTruthy();
+    expect(screen.getByLabelText(/^Hours of the day\. Busiest 8 pm, 52 plays\. 12 am \d+ plays?, /)).toBeTruthy();
   });
   it('type: cassette with the title and blurb', async () => {
     await goTo(SAMPLE_REVIEW, 'type');
@@ -156,6 +163,13 @@ describe('Side B cards', () => {
     for (let i = 0; i < creditCards(r, 0).indexOf('rhythm'); i++) await next();
     expect(screen.getByText('active days.')).toBeTruthy();
     expect(screen.queryAllByTestId('mx-wave-bar', hidden)).toHaveLength(0);
+  });
+  it('Pause fires the selection haptic', async () => {
+    await mount(SAMPLE_REVIEW);
+    const sel = require('expo-haptics').selectionAsync as jest.Mock;
+    sel.mockClear();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Pause')); });
+    expect(sel).toHaveBeenCalled();
   });
   it('deck: Pause on the first card, gone on the finale', async () => {
     await mount(SAMPLE_REVIEW);

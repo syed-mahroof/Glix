@@ -1,8 +1,9 @@
 // Story shell: tap left third = back, right = next, hold = pause, auto-advance.
 // The active segment bar fills on the UI thread; hold pauses it and the timer
 // at the current progress and release resumes from there.
+import * as Haptics from 'expo-haptics';
 import React, { useEffect, useRef, useState } from 'react';
-import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { type GestureResponderEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { cancelAnimation, Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -58,10 +59,11 @@ export default function TapStoryShell({ cards, renderCard, labelFor, interactive
   const zone = (delta: number, label: string, flex: number) => (
     <Pressable style={{ flex }} accessibilityRole="button" accessibilityLabel={label} delayLongPress={220}
       onLongPress={(e) => { held.current = true; setPaused(true); onHold?.({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }); }}
-      onPressOut={onHold ? undefined : () => { if (held.current) { held.current = false; setPaused(false); } }}
+      onPressOut={onHold ? (Platform.OS === 'web' ? endHold : undefined) : () => { if (held.current) { held.current = false; setPaused(false); } }}
       onPress={() => go(delta)} />
   );
   const endHold = () => { if (held.current) { held.current = false; setPaused(false); onHold?.(null); } };
+  useEffect(() => { endHold(); }, [index]); // eslint-disable-line react-hooks/exhaustive-deps -- a card change always ends a hold
   const holdProps = onHold ? {
     onTouchMove: (e: GestureResponderEvent) => { if (held.current) onHold({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }); },
     onTouchEnd: endHold,
@@ -93,7 +95,7 @@ export default function TapStoryShell({ cards, renderCard, labelFor, interactive
       {deck && !last && !s.screenReader && (
         <View style={[styles.deck, { bottom: insets.bottom + 22 }]}>
           {deckBtn('Previous card', '⏮', () => go(-1))}
-          {deckBtn(playing ? 'Pause' : 'Play', playing ? '❚❚' : '▶', () => setPlaying((p) => !p))}
+          {deckBtn(playing ? 'Pause' : 'Play', playing ? '❚❚' : '▶', () => { if (Platform.OS !== 'web') Haptics.selectionAsync()?.catch?.(() => {}); setPlaying((p) => !p); })}
           {deckBtn('Next card', '⏭', () => go(1))}
         </View>
       )}

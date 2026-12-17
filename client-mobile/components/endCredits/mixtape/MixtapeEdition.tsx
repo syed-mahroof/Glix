@@ -12,9 +12,11 @@ import { CloseButton } from '../EditionChrome';
 import TapStoryShell from '../shells/TapStoryShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
 import type { EditionProps } from '../types';
-import { MixtapeCard } from './MixtapeCards';
+import { chartLabel, MixtapeCard } from './MixtapeCards';
 import { ShareFrame, useMixtapeShare } from './MixtapeShare';
-import { blockFor, MxCtx, Reveal } from './mixtapeUi';
+import { blockFor, type HoldSource, MxCtx, Reveal } from './mixtapeUi';
+
+const NO_HOLD: HoldSource = { get: () => null, subscribe: () => () => {} }; // inactive cards: never held
 
 export default function MixtapeEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
   const insets = useSafeAreaInsets();
@@ -22,15 +24,23 @@ export default function MixtapeEdition({ review: r, theater, year, vol, look, ti
   const font = useEditionFont('mixtape') ? 'ArchivoBlack-Regular' : undefined;
   const { reduceMotion } = useEndCreditsEnv();
   const [index, setIndex] = useState(0);
-  const [hold, setHold] = useState<{ x: number; y: number } | null>(null);
+  const src = useMemo(() => {
+    let p: { x: number; y: number } | null = null;
+    const subs = new Set<() => void>();
+    return {
+      get: () => p,
+      subscribe: (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn); }; },
+      set: (n: { x: number; y: number } | null) => { p = n; subs.forEach((f) => f()); },
+    };
+  }, []);
   const share = useMixtapeShare(year);
   if (!cards.length) return null;
   const ink = cards[index] === 'topShow' ? '#fff' : blockFor(look, cards[index]).ink;
   return (
     <View style={styles.root}>
-      <TapStoryShell cards={cards} labelFor={(k) => cardLabel(k, r, theater)} onIndexChange={setIndex} onHold={setHold} deck
+      <TapStoryShell cards={cards} labelFor={(k) => [cardLabel(k, r, theater), chartLabel(k, r, theater)].filter(Boolean).join(' ')} onIndexChange={setIndex} onHold={src.set} deck
         renderCard={(kind, _i, active, playing = false) => (
-          <MxCtx.Provider value={{ active, reduce: reduceMotion, look, font, block: blockFor(look, kind), hold: active ? hold : null, playing }}>
+          <MxCtx.Provider value={{ active, reduce: reduceMotion, look, font, block: blockFor(look, kind), hold: active ? src : NO_HOLD, playing }}>
             <Reveal><MixtapeCard kind={kind} r={r} theater={theater} onBreakdown={onBreakdown} onShare={share.share} tint={tint} sharing={share.capturing} /></Reveal>
           </MxCtx.Provider>
         )} />

@@ -228,6 +228,17 @@ describe('TapStoryShell hold and deck', () => {
     await act(async () => { fireEvent(zone(), 'longPress', { nativeEvent: { pageX: 5, pageY: 6 } }); });
     expect(onHold).toHaveBeenCalledWith({ x: 5, y: 6 });
   });
+  it('stepping the card ends an active hold and the tape resumes', async () => {
+    const onHold = jest.fn();
+    const cb = await mount(shells[0][1], { cardMs: 1000, onHold, deck: true });
+    await act(async () => { fireEvent(screen.getAllByLabelText('Next card', { includeHiddenElements: true })[0], 'longPress', { nativeEvent: { pageX: 1, pageY: 2 } }); });
+    await ms(3000);
+    expect(cb).not.toHaveBeenCalled();
+    await press('Next card');
+    expect(onHold).toHaveBeenLastCalledWith(null);
+    await ms(1000);
+    expect(cb).toHaveBeenLastCalledWith(2);
+  });
   it('a plain tap still steps and never calls onHold', async () => {
     const onHold = jest.fn();
     const cb = await mount(shells[0][1], { cardMs: 1000, onHold });

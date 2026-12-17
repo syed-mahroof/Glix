@@ -31,18 +31,32 @@ export function nearest(rects: Rect[], p: { x: number; y: number }, axis: 'x' | 
 /** Refs to put on `count` items; `picked` is the item under the held finger (-1 when not holding). */
 export function useHoldPick(count: number, axis: 'x' | 'y') {
   const { hold } = useMx();
-  const holding = !!hold;
   const refs = useMemo(() => Array.from({ length: count }, () => React.createRef<View>()), [count]);
-  const [rects, setRects] = useState<Rect[]>([]);
+  const [picked, setPicked] = useState(-1);
   useEffect(() => {
-    if (!holding) { setRects((r) => (r.length ? [] : r)); return; }
-    let live = true;
-    Promise.all(refs.map((r) => new Promise<Rect>((res) => {
-      if (r.current) r.current.measureInWindow((x, y, w, h) => res({ x, y, w, h })); else res({ x: -1e6, y: -1e6, w: 0, h: 0 });
-    }))).then((rs) => { if (live) setRects(rs); });
-    return () => { live = false; };
-  }, [holding, refs]);
-  return { refs, picked: hold ? nearest(rects, hold, axis) : -1 };
+    setPicked(-1);
+    if (!hold) return;
+    let rects: Rect[] = [], pending = false, gen = 0;
+    const sync = () => {
+      const p = hold.get();
+      if (!p) { gen++; pending = false; rects = []; setPicked(-1); return; }
+      if (rects.length) { setPicked(nearest(rects, p, axis)); return; }
+      if (pending) return;
+      pending = true;
+      const g = gen;
+      Promise.all(refs.map((r) => new Promise<Rect>((res) => {
+        if (r.current) r.current.measureInWindow((x, y, w, h) => res({ x, y, w, h })); else res({ x: -1e6, y: -1e6, w: 0, h: 0 });
+      }))).then((rs) => {
+        if (g !== gen) return;
+        pending = false; rects = rs;
+        const q = hold.get();
+        if (q) setPicked(nearest(rs, q, axis));
+      });
+    };
+    const off = hold.subscribe(sync);
+    return () => { off(); gen++; };
+  }, [hold, refs, axis]);
+  return { refs, picked };
 }
 
 /** Dark bubble above its parent item; the parent must be positioned (every View is). */
@@ -114,10 +128,10 @@ export function Meter({ cols, label, unit }: { cols: { label: string; value: num
   );
 }
 
-const WAVE_H = 90;
 /** 24 mirrored bars (one per hour); the peak is lit. */
 export function Wave({ values, label }: { values: number[]; label: string }) {
   const { block } = useMx();
+  const WAVE_H = useWindowDimensions().height < SHORT_H ? 64 : 90;
   const max = Math.max(1, ...values), peak = peakIndex(values);
   const { refs, picked } = useHoldPick(values.length, 'x');
   return (
@@ -146,7 +160,8 @@ function Reel({ side }: { side: 'left' | 'right' }) {
   const on = !!playing && !reduce;
   useEffect(() => {
     if (!on) return;
-    v.value = withRepeat(withTiming(1, { duration: 2400, easing: Easing.linear }), -1);
+    v.value = v.value % 1; // resume from the current angle, not from zero
+    v.value = withRepeat(withTiming(v.value + 1, { duration: 2400, easing: Easing.linear }), -1);
     return () => cancelAnimation(v);
   }, [on, v]);
   const st = useAnimatedStyle(() => ({ transform: [{ rotate: `${v.value * 360}deg` }] }));
@@ -165,6 +180,7 @@ export function Cassette({ title, blurb, year, facts }: { title: string; blurb: 
           <Text numberOfLines={1} adjustsFontSizeToFit style={display(font, 26, { color: '#111' })}>{title}</Text>
           <Text numberOfLines={2} style={styles.blurb}>{blurb}</Text>
         </View>
+        <View style={[styles.window, { borderColor: block.ink }]} />
         <Reel side="left" /><Reel side="right" />
       </View>
       <View style={{ marginTop: 10, gap: 4 }}>
@@ -189,5 +205,6 @@ const styles = StyleSheet.create({
   labelTop: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#111' },
   blurb: { fontSize: 10, fontWeight: '600', color: '#111', marginTop: 2 },
   reel: { position: 'absolute', bottom: 12, width: 44, height: 44, borderRadius: 22, borderWidth: 5, borderStyle: 'dotted' },
+  window: { position: 'absolute', bottom: 23, alignSelf: 'center', width: 70, height: 22, borderWidth: 3, borderRadius: 6 },
   fact: { fontSize: 13, fontWeight: '600' },
 });

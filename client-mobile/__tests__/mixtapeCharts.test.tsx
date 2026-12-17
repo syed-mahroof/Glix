@@ -1,6 +1,6 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { StyleSheet, View } from 'react-native';
+import { act, render, screen } from '@testing-library/react-native';
 
 let mockH = 667;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: mockH, scale: 2, fontScale: 1 }) }));
@@ -16,7 +16,7 @@ import { MxCtx, blockFor } from '../components/endCredits/mixtape/mixtapeUi';
 import { SAMPLE_REVIEW } from '../fixtures/endCreditsSample';
 
 const wrap = (el: React.ReactElement) => (
-  <MxCtx.Provider value={{ active: true, reduce: false, look: 0, font: undefined, block: blockFor(0, 'intro'), hold: null, playing: true }}>{el}</MxCtx.Provider>
+  <MxCtx.Provider value={{ active: true, reduce: false, look: 0, font: undefined, block: blockFor(0, 'intro'), playing: true }}>{el}</MxCtx.Provider>
 );
 const hidden = { includeHiddenElements: true };
 
@@ -51,6 +51,30 @@ describe('Meter', () => {
     await render(wrap(<Meter cols={vals.map((v, i) => ({ label: `C${i}`, value: v, note: `${v} h` }))} label="Genres: C0 40 h" unit="h" />));
     expect(screen.getAllByTestId('mx-seg-on', hidden)).toHaveLength(lit);
     expect(screen.getByLabelText('Genres: C0 40 h')).toBeTruthy();
+  });
+});
+
+describe('Meter hold source', () => {
+  it('shows the bubble for the nearest column and only changes when the column does', async () => {
+    let p: { x: number; y: number } | null = null;
+    const subs = new Set<() => void>();
+    const hold = { get: () => p, subscribe: (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn); }; } };
+    const feed = (n: { x: number; y: number } | null) => act(async () => { p = n; subs.forEach((f) => f()); });
+    let k = 0;
+    const spy = jest.spyOn(View.prototype as any, 'measureInWindow').mockImplementation(function (cb: any) { cb((k++ % 3) * 100, 0, 50, 50); });
+    const cols = ['A', 'B', 'C'].map((l, i) => ({ label: l, value: i + 1, note: `note ${l}` }));
+    await render(<MxCtx.Provider value={{ active: true, reduce: false, look: 0, font: undefined, block: blockFor(0, 'intro'), hold, playing: true }}><Meter cols={cols} unit="" label="m" /></MxCtx.Provider>);
+    expect(screen.queryByText(/^note /, hidden)).toBeNull();
+    await feed({ x: 110, y: 0 });
+    expect(screen.getByText('note B', hidden)).toBeTruthy();
+    await feed({ x: 140, y: 5 });
+    expect(screen.getByText('note B', hidden)).toBeTruthy();
+    await feed({ x: 210, y: 0 });
+    expect(screen.queryByText('note B', hidden)).toBeNull();
+    expect(screen.getByText('note C', hidden)).toBeTruthy();
+    await feed(null);
+    expect(screen.queryByText(/^note /, hidden)).toBeNull();
+    spy.mockRestore();
   });
 });
 
