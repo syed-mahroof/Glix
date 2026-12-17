@@ -254,7 +254,7 @@ function Taste({ r }: CardProps) {
 function Rhythm({ r }: CardProps) {
   const hc = r.hour_counts, pt = primeTime(hc), streak = r.longest_streak > 1 ? r.longest_streak : 0;
   if (!hc || hc.length !== 24 || !pt) return <Section kick="YOUR RHYTHM" big={pt ?? 'Any hour'} rows={[r.biggest_month && `Biggest month: ${r.biggest_month}`, r.longest_streak > 1 && `${r.longest_streak} days straight`, (r.active_days ?? 0) > 0 && plural(r.active_days ?? 0, 'active day')]} />;
-  const stats = [[streak, 'day streak'], [r.active_days ?? 0, 'active days'], [r.biggest_month, 'biggest month']].filter(([v]) => !!v);
+  const stats = [[streak, 'day streak'], [r.active_days ?? 0, r.active_days === 1 ? 'active day' : 'active days'], [r.biggest_month, 'biggest month']].filter(([v]) => !!v);
   return (
     <Page>
       <Rise delay={150}>

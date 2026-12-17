@@ -49,8 +49,10 @@ function RibbonBar({ i, h, peak }: { i: number; h: number; peak: boolean }) {
 }
 
 /** One bar per value; the peak is lit. `labels` sit under the bars ('' for none). */
-export function Ribbon({ values, labels, label, height = 84 }: { values: number[]; labels: string[]; label: string; height?: number }) {
+const RIBBON_H = 84;
+export function Ribbon({ values, labels, label }: { values: number[]; labels: string[]; label: string }) {
   const { pal } = useAu();
+  const height = RIBBON_H;
   const max = Math.max(...values, 0), peak = peakIndex(values);
   return (
     <View accessible accessibilityLabel={label}>

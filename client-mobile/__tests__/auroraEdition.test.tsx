@@ -189,6 +189,12 @@ describe('cards draw the year in light', () => {
     await next(creditCards(SAMPLE_REVIEW, 0).indexOf('rhythm'));
     expect(screen.getAllByTestId('au-bar', hidden)).toHaveLength(24);
   });
+  it('rhythm: one active day is singular', async () => {
+    const r: YearReview = { ...SAMPLE_REVIEW, active_days: 1 };
+    await mount(r);
+    await next(creditCards(r, 0).indexOf('rhythm'));
+    expect(screen.getByText('active day', hidden)).toBeTruthy();
+  });
   it('taste: rings of the top genres', async () => {
     await mount(SAMPLE_REVIEW);
     await next(creditCards(SAMPLE_REVIEW, 0).indexOf('taste'));
