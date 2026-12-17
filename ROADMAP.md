@@ -1,5 +1,57 @@
 # Glix — Roadmap & Feature Checklist
 
+## 2026-12-18 — Mixtape: "Side B" redesign with hold-to-inspect and a tape deck (no device build)
+
+**What changed.** Mixtape (2028) had five cards on one plain template: films, big screen, taste, rhythm and type. Each was a heading, one giant value and small lines. Those cards now look like parts of one cassette. The user asked for it to be interactive "in the best and safe way". Spec: `docs/superpowers/specs/2026-12-18-mixtape-side-b-design.md`. Plan: `docs/superpowers/plans/2026-12-18-mixtape-side-b.md`. Mockups: `docs/prototypes/2026-12-18-mixtape-directions.html` (direction A) and the clickable `docs/prototypes/2026-12-18-mixtape-side-b-try.html`.
+- **The cards:**
+  - Films: the "Side B" tracklist, B1–B5 with a poster and `h:mm` lengths.
+  - Big screen: a 12-month level meter.
+  - Taste: a graphic equaliser, one column per genre with its %.
+  - Rhythm: a waveform of the 24 hours with the peak lit, under the prime time.
+  - Type: a cassette label (type, blurb, A1/A2/B1 facts) with reels that spin only while the tape plays.
+- **Hold to inspect.** Holding already paused the story. Now, while you hold, sliding the finger picks the nearest track, column or bar and shows its numbers in a bubble. Edge bubbles pin to their side.
+- **Tape deck.** A ⏮ / ▶❚❚ / ⏭ pill sits at the bottom. Pause stays paused across skips. The deck is hidden on the finale and when a screen reader is on.
+- **Taps behave as before.** A tap anywhere still goes back or next. Tapping items inside a card was left out on purpose.
+- **Screen readers.** Each card's spoken label now carries every chart number: `chartLabel()` appended in `labelFor`.
+- **Fallbacks and layout.**
+  - Any card whose data is missing or all zero falls back to its old content.
+  - Every card's bottom text sits higher to clear the deck: `Stack` is at `bottom + 104`.
+  - Short phones (<740 pt) use one-line track titles and a smaller meter and wave.
+
+**Files.**
+- `shells/TapStoryShell.tsx` and `shells/types.ts`: optional `onHold`, `deck`, and a `playing` 4th argument to `renderCard`. Without them the shell is unchanged, and only Mixtape uses it.
+- New: `mixtape/mixtapeCharts.tsx` (Tracks, Meter, Wave, Cassette, Bubble, `useHoldPick`, `nearest`, and `Poster`, moved here from MixtapeCards).
+- Changed:
+  - `mixtape/MixtapeCards.tsx`
+  - `mixtape/MixtapeEdition.tsx`: the hold point lives in a ref-backed source, so a finger move re-renders only the picked chart
+  - `mixtape/mixtapeUi.tsx` (Mx `hold` and `playing`)
+  - `lib/endCredits.ts` (`hourLabel` exported)
+- Tests: `__tests__/mixtapeCharts.test.tsx` (new), plus additions to `endCreditsShells`, `mixtapeEdition`.
+- Commits: 2b3cd9e..988ed25, local only.
+
+**Verification.**
+- `npm run typecheck` is clean. `npx jest --maxWorkers=3` passes 84 suites / 522 tests.
+- Fail→pass shown for:
+  - the hold's first point;
+  - the deck styling and the edge bubbles;
+  - the hold ending on a card change (the old shell fails it).
+- Reviews: each task's diff was reviewed, plus a whole-branch review on the most capable model. Its three findings were fixed:
+  - chart numbers were unreachable by screen readers;
+  - a mouse hold never ended on web;
+  - every move re-rendered the edition.
+- Web export in the browser pane (temporary QA route, deleted and not committed):
+  - Original at 390×844, B-Side at 360×640, Remix at 430×932, with sample, long-title and worst-case data;
+  - all cards fit above the deck;
+  - no undefined/NaN/null text;
+  - pause holds the card across 8 s;
+  - hold shows the right bubble, and edge bubbles stay on screen;
+  - the heading sat 10 px above the charts and was moved down.
+
+**Not verified / known.**
+- **Web:** any slide ends the hold, so on web a hold shows only the first item. This is a side effect of the web-only fix that stops a mouse hold sticking. On phones the hold follows the finger (covered by tests, not seen on a device).
+- **Finale:** tapping its left third did not go back in the web export. That code was not touched by this change; probably pre-existing, unconfirmed.
+- **Real phones:** haptics, VoiceOver/TalkBack reading the long chart sentences, the largest font size, real posters, and frame rate while holding.
+
 ## 2026-12-18 — Aurora: "Light as data" redesign (no device build)
 
 **What changed.** The user found Aurora's cards too plain: a small label, one big word, a few text lines. Aurora (2032) now draws each card's numbers in light. Spec: `docs/superpowers/specs/2026-12-17-aurora-light-as-data-design.md`. Plan: `docs/superpowers/plans/2026-12-17-aurora-light-as-data.md`. Mockup: `docs/prototypes/2026-12-17-aurora-directions.html` (direction A).

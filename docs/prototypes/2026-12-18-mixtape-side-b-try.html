@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glix · Mixtape Side B: try it</title>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none}
+body{background:#0c0c10;color:#eee;font:14px/1.45 Inter,system-ui,sans-serif;padding:24px;display:flex;gap:32px;flex-wrap:wrap}
+.notes{max-width:420px}.notes h1{font-size:20px;margin-bottom:8px}.notes li{margin:6px 0 6px 18px;color:#bbb}.notes b{color:#fff}
+.ph{position:relative;width:330px;height:700px;border-radius:40px;overflow:hidden;border:6px solid #1c1c22;touch-action:none}
+.card{position:absolute;inset:0;padding:0;opacity:0;transition:opacity .25s}
+.card.on{opacity:1}
+.bars{position:absolute;left:14px;right:14px;top:12px;display:flex;gap:4px;z-index:5}
+.bars i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.35);overflow:hidden}
+.bars i b{display:block;height:100%;width:0;background:#fff}
+.chrome{position:absolute;left:20px;right:16px;top:26px;display:flex;justify-content:space-between;font-size:10px;letter-spacing:2px;font-weight:800;z-index:5}
+.d{font-weight:900;letter-spacing:-.04em;line-height:.92}
+.pad{position:absolute;left:22px;right:20px}
+.small{font-size:12px;font-weight:700}
+.pink{background:#FF3EA5;color:#111}.lime{background:#E4FA1A;color:#111}.blue{background:#2340FF;color:#fff}.plum{background:#1C0B3B;color:#fff}
+.pst{background:linear-gradient(160deg,var(--p1),var(--p2));border-radius:4px;flex:none;width:30px;height:44px}
+.track{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:3px solid currentColor;border-radius:4px;transition:background .12s}
+.track .n{font-weight:900;font-size:13px;width:26px}.track .t{flex:1;font-weight:900;font-size:16px;letter-spacing:-.02em;line-height:1.05}
+.track .len{font-weight:900;font-variant-numeric:tabular-nums}
+.track.hl{background:rgba(255,255,255,.18)}
+.eq{display:flex;align-items:flex-end;gap:8px;height:250px}
+.eq .col{flex:1;display:flex;flex-direction:column-reverse;gap:4px;border-radius:4px;transition:transform .12s}
+.eq .col i{height:12px;border-radius:2px;background:currentColor;opacity:.2;transition:opacity .2s}
+.eq .col i.on{opacity:.7}.eq .col.top i.on{opacity:1}
+.eq .col.hl{transform:scaleX(1.12)}.eq .col.hl i.on{opacity:1}
+.eql{display:flex;gap:8px;margin-top:8px}.eql span{flex:1;font-size:10px;font-weight:900;text-align:center;line-height:1.1}
+.wave{display:flex;align-items:center;gap:3px;height:150px}
+.wave b{flex:1;background:currentColor;border-radius:3px;opacity:.85;transition:transform .12s,opacity .12s}
+.wave b.hot{background:#E4FA1A;opacity:1}.wave b.hl{background:#FF3EA5;opacity:1;transform:scaleY(1.08)}
+.ticks{display:flex;justify-content:space-between;font-size:10px;font-weight:900;margin-top:6px}
+.cass{border:3px solid currentColor;border-radius:16px;padding:16px;margin-top:22px}
+.label{background:#fff;color:#111;border-radius:8px;padding:10px 12px}
+.reels{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:0 18px}
+.reel{width:58px;height:58px;border-radius:50%;border:6px dotted currentColor}
+.spin .reel{animation:spin 2.4s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.window{flex:1;height:22px;margin:0 12px;border:3px solid currentColor;border-radius:6px}
+.tip{position:absolute;z-index:6;pointer-events:none;background:#111;color:#fff;border:2px solid #E4FA1A;border-radius:10px;padding:6px 10px;font-weight:900;font-size:13px;white-space:nowrap;transform:translate(-50%,-120%);display:none}
+.zones{position:absolute;inset:0;display:flex;z-index:3}.zones div{flex:1}.zones div+div{flex:2}
+.deck{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:4;display:flex;gap:10px;background:rgba(0,0,0,.55);padding:8px 12px;border-radius:999px}
+.deck button{width:44px;height:44px;border-radius:50%;border:none;background:#fff;color:#111;font-size:16px;font-weight:900;cursor:pointer}
+.deck button:active{transform:scale(.94)}
+.paused{position:absolute;right:18px;top:44px;z-index:5;font-size:10px;font-weight:900;letter-spacing:1.5px;display:none}
+</style></head><body>
+<div class="ph" id="ph">
+  <div class="bars" id="bars"></div>
+  <div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="paused" id="paused">❚❚ PAUSED</div>
+
+  <div class="card blue on" data-k="films">
+    <div class="pad" style="top:76px"><div class="d" style="font-size:40px">Side B:<br>the films.</div></div>
+    <div class="pad" style="top:196px" data-tracks></div>
+    <div class="pad small" style="bottom:96px">24 films · 61 hours of film</div>
+  </div>
+  <div class="card lime" data-k="taste">
+    <div class="pad" style="top:76px"><div class="d" style="font-size:40px">Your taste,<br>turned up.</div></div>
+    <div class="pad" style="top:210px"><div class="eq" data-eq></div><div class="eql" data-eql></div></div>
+    <div class="pad small" style="bottom:96px">Drama 40% · Sci-Fi 22% · Crime 15%</div>
+  </div>
+  <div class="card plum" data-k="rhythm">
+    <div class="pad" style="top:76px"><div class="d" style="font-size:40px">You hit play<br>most around</div><div class="d" style="font-size:84px;color:#E4FA1A;margin-top:6px">9 pm</div></div>
+    <div class="pad" style="top:340px"><div class="wave" data-wave></div><div class="ticks"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div></div>
+    <div class="pad small" style="bottom:96px">21-day streak · 214 active days · Biggest month: October</div>
+  </div>
+  <div class="card pink" data-k="type">
+    <div class="pad" style="top:76px"><div class="d" style="font-size:40px">Your tape<br>is labelled</div></div>
+    <div class="pad" style="top:190px"><div class="cass" id="cass">
+      <div class="label"><div class="small" style="opacity:.6;letter-spacing:2px">GLIX · 2032 · SIDE A+B</div><div class="d" style="font-size:30px;margin-top:4px">The Completionist</div><div class="small" style="margin-top:6px;font-weight:600">You finish what you start. Every last episode.</div></div>
+      <div class="reels"><div class="reel"></div><div class="window"></div><div class="reel"></div></div>
+    </div>
+    <div class="small" style="margin-top:14px;line-height:1.7">A1 · 5 shows finished<br>A2 · 640 episodes<br>B1 · 24 films</div></div>
+  </div>
+
+  <div class="zones" id="zones"><div></div><div></div></div>
+  <div class="tip" id="tip"></div>
+  <div class="deck" id="deck">
+    <button aria-label="Rewind: previous card" data-a="prev">⏮</button>
+    <button aria-label="Pause" data-a="play" id="playBtn">❚❚</button>
+    <button aria-label="Fast forward: next card" data-a="next">⏭</button>
+  </div>
+</div>
+
+<div class="notes">
+  <h1>Mixtape · Side B: try it</h1>
+  <p>Four redesigned cards in one phone. Use the mouse the way you'd use a finger:</p>
+  <ul>
+    <li><b>Tap</b> the right side to go to the next card, the left third to go back. This is the same as today.</li>
+    <li><b>Hold</b> anywhere: the story pauses, as it does today. <b>Keep holding and slide</b> across the tracklist, equaliser or waveform: the item under your finger lights up and shows its numbers. Let go to resume.</li>
+    <li><b>Deck</b> at the bottom: rewind, play/pause, fast-forward. The reels on the label card spin only while the tape plays.</li>
+    <li>Cards auto-advance after 6.5 s, as today.</li>
+  </ul>
+  <p style="margin-top:12px;color:#888">Left out on purpose: tapping items inside a card. It would fight with tap-to-advance and confuse screen readers. Screen readers get every number in the chart's spoken label instead.</p>
+</div>
+
+<script>
+const P=[['#0b1d3a','#3a6ea5'],['#3b1f2b','#c06c84'],['#0f3443','#34e89e'],['#4b134f','#c94b4b'],['#232526','#ff8c42'],['#134e5e','#71b280']];
+const FILMS=[['Orbit',2,161,'Sep 14'],['Salt & Ember',4,138,'Mar 2'],['Low Tide',5,125,'Jul 30'],['Paper Kings',3,112,'Nov 8'],['The Long Quiet',1,107,'Jan 19']];
+const fmt=m=>`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
+document.querySelector('[data-tracks]').innerHTML=FILMS.map(([t,p,m],i)=>`<div class="track" data-i="${i}"><div class="n">B${i+1}</div><div class="pst" style="--p1:${P[p][0]};--p2:${P[p][1]}"></div><div class="t">${t}</div><div class="len">${fmt(m)}</div></div>`).join('');
+const G=[['Drama',40,96],['Sci-Fi',22,53],['Crime',15,36],['Comedy',13,31],['Anim.',10,24]];
+document.querySelector('[data-eq]').innerHTML=G.map(([g,p],gi)=>`<div class="col ${gi?'':'top'}" data-i="${gi}">${Array.from({length:16},(_,k)=>`<i class="${k<Math.round(p/40*16)?'on':''}"></i>`).join('')}</div>`).join('');
+document.querySelector('[data-eql]').innerHTML=G.map(([g,p])=>`<span>${g}<br>${p}%</span>`).join('');
+const HC=[6,4,2,1,0,0,1,3,4,5,6,8,10,8,7,9,12,18,30,44,52,48,30,14],mx=Math.max(...HC);
+const hr=h=>`${h%12||12} ${h<12?'am':'pm'}`;
+document.querySelector('[data-wave]').innerHTML=HC.map((v,i)=>`<b data-i="${i}" class="${v===mx?'hot':''}" style="height:${Math.max(4,v/mx*100)}%"></b>`).join('');
+
+const cards=[...document.querySelectorAll('.card')],N=cards.length,MS=6500;
+const bars=document.getElementById('bars');bars.innerHTML=cards.map(()=>'<i><b></b></i>').join('');
+let idx=0,playing=true,held=false,holdT=null,t0=performance.now(),elapsed=0;
+const show=i=>{idx=Math.max(0,Math.min(N-1,i));cards.forEach((c,k)=>c.classList.toggle('on',k===idx));elapsed=0;t0=performance.now();[...bars.children].forEach((b,k)=>b.firstChild.style.width=k<idx?'100%':'0%')};
+const running=()=>playing&&!held;
+const ui=()=>{document.getElementById('playBtn').textContent=playing?'❚❚':'▶';document.getElementById('playBtn').setAttribute('aria-label',playing?'Pause':'Play');document.getElementById('paused').style.display=running()?'none':'block';document.getElementById('cass').classList.toggle('spin',running())};
+(function loop(now){if(running()){elapsed+=now-t0;if(elapsed>=MS)show(idx+1);}t0=now;bars.children[idx].firstChild.style.width=Math.min(100,elapsed/MS*100)+'%';requestAnimationFrame(loop)})(performance.now());
+
+const tip=document.getElementById('tip'),ph=document.getElementById('ph');
+function inspect(x,y){
+  document.querySelectorAll('.hl').forEach(e=>e.classList.remove('hl'));tip.style.display='none';
+  const c=cards[idx],k=c.dataset.k;let el=null,text='';
+  // Nearest item to the finger: by row for the tracklist, by column for the equaliser and waveform.
+  const hit=sel=>{const rows=sel==='.track';let best=null,bd=1e9;for(const e of c.querySelectorAll(sel)){const r=e.getBoundingClientRect(),d=rows?Math.abs(y-(r.top+r.bottom)/2):Math.abs(x-(r.left+r.right)/2);if(d<bd){bd=d;best=e}}return best};
+  if(k==='films'){el=hit('.track');if(el){const [t,,m,d]=FILMS[+el.dataset.i];text=`${t} · ${fmt(m)} h · watched ${d}`}}
+  if(k==='taste'){el=hit('.eq .col');if(el){const [g,p,n]=G[+el.dataset.i];text=`${g} · ${p}% · ${n} titles`}}
+  if(k==='rhythm'){el=hit('.wave b');if(el){const h=+el.dataset.i;text=`${hr(h)} · ${HC[h]} plays`}}
+  if(!el)return;el.classList.add('hl');const r=ph.getBoundingClientRect(),er=el.getBoundingClientRect();
+  tip.textContent=text;tip.style.display='block';tip.style.left=Math.min(r.width-80,Math.max(80,x-r.left))+'px';tip.style.top=(er.top-r.top)+'px';
+}
+const zones=document.getElementById('zones');
+zones.addEventListener('pointerdown',e=>{zones.setPointerCapture(e.pointerId);holdT=setTimeout(()=>{held=true;ui();inspect(e.clientX,e.clientY)},220)});
+zones.addEventListener('pointermove',e=>{if(held)inspect(e.clientX,e.clientY)});
+zones.addEventListener('pointerup',e=>{clearTimeout(holdT);if(held){held=false;document.querySelectorAll('.hl').forEach(x=>x.classList.remove('hl'));tip.style.display='none';ui();return}
+  const r=ph.getBoundingClientRect();show(idx+((e.clientX-r.left)<r.width/3?-1:1))});
+document.getElementById('deck').addEventListener('click',e=>{const a=e.target.dataset.a;if(a==='prev')show(idx-1);if(a==='next')show(idx+1);if(a==='play'){playing=!playing;ui()}});
+ui();
+</script>
+</body></html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glix · Mixtape: three directions</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#0c0c10;color:#eee;font:14px/1.45 Inter,system-ui,sans-serif;padding:28px}
+h1{font-size:22px;margin-bottom:4px}.lead{color:#aaa;max-width:920px;margin-bottom:24px}
+.dir{margin-bottom:40px}.dir h2{font-size:17px;margin-bottom:2px}.dir h2 b{color:#E4FA1A}
+.dir p{color:#aaa;max-width:920px;margin-bottom:14px}
+.row{display:flex;gap:22px;flex-wrap:wrap}
+.ph{position:relative;width:300px;height:650px;border-radius:38px;overflow:hidden;border:6px solid #1c1c22;isolation:isolate}
+.cap{color:#888;font-size:12px;margin-top:6px;width:300px}
+.chrome{position:absolute;left:20px;right:16px;top:20px;display:flex;justify-content:space-between;font-size:10px;letter-spacing:2px;font-weight:800;z-index:3}
+.d{font-weight:900;letter-spacing:-.04em;line-height:.92}
+.pad{position:absolute;left:20px;right:18px}
+.pst{background:linear-gradient(160deg,var(--p1),var(--p2));border-radius:4px;flex:none;position:relative;overflow:hidden}
+.pst span{position:absolute;left:5px;right:5px;bottom:5px;font-weight:900;font-size:9px;line-height:1.05;color:#fff}
+.small{font-size:12px;font-weight:700}
+/* palettes (Original) */
+.pink{background:#FF3EA5;color:#111}.lime{background:#E4FA1A;color:#111}.blue{background:#2340FF;color:#fff}.plum{background:#1C0B3B;color:#fff}
+/* A: tape */
+.track{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:3px solid currentColor}
+.track .n{font-weight:900;font-size:13px;width:28px}.track .t{flex:1;font-weight:900;font-size:16px;letter-spacing:-.02em;line-height:1.05}
+.track .len{font-weight:900;font-variant-numeric:tabular-nums;font-size:14px}
+.eq{display:flex;align-items:flex-end;gap:8px;height:250px}
+.eq .col{flex:1;display:flex;flex-direction:column-reverse;gap:4px;align-items:stretch}
+.eq .col i{height:12px;border-radius:2px;background:currentColor;opacity:.22}
+.eq .col i.on{opacity:1}.eq .col i.hot{background:#E4FA1A;opacity:1}
+.eql{display:flex;gap:8px;margin-top:8px}.eql span{flex:1;font-size:10px;font-weight:900;text-align:center;line-height:1.1}
+.wave{display:flex;align-items:center;gap:3px;height:150px}
+.wave b{flex:1;background:currentColor;border-radius:3px}
+.wave b.hot{background:#E4FA1A}
+.ticks{display:flex;justify-content:space-between;font-size:10px;font-weight:900;margin-top:6px}
+.cass{border:3px solid currentColor;border-radius:14px;padding:14px;position:relative}
+.reel{width:56px;height:56px;border-radius:50%;border:6px dotted currentColor;display:inline-block}
+.label{background:#fff;color:#111;border-radius:6px;padding:8px 10px;font-weight:900}
+/* B: stickers */
+.stk{position:absolute;border:4px solid #fff;box-shadow:0 8px 20px rgba(0,0,0,.35)}
+.badge{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;font-weight:900;text-align:center;line-height:1}
+.chip{display:inline-block;border-radius:999px;padding:6px 12px;font-weight:900;margin:0 6px 6px 0;border:3px solid currentColor}
+/* C: big type comparisons */
+.huge{font-weight:900;letter-spacing:-.05em;line-height:.85}
+</style></head><body>
+<h1>Mixtape: three directions</h1>
+<p class="lead">Mixtape already has a strong look (colour blocks, huge type, stickers) and posters on the #1 and top-5 cards. Five cards share one plain template: <b>films, big screen, genres, rhythm, your type</b>. Each direction below redraws three of them (films, genres, rhythm) in the Original look, with sample data. Intro, hours, #1, top 5 and the finale stay as they are.</p>
+
+<!-- ============ A ============ -->
+<div class="dir"><h2>A · Side B: the tape itself <b>(recommended)</b></h2>
+<p>Lean into the mixtape idea, which today is mostly a name. Films become the <b>tracklist on Side B</b> with hours as track lengths. Genres become a <b>graphic equaliser</b>. Your hours of the day become the <b>tape's waveform</b>. Your type becomes the <b>cassette label</b>. The data is richer and every card finally looks like part of one tape.</p>
+<div class="row">
+ <div><div class="ph blue"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">Side B:<br>the films.</div></div>
+  <div class="pad" style="top:190px" data-tracks></div>
+  <div class="pad small" style="bottom:44px">24 films · 61 hours of film</div></div>
+  <div class="cap">Films: a tracklist, hours as the track length, a poster for each.</div></div>
+
+ <div><div class="ph lime"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">Your taste,<br>turned up.</div></div>
+  <div class="pad" style="top:210px"><div class="eq" data-eq></div><div class="eql" data-eql></div></div>
+  <div class="pad small" style="bottom:44px">Drama 40% · Sci-Fi 22% · Crime 15%</div></div>
+  <div class="cap">Genres: an equaliser, one column per genre, the loudest lit.</div></div>
+
+ <div><div class="ph plum"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">You hit play<br>most around</div><div class="d" style="font-size:84px;color:#E4FA1A;margin-top:6px">9 pm</div></div>
+  <div class="pad" style="top:330px"><div class="wave" data-wave></div><div class="ticks"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div></div>
+  <div class="pad small" style="bottom:44px">21-day streak · 214 active days · Biggest month: October</div></div>
+  <div class="cap">Rhythm: your day as the tape's waveform, the peak hour lit.</div></div>
+</div></div>
+
+<!-- ============ B ============ -->
+<div class="dir"><h2>B · Sticker book</h2>
+<p>Every number becomes a sticker: posters as die-cut stickers slapped at angles, counts as round badges, genres as pill stickers. Very playful and colourful, but busy, and cards without posters (rhythm) fall back to badges only.</p>
+<div class="row">
+ <div><div class="ph blue"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">You also<br>hit play on</div></div>
+  <div class="pst stk" data-p="2" style="width:110px;height:165px;left:30px;top:220px;transform:rotate(-9deg)"></div>
+  <div class="pst stk" data-p="4" style="width:110px;height:165px;left:150px;top:250px;transform:rotate(7deg)"></div>
+  <div class="pst stk" data-p="5" style="width:96px;height:144px;left:90px;top:400px;transform:rotate(-3deg)"></div>
+  <div class="badge lime" style="width:110px;height:110px;right:14px;top:150px;transform:rotate(12deg)"><span style="font-size:44px">24</span><span style="font-size:13px">films</span></div></div>
+  <div class="cap">Films: posters as stickers, the count as a badge.</div></div>
+
+ <div><div class="ph lime"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">Your taste<br>ran on</div><div class="d" style="font-size:64px;margin-top:10px">Drama</div></div>
+  <div class="pad" style="top:300px" data-chips></div></div>
+  <div class="cap">Genres: pill stickers sized by share.</div></div>
+
+ <div><div class="ph plum"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">You hit play<br>most around</div></div>
+  <div class="badge lime" style="width:170px;height:170px;left:60px;top:220px;transform:rotate(-8deg)"><span style="font-size:62px">9pm</span></div>
+  <div class="badge pink" style="width:100px;height:100px;right:16px;top:390px;transform:rotate(10deg)"><span style="font-size:30px">21</span><span style="font-size:11px">day streak</span></div>
+  <div class="badge blue" style="width:96px;height:96px;left:24px;top:430px;transform:rotate(-6deg)"><span style="font-size:28px">214</span><span style="font-size:11px">active days</span></div></div>
+  <div class="cap">Rhythm: badges only, with no chart.</div></div>
+</div></div>
+
+<!-- ============ C ============ -->
+<div class="dir"><h2>C · Bigger type, plus comparisons</h2>
+<p>Keep the type-only style and make each number mean something: "61 hours of film = a flight to Sydney and back, four times". Cheapest to build and very on-brand, but comparisons get repetitive, the numbers are still single figures, and nothing new is drawn.</p>
+<div class="row">
+ <div><div class="ph blue"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">You also<br>hit play on</div></div>
+  <div class="pad" style="bottom:60px"><div class="huge" style="font-size:150px;color:#E4FA1A">24</div><div class="d" style="font-size:44px">films.</div><div class="small" style="margin-top:10px">61 hours. Four round trips to Sydney.</div></div></div>
+  <div class="cap">Films: one giant number and a comparison line.</div></div>
+
+ <div><div class="ph lime"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">Your taste<br>ran on</div></div>
+  <div class="pad" style="bottom:60px"><div class="huge" style="font-size:78px">Drama</div><div class="small" style="margin-top:10px">4 in every 10 things you watched.</div></div></div>
+  <div class="cap">Genres: "4 in every 10".</div></div>
+
+ <div><div class="ph plum"><div class="chrome"><span>VOL. 1 · ORIGINAL</span><span>✕</span></div>
+  <div class="pad" style="top:70px"><div class="d" style="font-size:40px">You hit play<br>most around</div></div>
+  <div class="pad" style="bottom:60px"><div class="huge" style="font-size:104px;color:#E4FA1A;white-space:nowrap">9 pm</div><div class="small" style="margin-top:10px">Prime time, every time. 214 days of it.</div></div></div>
+  <div class="cap">Rhythm: same layout as today, better words.</div></div>
+</div></div>
+
+<script>
+const P=[['#0b1d3a','#3a6ea5','Night Shift'],['#3b1f2b','#c06c84','The Long Quiet'],['#0f3443','#34e89e','Orbit'],['#4b134f','#c94b4b','Paper Kings'],['#232526','#ff8c42','Salt & Ember'],['#134e5e','#71b280','Low Tide']];
+const pst=(i,w,h)=>`<div class="pst" style="width:${w}px;height:${h}px;--p1:${P[i][0]};--p2:${P[i][1]}"><span>${P[i][2]}</span></div>`;
+document.querySelectorAll('.pst[data-p]').forEach(el=>{const i=+el.dataset.p;el.style.setProperty('--p1',P[i][0]);el.style.setProperty('--p2',P[i][1]);el.innerHTML=`<span>${P[i][2]}</span>`});
+const FILMS=[['Orbit',2,'2:41'],['Salt & Ember',4,'2:18'],['Low Tide',5,'2:05'],['Paper Kings',3,'1:52'],['The Long Quiet',1,'1:47']];
+document.querySelector('[data-tracks]').innerHTML=FILMS.map(([t,p,l],i)=>`<div class="track"><div class="n">B${i+1}</div>${pst(p,30,44)}<div class="t">${t}</div><div class="len">${l}</div></div>`).join('');
+const G=[['Drama',40],['Sci-Fi',22],['Crime',15],['Comedy',13],['Anim.',10]];
+document.querySelector('[data-eq]').innerHTML=G.map(([g,p],gi)=>`<div class="col">${Array.from({length:16},(_,k)=>`<i class="${k<Math.round(p/40*16)?(gi===0?'hot':'on'):''}"></i>`).join('')}</div>`).join('');
+document.querySelector('[data-eql]').innerHTML=G.map(([g,p])=>`<span>${g}<br>${p}%</span>`).join('');
+const HC=[6,4,2,1,0,0,1,3,4,5,6,8,10,8,7,9,12,18,30,44,52,48,30,14],mx=Math.max(...HC);
+document.querySelector('[data-wave]').innerHTML=HC.map(v=>`<b class="${v===mx?'hot':''}" style="height:${Math.max(4,v/mx*100)}%"></b>`).join('');
+document.querySelector('[data-chips]').innerHTML=G.map(([g,p],i)=>`<span class="chip ${['pink','blue','plum','pink','blue'][i]}" style="font-size:${12+p*.6}px;transform:rotate(${[-4,3,-2,5,-3][i]}deg)">${g} ${p}%</span>`).join('');
+</script>
+</body></html>
