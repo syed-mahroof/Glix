@@ -18,6 +18,8 @@ jest.mock('../lib/useEditionFont', () => ({ useEditionFont: () => true }));
 import MixtapeEdition from '../components/endCredits/mixtape/MixtapeEdition';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
+import { watcherType } from '../lib/endCredits';
+import type { TheaterYear } from '../store/listsStore';
 import type { YearReview } from '../store/watchStore';
 
 beforeEach(() => {
@@ -27,12 +29,12 @@ beforeEach(() => {
 });
 afterEach(() => { mockReduce = false; jest.restoreAllMocks(); });
 
-const mount = async (review: YearReview, look: 0 | 1 | 2 = 0) => {
-  await render(<MixtapeEdition review={review} year={2028} vol={1} look={look} tint="#3a6ea5" onClose={() => {}} onBreakdown={() => {}} />);
+const mount = async (review: YearReview, look: 0 | 1 | 2 = 0, theater?: TheaterYear) => {
+  await render(<MixtapeEdition review={review} theater={theater} year={2028} vol={1} look={look} tint="#3a6ea5" onClose={() => {}} onBreakdown={() => {}} />);
   await act(async () => {});
 };
 const next = async (k = 1) => {
-  for (let i = 0; i < k; i++) await act(async () => { fireEvent.press(screen.getByLabelText('Next card', { includeHiddenElements: true })); });
+  for (let i = 0; i < k; i++) await act(async () => { fireEvent.press(screen.getAllByLabelText('Next card', { includeHiddenElements: true })[0]); });
 };
 const hidden = { includeHiddenElements: true };
 
@@ -97,5 +99,68 @@ describe('small screen (375 x 667)', () => {
     const st = StyleSheet.flatten(n.props.style);
     expect(st.bottom).toBeGreaterThan(0);
     expect(st.top).toBeUndefined();
+  });
+});
+
+describe('Side B cards', () => {
+  const film = (i: number, minutes: number) => ({ tmdb_id: i, title: `Film ${i}`, poster_path: null, episodes_watched: 0, media_type: 'movie' as const, minutes_watched: minutes, watches: 1, rewatches: 0, first_watched: '2026-09-14', last_watched: '2026-09-14', rating: null });
+  const withFilms: YearReview = { ...SAMPLE_REVIEW, watched_movies: [1, 2, 3, 4, 5, 6].map((i) => film(i, 161)) };
+  const theater = (visits: number, by_month: number[]) => ({ stats: { visits, films: 2, by_month, favorite_weekday: 'Friday' } }) as unknown as TheaterYear;
+  const goTo = async (r: YearReview, kind: string, th?: TheaterYear) => {
+    await mount(r, 0, th);
+    await next(creditCards(r, th?.stats.visits ?? 0).indexOf(kind as any));
+  };
+
+  it('movies: Side B tracklist of 5 and the small line', async () => {
+    await goTo(withFilms, 'movies');
+    expect(screen.getByText('Side B:')).toBeTruthy();
+    expect(screen.getAllByTestId('mx-track', hidden)).toHaveLength(5);
+    expect(screen.getByText('24 films · 52 hours of film')).toBeTruthy();
+  });
+  it('movies: label carries the numbers', async () => {
+    await goTo(withFilms, 'movies');
+    expect(screen.getByLabelText(/^Side B tracklist\. B1 Film 1, 2 h 41 min, watched Sep 14\./)).toBeTruthy();
+  });
+  it('taste: equaliser, shares of the listed genres', async () => {
+    await goTo(SAMPLE_REVIEW, 'taste');
+    expect(screen.getByText('Your taste,')).toBeTruthy();
+    expect(screen.getAllByTestId('mx-seg-on', hidden)).toHaveLength(25); // Drama 65% -> 16, Sci-Fi 35% -> round(35/65*16) = 9
+    expect(screen.getByLabelText(/^Genre levels\. Drama 65%, 40 titles\. Sci-Fi 35%, 22 titles/)).toBeTruthy();
+  });
+  it('rhythm: 24 bars and the prime time', async () => {
+    await goTo(SAMPLE_REVIEW, 'rhythm');
+    expect(screen.getAllByTestId('mx-wave-bar', hidden)).toHaveLength(24);
+    expect(screen.getAllByText('8 pm', hidden).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Hours of the day. Busiest 8 pm, 52 plays.')).toBeTruthy();
+  });
+  it('type: cassette with the title and blurb', async () => {
+    await goTo(SAMPLE_REVIEW, 'type');
+    const w = watcherType(SAMPLE_REVIEW);
+    expect(screen.getByText('Your tape')).toBeTruthy();
+    expect(screen.getByText(w.title)).toBeTruthy();
+    expect(screen.getByText(w.blurb)).toBeTruthy();
+  });
+  it('bigScreen: 12 meter columns and a singular visit', async () => {
+    await goTo(SAMPLE_REVIEW, 'bigScreen', theater(1, [0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1]));
+    expect(screen.getAllByText(/^[JFMASOND]$/, hidden)).toHaveLength(12);
+    expect(screen.getByText(/^1 cinema visit · 2 films · Favourite night: Friday$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Cinema trips by month\. Oct 3 trips\. Dec 1 trip/)).toBeTruthy();
+  });
+  it('bigScreen: falls back to the plain card when every month is zero', async () => {
+    await goTo(SAMPLE_REVIEW, 'bigScreen', theater(2, new Array(12).fill(0)));
+    expect(screen.getByText('Seats in')).toBeTruthy();
+  });
+  it('rhythm and taste fall back to Plain without data', async () => {
+    const r = { ...SAMPLE_REVIEW, hour_counts: undefined, top_genres: [] } as YearReview;
+    await mount(r);
+    for (let i = 0; i < creditCards(r, 0).indexOf('rhythm'); i++) await next();
+    expect(screen.getByText('active days.')).toBeTruthy();
+    expect(screen.queryAllByTestId('mx-wave-bar', hidden)).toHaveLength(0);
+  });
+  it('deck: Pause on the first card, gone on the finale', async () => {
+    await mount(SAMPLE_REVIEW);
+    expect(screen.getByLabelText('Pause')).toBeTruthy();
+    await next(creditCards(SAMPLE_REVIEW, 0).length - 1);
+    expect(screen.queryByLabelText('Pause')).toBeNull();
   });
 });

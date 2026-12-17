@@ -10,7 +10,7 @@ import { overlayAlphaForWhite } from '../../../lib/endCreditsTint';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview, YearReviewTitle } from '../../../store/watchStore';
 import { MixtapeFinale } from './MixtapeFinale';
-import { Poster } from './mixtapeCharts';
+import { Cassette, Meter, Poster, Tracks, Wave } from './mixtapeCharts';
 import { Blobs, Burst, Deco, display, Drop, Fade, Ln, Pop, Rows, SlideIn, Tape, useMx } from './mixtapeUi';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -25,10 +25,15 @@ function Small({ text, delay, color, style }: { text: string; delay: number; col
   const mx = useMx();
   return <Fade delay={delay} style={style}><Text style={[styles.small, { color: color ?? mx.block.ink }]}>{text}</Text></Fade>;
 }
+/** Chart block under the two-line Head (44 pt lines). */
+function Chart({ children }: { children: React.ReactNode }) {
+  const { top } = useSafeAreaInsets();
+  return <View style={[styles.head, { top: top + 169 }]}>{children}</View>;
+}
 /** Bottom-anchored stack: safe-area inset plus a gutter, never a fixed top. */
 export function Stack({ children, style }: { children: React.ReactNode; style?: object }) {
   const { bottom } = useSafeAreaInsets();
-  return <View style={[styles.stack, { bottom: bottom + 48 }, style]}>{children}</View>;
+  return <View style={[styles.stack, { bottom: bottom + 104 }, style]}>{children}</View>;
 }
 export function Head({ lines, delay = 100 }: { lines: string[]; delay?: number }) {
   const { top } = useSafeAreaInsets();
@@ -143,33 +148,99 @@ function Plain({ head, big, word, small, size = 120, decor }: { head: string[]; 
   );
 }
 
+const lenWords = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+
+function Movies({ r }: CardProps) {
+  const rows = (r.top_movies?.length ? r.top_movies : r.watched_movies ?? []).slice(0, 5)
+    .map((t) => ({ title: t.title, poster: t.poster_path, minutes: t.minutes_watched, date: day(t.first_watched) }));
+  const n = r.movies_watched ?? 0, h = Math.round(r.movie_hours ?? 0);
+  if (!rows.length) return <Plain decor="blobs" head={['You also', 'hit play on']} big={String(n)} word={n === 1 ? 'film.' : 'films.'} small={[`${plural(h, 'hour')} of film.`]} />;
+  const label = `Side B tracklist. ${rows.map((t, i) => `B${i + 1} ${t.title}${t.minutes > 0 ? `, ${lenWords(t.minutes)}` : ''}${t.date ? `, watched ${t.date}` : ''}.`).join(' ')}`;
+  return (
+    <>
+      <Fill />
+      <Head lines={['Side B:', 'the films.']} />
+      <Chart><Tracks rows={rows} label={label} /></Chart>
+      <Stack><Small delay={1200} text={`${plural(n, 'film')} · ${plural(h, 'hour')} of film`} /></Stack>
+    </>
+  );
+}
+
+function BigScreen({ theater }: CardProps) {
+  const st = theater?.stats, m = st?.by_month ?? [], v = st?.visits ?? 0, films = st?.films ?? 0;
+  if (!m.some((n) => n > 0)) return <Plain decor="burst" head={['Seats in', 'the dark.']} big={String(v)} word={v === 1 ? 'cinema visit.' : 'cinema visits.'} small={[plural(films, 'film') + ' on the big screen.']} />;
+  const cols = MONTHS.map((mon, i) => ({ label: 'JFMAMJJASOND'[i], value: m[i] ?? 0, note: `${mon} · ${plural(m[i] ?? 0, 'trip')}` }));
+  const label = `Cinema trips by month. ${cols.filter((c) => c.value > 0).map((c) => `${c.note.replace(' · ', ' ')}.`).join(' ')}`;
+  return (
+    <>
+      <Fill />
+      <Head lines={['Live at', 'the cinema.']} />
+      <Chart><Meter cols={cols} unit="" label={label} /></Chart>
+      <Stack><Small delay={1200} text={`${plural(v, 'cinema visit')} · ${plural(films, 'film')}${st?.favorite_weekday ? ` · Favourite night: ${st.favorite_weekday}` : ''}`} /></Stack>
+    </>
+  );
+}
+
+function Taste({ r }: CardProps) {
+  const g = r.top_genres.slice(0, 5), sum = g.reduce((a, x) => a + x.count, 0);
+  if (!sum) return <Plain decor="blobs" head={['Your taste', 'ran on']} big={r.favorite_genre ?? 'Everything'} size={72} small={[]} />;
+  const cols = g.map((x) => {
+    const pct = Math.round((x.count / sum) * 100);
+    return { label: x.genre, value: pct, note: `${x.genre} · ${pct}% · ${plural(x.count, 'title')}`, text: `${x.genre} ${pct}%`, count: x.count };
+  });
+  const label = `Genre levels. ${cols.map((c) => `${c.text}, ${plural(c.count, 'title')}.`).join(' ')}`;
+  return (
+    <>
+      <Fill />
+      <Head lines={['Your taste,', 'turned up.']} />
+      <Chart><Meter cols={cols} unit="%" label={label} /></Chart>
+      <Stack><Small delay={1200} text={cols.slice(0, 3).map((c) => c.text).join(' · ')} /></Stack>
+    </>
+  );
+}
+
+function Rhythm({ r }: CardProps) {
+  const { block } = useMx();
+  const t = primeTime(r.hour_counts);
+  const small = [r.longest_streak > 1 ? `${r.longest_streak}-day streak` : null, plural(r.active_days ?? 0, 'active day'), r.biggest_month ? `Biggest month: ${r.biggest_month}` : null].filter((s): s is string => !!s);
+  if (!t) return <Plain decor="burst" head={['You hit play', 'on']} big={String(r.active_days ?? 0)} word={r.active_days === 1 ? 'active day.' : 'active days.'} small={small.filter((s) => !s.endsWith('active day') && !s.endsWith('active days'))} />;
+  const hours = r.hour_counts as number[];
+  return (
+    <>
+      <Fill />
+      <Head lines={['You hit play', 'most around']} />
+      <Chart>
+        <Ln text={t} size={84} color={block.hot === block.ink ? block.ink : block.hot} delay={450} fit />
+        <View style={{ marginTop: 14 }}><Wave values={hours} label={`Hours of the day. Busiest ${t}, ${plural(Math.max(...hours), 'play')}.`} /></View>
+      </Chart>
+      <Stack>{small.map((s, i) => <Small key={s} delay={1200 + i * 150} style={{ marginTop: i ? 4 : 0 }} text={s} />)}</Stack>
+    </>
+  );
+}
+
+function Type({ r }: CardProps) {
+  const w = watcherType(r);
+  return (
+    <>
+      <Fill />
+      <Head lines={['Your tape', 'is labelled']} />
+      <Chart><Cassette title={w.title} blurb={w.blurb} year={r.year} facts={w.facts} /></Chart>
+    </>
+  );
+}
+
 export function MixtapeCard({ kind, ...p }: { kind: CreditCard } & CardProps) {
-  const { r, theater } = p;
   switch (kind) {
     case 'intro': return <Intro {...p} />;
     case 'time': return <Time {...p} />;
     case 'topShow': return <TopShow {...p} />;
     case 'topShows': return <TopShows {...p} />;
     case 'finale': return <MixtapeFinale {...p} />;
-    case 'movies': return <Plain decor="blobs" head={['You also', 'hit play on']} big={String(r.movies_watched ?? 0)} word={(r.movies_watched ?? 0) === 1 ? 'film.' : 'films.'} small={[`${Math.round(r.movie_hours ?? 0)} hours of film.`]} />;
-    case 'bigScreen': {
-      const v = theater?.stats?.visits ?? 0;
-      return <Plain decor="burst" head={['Seats in', 'the dark.']} big={String(v)} word={v === 1 ? 'cinema visit.' : 'cinema visits.'} small={[plural(theater?.stats?.films ?? 0, 'film') + ' on the big screen.']} />;
-    }
-    case 'taste': {
-      const total = Math.max(1, r.top_genres.reduce((a, x) => a + x.count, 0)), g = r.top_genres.slice(0, 3);
-      return <Plain decor="blobs" head={['Your taste', 'ran on']} big={g[0]?.genre ?? r.favorite_genre ?? 'Everything'} size={72}
-        small={[g.map((x) => `${x.genre} ${Math.round((x.count / total) * 100)}%`).join(' · ')].filter(Boolean)} />;
-    }
-    case 'rhythm': {
-      const t = primeTime(r.hour_counts);
-      return <Plain decor="burst" head={['You hit play', t ? 'most around' : 'on']} big={t ?? String(r.active_days ?? 0)} word={t ? 'prime time.' : r.active_days === 1 ? 'active day.' : 'active days.'} size={t ? 96 : 120}
-        small={[r.longest_streak > 1 ? `${r.longest_streak}-day streak` : null, t ? plural(r.active_days ?? 0, 'active day') : null, r.biggest_month ? `Biggest month: ${r.biggest_month}` : null].filter((s): s is string => !!s)} />;
-    }
-    case 'type': {
-      const w = watcherType(r);
-      return <Plain decor="blobs" head={['You are']} big={w.title} size={56} small={[w.blurb, ...w.facts]} />;
-    }
+    case 'movies': return <Movies {...p} />;
+    case 'bigScreen': return <BigScreen {...p} />;
+    case 'taste': return <Taste {...p} />;
+    case 'rhythm': return <Rhythm {...p} />;
+    case 'type': return <Type {...p} />;
   }
 }
 

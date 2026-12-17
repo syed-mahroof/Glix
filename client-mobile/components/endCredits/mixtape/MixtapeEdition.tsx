@@ -22,14 +22,15 @@ export default function MixtapeEdition({ review: r, theater, year, vol, look, ti
   const font = useEditionFont('mixtape') ? 'ArchivoBlack-Regular' : undefined;
   const { reduceMotion } = useEndCreditsEnv();
   const [index, setIndex] = useState(0);
+  const [hold, setHold] = useState<{ x: number; y: number } | null>(null);
   const share = useMixtapeShare(year);
   if (!cards.length) return null;
   const ink = cards[index] === 'topShow' ? '#fff' : blockFor(look, cards[index]).ink;
   return (
     <View style={styles.root}>
-      <TapStoryShell cards={cards} labelFor={(k) => cardLabel(k, r, theater)} onIndexChange={setIndex}
-        renderCard={(kind, _i, active) => (
-          <MxCtx.Provider value={{ active, reduce: reduceMotion, look, font, block: blockFor(look, kind) }}>
+      <TapStoryShell cards={cards} labelFor={(k) => cardLabel(k, r, theater)} onIndexChange={setIndex} onHold={setHold} deck
+        renderCard={(kind, _i, active, playing = false) => (
+          <MxCtx.Provider value={{ active, reduce: reduceMotion, look, font, block: blockFor(look, kind), hold: active ? hold : null, playing }}>
             <Reveal><MixtapeCard kind={kind} r={r} theater={theater} onBreakdown={onBreakdown} onShare={share.share} tint={tint} sharing={share.capturing} /></Reveal>
           </MxCtx.Provider>
         )} />
