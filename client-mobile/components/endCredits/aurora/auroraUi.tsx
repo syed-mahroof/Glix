@@ -40,13 +40,13 @@ export const Deco = ({ children, style }: { children?: React.ReactNode; style?: 
   <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, style]}>{children}</View>
 );
 
-/** A soft light: a radial fade, so no blur filter is needed. */
-export function Light({ color, size = 300, style }: { color: string; size?: number; style?: StyleProp<ViewStyle> }) {
+/** A soft light: a radial fade (an ellipse when `w` x `h` differ), so no blur filter is needed. */
+export function Light({ color, size = 300, w = size, h = size, style }: { color: string; size?: number; w?: number; h?: number; style?: StyleProp<ViewStyle> }) {
   return (
-    <View style={[{ position: 'absolute', width: size, height: size }, style]}>
-      <Svg width={size} height={size}>
+    <View style={[{ position: 'absolute', width: w, height: h }, style]}>
+      <Svg width={w} height={h}>
         <Defs><RadialGradient id={`g${color.slice(1)}`} cx="50%" cy="50%" r="50%"><Stop offset="0" stopColor={color} stopOpacity={0.75} /><Stop offset="1" stopColor={color} stopOpacity={0} /></RadialGradient></Defs>
-        <Rect width={size} height={size} fill={`url(#g${color.slice(1)})`} />
+        <Rect width={w} height={h} fill={`url(#g${color.slice(1)})`} />
       </Svg>
     </View>
   );
@@ -76,7 +76,9 @@ export function Sky({ look, tint, still }: { look: Look; tint: string; still?: b
   const on = useScreenActive() && !reduceMotion && !still;
   const vs = [useDrift(DRIFT[0][3], on), useDrift(DRIFT[1][3], on), useDrift(DRIFT[2][3], on), useDrift(DRIFT[3][3], on)];
   const colors = [tint, ...pal.lights];
-  const at: ViewStyle[] = [{ left: -90, top: -60 }, { right: -120, top: 180 }, { left: -60, bottom: -80 }, { right: -80, bottom: -120 }];
+  // Tall, tilted ellipses (height about 1.6x width) that overlap into curtains: [w, h, rotation].
+  const shape = [[260, 420, '-14deg'], [240, 390, '10deg'], [280, 450, '8deg'], [220, 350, '-9deg']] as const;
+  const at: ViewStyle[] = [{ left: -70, top: -70 }, { right: -90, top: 120 }, { left: -40, bottom: -110 }, { right: -50, bottom: -130 }];
   return (
     <Deco style={{ backgroundColor: pal.bg, overflow: 'hidden', opacity: look === 2 ? 0.7 : 1 }}>
       {look === 1 ? (
@@ -86,8 +88,8 @@ export function Sky({ look, tint, still }: { look: Look; tint: string; still?: b
         </>
       ) : null}
       {colors.map((c, i) => (
-        <View key={i} testID={`au-light-${i}`} style={[{ position: 'absolute', width: i === 3 ? 240 : 300, height: i === 3 ? 240 : 300 }, at[i]]}>
-          <Drifter i={i} v={vs[i]}><Light color={c} size={i === 3 ? 240 : 300} style={{ left: 0, top: 0 }} /></Drifter>
+        <View key={i} testID={`au-light-${i}`} style={[{ position: 'absolute', width: shape[i][0], height: shape[i][1], transform: [{ rotate: shape[i][2] }] }, at[i]]}>
+          <Drifter i={i} v={vs[i]}><Light color={c} w={shape[i][0]} h={shape[i][1]} style={{ left: 0, top: 0 }} /></Drifter>
         </View>
       ))}
     </Deco>
