@@ -46,16 +46,19 @@ export function useHoldPick(count: number, axis: 'x' | 'y') {
 }
 
 /** Dark bubble above its parent item; the parent must be positioned (every View is). */
-export function Bubble({ text }: { text: string }) {
+export function Bubble({ text, edge = 'center' }: { text: string; edge?: 'start' | 'center' | 'end' }) {
   const { block } = useMx();
+  const pin = edge === 'start' ? { left: 0, alignItems: 'flex-start' as const } : edge === 'end' ? { right: 0, alignItems: 'flex-end' as const } : styles.bubbleMid;
   return (
-    <View {...HIDE} pointerEvents="none" style={styles.bubbleBox}>
+    <View {...HIDE} pointerEvents="none" style={[styles.bubbleBox, pin]}>
       <Text style={[styles.bubble, { borderColor: block.hot }]}>{text}</Text>
     </View>
   );
 }
 
-const hmm = (min: number) => (min > 0 ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}` : '');
+const edgeOf = (i: number, n: number) => (i < n / 3 ? 'start' : i >= (2 * n) / 3 ? 'end' : 'center');
+
+const hmm =(min: number) => (min > 0 ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}` : '');
 
 export interface TrackRow { title: string; poster: string | null; minutes: number; date: string | null }
 /** Numbered tracks B1..: poster, title, length (h:mm). */
@@ -103,7 +106,7 @@ export function Meter({ cols, label, unit }: { cols: { label: string; value: num
             </View>
             <Text style={[display(font, 15), { color: block.ink, marginTop: 6 }]}>{c.value}{unit}</Text>
             <Text numberOfLines={1} style={[styles.tick, { color: block.ink }]}>{c.label}</Text>
-            {picked === i ? <Bubble text={c.note} /> : null}
+            {picked === i ? <Bubble edge={edgeOf(i, cols.length)} text={c.note} /> : null}
           </View>
         );
       })}
@@ -125,7 +128,7 @@ export function Wave({ values, label }: { values: number[]; label: string }) {
             <View key={i} ref={refs[i]} testID="mx-wave-bar" style={{ flex: 1, justifyContent: 'center' }}>
               <View testID={i === peak ? 'mx-wave-peak' : undefined}
                 style={{ height: Math.max(3, (v / max) * WAVE_H), borderRadius: 2, backgroundColor: i === peak ? block.hot : block.ink, opacity: i === peak ? 1 : 0.55 }} />
-              {picked === i ? <Bubble text={`${hourLabel(i)} · ${v} ${v === 1 ? 'play' : 'plays'}`} /> : null}
+              {picked === i ? <Bubble edge={edgeOf(i, values.length)} text={`${hourLabel(i)} · ${v} ${v === 1 ? 'play' : 'plays'}`} /> : null}
             </View>
           ))}
         </View>
@@ -150,7 +153,7 @@ function Reel({ side }: { side: 'left' | 'right' }) {
   return <Animated.View style={[styles.reel, { [side]: 30, borderColor: block.ink }, st]} />;
 }
 
-/** The finale tape: outline, white label with the title, two dotted reels, and the facts below. */
+/** The type card's tape: outline, white label with the title, two dotted reels, and the facts below. */
 export function Cassette({ title, blurb, year, facts }: { title: string; blurb: string; year: number; facts: string[] }) {
   const { block, font } = useMx();
   const codes = ['A1', 'A2', 'B1'];
@@ -172,7 +175,8 @@ export function Cassette({ title, blurb, year, facts }: { title: string; blurb: 
 }
 
 const styles = StyleSheet.create({
-  bubbleBox: { position: 'absolute', bottom: '100%', left: '50%', width: 220, marginLeft: -110, alignItems: 'center', marginBottom: 4 },
+  bubbleBox: { position: 'absolute', bottom: '100%', width: 220, marginBottom: 4 },
+  bubbleMid: { left: '50%', marginLeft: -110, alignItems: 'center' },
   bubble: { backgroundColor: '#111', borderWidth: 2, borderRadius: 10, overflow: 'hidden', paddingHorizontal: 10, paddingVertical: 5, color: '#fff', fontSize: 13, fontWeight: '700', textAlign: 'center' },
   track: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, borderBottomWidth: 2 },
   code: { width: 26, fontSize: 12, fontWeight: '800' },

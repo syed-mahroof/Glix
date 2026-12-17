@@ -1,4 +1,5 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
 let mockH = 667;
@@ -10,7 +11,7 @@ jest.mock('expo-blur', () => ({ BlurView: require('react-native').View }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-image', () => ({ Image: require('react-native').View }));
 
-import { Cassette, Meter, Tracks, Wave, nearest } from '../components/endCredits/mixtape/mixtapeCharts';
+import { Bubble, Cassette, Meter, Tracks, Wave, nearest } from '../components/endCredits/mixtape/mixtapeCharts';
 import { MxCtx, blockFor } from '../components/endCredits/mixtape/mixtapeUi';
 import { SAMPLE_REVIEW } from '../fixtures/endCreditsSample';
 
@@ -27,6 +28,20 @@ describe('nearest', () => {
     expect(nearest(rects, { x: 0, y: 49 }, 'y')).toBe(1);
   });
   it('empty list is -1', () => expect(nearest([], { x: 1, y: 1 }, 'x')).toBe(-1));
+});
+
+describe('Bubble', () => {
+  const box = () => StyleSheet.flatten(screen.getByText('x', hidden).parent!.props.style);
+  it('end pins right', async () => {
+    await render(wrap(<Bubble text="x" edge="end" />));
+    expect(box().right).toBe(0);
+    expect(box().left).toBeUndefined();
+  });
+  it('start pins left', async () => {
+    await render(wrap(<Bubble text="x" edge="start" />));
+    expect(box().left).toBe(0);
+    expect(box().right).toBeUndefined();
+  });
 });
 
 describe('Meter', () => {
