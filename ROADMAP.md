@@ -1,5 +1,38 @@
 # Glix — Roadmap & Feature Checklist
 
+## 2026-12-18 — Aurora: "Light as data" redesign (no device build)
+
+**What changed.** The user found Aurora's cards too plain: a small label, one big word, a few text lines. Aurora (2032) now draws each card's numbers in light. Spec: `docs/superpowers/specs/2026-12-17-aurora-light-as-data-design.md`. Plan: `docs/superpowers/plans/2026-12-17-aurora-light-as-data.md`. Mockup: `docs/prototypes/2026-12-17-aurora-directions.html` (direction A).
+- Hours: the number counts up, then one glowing bar per month, with the peak month called out ("Oct glowed brightest: 58 h").
+- #1 show: a soft halo in the poster tint.
+- Top 5: a fan of up to 3 posters, plus a ranked list with a bar of light per show, sized by hours (episodes when there are no minutes).
+- Films: a ranked list with poster thumbs.
+- Big screen: bars for trips by month.
+- Taste: concentric genre rings, with "% of your top genres".
+- Rhythm: 24 hour bars plus streak, active days and biggest month.
+- Sky: the four lights are now tall, tilted ellipses that overlap like curtains.
+- Unchanged: intro, type, finale, share image, ScrollShell, `creditCards()`.
+- Any card whose data is missing or all zero falls back to its old content.
+- Each chart is one screen-reader element with a sentence label.
+- Under Reduce Motion, charts show their final state.
+- Below 740 pt window height, ranked titles keep to one line and the fan shrinks. Without this, five two-line titles overflowed a 360×640 phone.
+
+**Files.**
+- New: `client-mobile/components/endCredits/aurora/auroraCharts.tsx` (Ribbon, LightBar, CountUp, Ranked, Rings, monthHours, rankRows, genreShares, peakIndex) and `__tests__/auroraCharts.test.tsx`.
+- Changed: `aurora/AuroraCards.tsx`, `aurora/auroraUi.tsx` (Light w/h, Sky shapes), `__tests__/auroraEdition.test.tsx`. The Aurora suite's time limit is now 15 s: walking all cards takes ~2 s alone and a busy parallel run passed the 5 s default.
+
+**Verification.**
+- `npm run typecheck` is clean. `npx jest` passes 83 suites / 491 tests.
+- New tests fail→pass: one active day is singular, and the short screen keeps titles to one line.
+- Web export in the browser pane (temporary QA route, deleted, not committed) at 390×844, 360×640 and 430×932, across Northern, Dusk, Prism and worst-case data:
+  - every card ends above the dots gutter; for example the top 5 at 360×640 ends at 564 of 640;
+  - no undefined/NaN text;
+  - the cut-off hour labels ("1…", "6…") were found and fixed.
+
+**Not verified.**
+- Frame rate on this pass: the pane was hidden and the browser throttled it.
+- Anything on a real phone: the Android glow look, VoiceOver/TalkBack reading the chart labels, the largest font size, and real poster images (sample data has none).
+
 ## 2026-12-12 — End Credits editions: smoothness, scrolling and overlap pass (no device build)
 
 - What: ran all 6 editions × 3 looks as an optimised web export and fixed what it showed.
