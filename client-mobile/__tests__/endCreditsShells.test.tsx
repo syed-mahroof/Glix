@@ -204,3 +204,63 @@ it('Mixtape decor stays between the headline and the stack on every phone', () =
     expect(cy + 171 * k).toBeLessThanOrEqual(H - bottom - 300); // over the tallest stack
   }
 });
+
+describe('TapStoryShell hold and deck', () => {
+  const zones = () => screen.getByTestId('story-zones', { includeHiddenElements: true });
+  const zone = () => screen.getByLabelText('Next card', { includeHiddenElements: true });
+  const press = (label: string) => act(async () => { fireEvent.press(screen.getByLabelText(label)); });
+  const ms = (n: number) => act(async () => { jest.advanceTimersByTime(n); });
+  const lastIndex = (cb: jest.Mock) => (cb.mock.calls.length ? cb.mock.calls[cb.mock.calls.length - 1][0] : 0);
+
+  it('hold reports points and null, and does not step', async () => {
+    const onHold = jest.fn();
+    const cb = await mount(shells[0][1], { cardMs: 1000, onHold });
+    await act(async () => { fireEvent(zone(), 'longPress'); });
+    await act(async () => { fireEvent(zones(), 'touchMove', { nativeEvent: { pageX: 10, pageY: 20 } }); });
+    expect(onHold).toHaveBeenLastCalledWith({ x: 10, y: 20 });
+    await act(async () => { fireEvent(zones(), 'touchEnd'); });
+    expect(onHold).toHaveBeenLastCalledWith(null);
+    expect(lastIndex(cb)).toBe(0);
+  });
+  it('a plain tap still steps and never calls onHold', async () => {
+    const onHold = jest.fn();
+    const cb = await mount(shells[0][1], { cardMs: 1000, onHold });
+    await act(async () => { fireEvent(zone(), 'press'); });
+    expect(cb).toHaveBeenLastCalledWith(1);
+    expect(onHold).not.toHaveBeenCalled();
+  });
+  it('deck pause stops auto-advance and survives skipping', async () => {
+    const cb = await mount(shells[0][1], { cardMs: 1000, deck: true });
+    await press('Pause');
+    await ms(2000);
+    expect(cb).not.toHaveBeenCalled();
+    await press('Next card');
+    expect(cb).toHaveBeenLastCalledWith(1);
+    await ms(2000);
+    expect(lastIndex(cb)).toBe(1);
+    await press('Play');
+    await ms(1000);
+    expect(cb).toHaveBeenLastCalledWith(2);
+  });
+  it('deck is hidden on the last card', async () => {
+    const cb = await mount(shells[0][1], { cardMs: 1000, deck: true });
+    await press('Next card');
+    await press('Next card');
+    expect(lastIndex(cb)).toBe(2);
+    expect(screen.queryByLabelText('Pause')).toBeNull();
+  });
+  it('deck is hidden with a screen reader', async () => {
+    srInitial = true;
+    await mount(shells[0][1], { cardMs: 1000, deck: true });
+    expect(screen.queryByLabelText('Pause')).toBeNull();
+  });
+  it('renderCard gets playing', async () => {
+    const seen: [number, boolean | undefined][] = [];
+    const rc = (_k: CreditCard, i: number, _a: boolean, playing?: boolean) => { seen.push([i, playing]); return <Text>{`c${i}`}</Text>; };
+    await mount(shells[0][1], { cardMs: 1000, deck: true, renderCard: rc });
+    expect(seen[seen.length - 1]).toEqual([1, false]);
+    expect(seen.some(([i, p]) => i === 0 && p === true)).toBe(true);
+    await press('Pause');
+    expect(seen.filter(([i]) => i === 0).pop()![1]).toBe(false);
+  });
+});
