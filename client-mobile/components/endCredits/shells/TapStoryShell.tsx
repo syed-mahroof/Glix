@@ -57,7 +57,7 @@ export default function TapStoryShell({ cards, renderCard, labelFor, interactive
 
   const zone = (delta: number, label: string, flex: number) => (
     <Pressable style={{ flex }} accessibilityRole="button" accessibilityLabel={label} delayLongPress={220}
-      onLongPress={() => { held.current = true; setPaused(true); }}
+      onLongPress={(e) => { held.current = true; setPaused(true); onHold?.({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }); }}
       onPressOut={onHold ? undefined : () => { if (held.current) { held.current = false; setPaused(false); } }}
       onPress={() => go(delta)} />
   );
@@ -104,8 +104,8 @@ export default function TapStoryShell({ cards, renderCard, labelFor, interactive
 const styles = StyleSheet.create({
   root: { flex: 1 },
   zones: { ...StyleSheet.absoluteFillObject, flexDirection: 'row' },
-  deck: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', gap: 12, zIndex: 2 },
-  deckBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  deckGlyph: { color: '#fff', fontSize: 18 },
+  deck: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', gap: 10, zIndex: 2, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  deckBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  deckGlyph: { color: '#111', fontSize: 16, fontWeight: '900' },
   bars: { position: 'absolute', left: 0, right: 0, zIndex: 2 },
 });

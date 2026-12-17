@@ -215,12 +215,18 @@ describe('TapStoryShell hold and deck', () => {
   it('hold reports points and null, and does not step', async () => {
     const onHold = jest.fn();
     const cb = await mount(shells[0][1], { cardMs: 1000, onHold });
-    await act(async () => { fireEvent(zone(), 'longPress'); });
+    await act(async () => { fireEvent(zone(), 'longPress', { nativeEvent: { pageX: 1, pageY: 2 } }); });
     await act(async () => { fireEvent(zones(), 'touchMove', { nativeEvent: { pageX: 10, pageY: 20 } }); });
     expect(onHold).toHaveBeenLastCalledWith({ x: 10, y: 20 });
     await act(async () => { fireEvent(zones(), 'touchEnd'); });
     expect(onHold).toHaveBeenLastCalledWith(null);
     expect(lastIndex(cb)).toBe(0);
+  });
+  it('a hold reports its first point before any move', async () => {
+    const onHold = jest.fn();
+    await mount(shells[0][1], { cardMs: 1000, onHold });
+    await act(async () => { fireEvent(zone(), 'longPress', { nativeEvent: { pageX: 5, pageY: 6 } }); });
+    expect(onHold).toHaveBeenCalledWith({ x: 5, y: 6 });
   });
   it('a plain tap still steps and never calls onHold', async () => {
     const onHold = jest.fn();
