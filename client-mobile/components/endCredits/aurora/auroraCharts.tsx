@@ -2,10 +2,16 @@
 // Everything animates transform/opacity on the UI thread once per activation (instant under Reduce Motion).
 // Each chart is one labelled element for screen readers; its bars and rings are hidden from them.
 import React, { useEffect, useState } from 'react';
+import { Image } from 'expo-image';
 import { Text, View } from 'react-native';
-import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
-import { useAu } from './auroraUi';
+import Svg, { Circle } from 'react-native-svg';
+
+import type { TopShow, YearReview, YearReviewTitle } from '../../../store/watchStore';
+import { Glass, useAu } from './auroraUi';
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 /** 0 -> 1 once the card is active (instant under Reduce Motion). */
 function useGrow(delay: number, ms: number) {
@@ -96,5 +102,83 @@ export function CountUp({ value, size, style }: { value: number; size: number; s
     <Text testID="au-count" accessibilityLabel={final} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={[{ fontSize: size, fontWeight: '200', color: pal.ink }, style]}>
       {(reduce ? value : n).toLocaleString('en-US')}
     </Text>
+  );
+}
+
+/** 12 monthly hours by `month` (1-12), or null when `months` is missing or all zero. */
+export function monthHours(r: YearReview): number[] | null {
+  if (!r.months?.length) return null;
+  const out = Array<number>(12).fill(0);
+  for (const m of r.months) if (m.month >= 1 && m.month <= 12) out[m.month - 1] = ((m.series_minutes || 0) + (m.movie_minutes || 0)) / 60;
+  return out.some((x) => x > 0) ? out : null;
+}
+
+/** Minutes (matched by tmdb_id in `pool`) as "{h} h"; no match falls back to episodes as "{n} ep". */
+export function rankRows(titles: (TopShow | YearReviewTitle)[], pool: YearReviewTitle[], max: number) {
+  return titles.slice(0, max).map((t) => {
+    const hit = pool.find((p) => p.tmdb_id === t.tmdb_id);
+    return hit
+      ? { id: t.tmdb_id, title: t.title, poster: t.poster_path, value: hit.minutes_watched, text: `${Math.round(hit.minutes_watched / 60)} h` }
+      : { id: t.tmdb_id, title: t.title, poster: t.poster_path, value: t.episodes_watched, text: `${t.episodes_watched} ep` };
+  });
+}
+
+/** First 5 genres, each as a rounded share of those 5. */
+export function genreShares(g: { genre: string; count: number }[]) {
+  const top = g.slice(0, 5), sum = top.reduce((a, x) => a + x.count, 0);
+  return sum > 0 ? top.map((x) => ({ genre: x.genre, pct: Math.round((x.count / sum) * 100) })) : [];
+}
+
+/** Glass list rows: rank, optional poster thumb, title (2 lines), a light bar and the figure. #1 is lit. */
+export function Ranked({ rows, thumbs }: { rows: ReturnType<typeof rankRows>; thumbs?: boolean }) {
+  const { pal } = useAu();
+  const top = rows[0]?.value || 1;
+  return (
+    <Glass style={{ paddingVertical: 14, gap: 12 }}>
+      {rows.map((x, i) => (
+        <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Text style={{ width: 18, fontSize: 14, fontWeight: '600', color: pal.ink, opacity: 0.7 }}>{i + 1}</Text>
+          {thumbs ? <View style={{ width: 28, height: 42, borderRadius: 5, overflow: 'hidden', backgroundColor: pal.lights[0] }}>{x.poster ? <Image source={{ uri: `https://image.tmdb.org/t/p/w92${x.poster}` }} style={{ flex: 1 }} contentFit="cover" cachePolicy="memory-disk" /> : null}</View> : null}
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text numberOfLines={2} style={{ fontSize: 15, fontWeight: '600', color: pal.ink }}>{x.title}</Text>
+            <LightBar share={x.value / top} peak={i === 0} />
+          </View>
+          <Text numberOfLines={1} style={{ minWidth: 44, textAlign: 'right', fontSize: 14, fontWeight: '600', color: pal.ink, opacity: 0.85 }}>{x.text}</Text>
+        </View>
+      ))}
+    </Glass>
+  );
+}
+
+function RingArc({ r, pct, color, i }: { r: number; pct: number; color: string; i: number }) {
+  const g = useGrow(i * 150, 1500);
+  const c = 2 * Math.PI * r;
+  const props = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - (g.value * pct) / 100) }));
+  return <AnimatedCircle cx={60} cy={60} r={r} fill="none" stroke={color} strokeWidth={8} strokeLinecap="round" strokeDasharray={`${c}`} animatedProps={props} transform="rotate(-90 60 60)" />;
+}
+
+/** Concentric genre rings (arc = share) with a dot / genre / % legend. */
+export function Rings({ shares, label }: { shares: { genre: string; pct: number }[]; label: string }) {
+  const { pal } = useAu();
+  const cols = [pal.accent, pal.accent2, ...pal.lights];
+  const track = pal.ink === '#ffffff' ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
+  return (
+    <View accessible accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+      <View {...HIDE} style={{ width: 120, height: 120 }}>
+        <Svg width={120} height={120} viewBox="0 0 120 120">
+          {shares.map((s, i) => <Circle key={`t${s.genre}`} cx={60} cy={60} r={52 - i * 10} fill="none" stroke={track} strokeWidth={8} />)}
+          {shares.map((s, i) => <RingArc key={s.genre} i={i} r={52 - i * 10} pct={s.pct} color={cols[i]} />)}
+        </Svg>
+      </View>
+      <View {...HIDE} style={{ flex: 1, gap: 8 }}>
+        {shares.map((s, i) => (
+          <View key={s.genre} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: cols[i] }} />
+            <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, color: pal.ink }}>{s.genre}</Text>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: pal.ink, opacity: 0.85 }}>{`${s.pct}%`}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
