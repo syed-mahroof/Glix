@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PressableScale from './PressableScale';
 import ReviewShareImage, { SHARE_H, SHARE_W, type ReviewShareData, type ReviewShareStyle } from './ReviewShareImage';
 import { SegmentedControl } from './SegmentedControl';
+import { postersReady } from './SharePoster';
 import { extractErrorMessage } from '../lib/errors';
 import { usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
@@ -45,6 +46,8 @@ export default function ReviewShareSheet({ visible, data, onClose }: { visible: 
     let uri: string | undefined;
     try {
       if (!await Sharing.isAvailableAsync()) { setError('Sharing is not available on this device.'); return; }
+      await postersReady();
+      if (!ref.current) return; // closed while waiting
       uri = await captureRef(ref, { format: 'png', quality: 1, width: SHARE_W * 3, height: SHARE_H * 3 });
       await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `My review of ${data.title} on GLIX` });
     } catch (err) {

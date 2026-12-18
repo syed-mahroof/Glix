@@ -28,6 +28,7 @@ import { PosterWall, yearPosters } from './EndCreditsBanner';
 import EndCreditsShareImage, { SHARE_H, SHARE_W } from './EndCreditsShareImage';
 import { languageDisplayName } from './LanguageFilterModal';
 import PressableScale from './PressableScale';
+import { postersReady } from './SharePoster';
 import Snackbar from './Snackbar';
 import { creditCards, daysAndHours, primeTime, watcherType, type CreditCard } from '../lib/endCredits';
 import { extractErrorMessage } from '../lib/errors';
@@ -451,6 +452,8 @@ export default function EndCreditsStory({ review: r, theater, onClose, onBreakdo
     let uri: string | undefined;
     try {
       if (!await Sharing.isAvailableAsync()) { setShareError('Sharing is not available on this device.'); return; }
+      await postersReady();
+      if (!shareRef.current) return; // closed while waiting
       uri = await captureRef(shareRef, { format: 'png', quality: 1, width: SHARE_W * 3, height: SHARE_H * 3 });
       await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `My ${r.year} End Credits on GLIX` });
     } catch (err) {

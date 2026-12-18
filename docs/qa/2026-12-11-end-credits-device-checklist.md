@@ -6,6 +6,7 @@ The last page shows the picture itself. For each edition, on an iPhone and on an
 
 - [ ] The picture sits clear of the top labels and of the two buttons, also on a small phone, and the posters load.
 - [ ] "Share" opens the sheet with the same picture, 9:16 and sharp. **On Android check that every poster is there and none is black or missing**; in Terrain, that the mountains are there too.
+- [ ] The same Android check for a shared review (Poster, Card and Ticket) and for the standard End Credits.
 - [ ] Press Share right after opening the last page on a slow connection: it waits (4 s at most) and the posters are in the picture.
 - [ ] In flight mode: titles replace the missing posters, and sharing still works.
 - [ ] "Full breakdown" opens the breakdown; a tap beside the picture still goes back or forward as on the other cards.

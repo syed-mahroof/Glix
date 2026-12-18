@@ -14,6 +14,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { primeTime, watcherType } from '../lib/endCredits';
 import { darkTheme, withAlpha } from '../lib/theme';
 import type { YearReview } from '../store/watchStore';
+import SharePoster from './SharePoster';
 
 export const SHARE_W = 360;
 export const SHARE_H = 640;
@@ -21,8 +22,7 @@ const c = darkTheme.colors;
 const TMDB = 'https://image.tmdb.org/t/p/w500';
 
 function Poster({ path, style }: { path: string | null | undefined; style: object }) {
-  return path ? <Image source={{ uri: `${TMDB}${path}` }} style={[styles.poster, style]} contentFit="cover" cachePolicy="memory-disk" />
-    : <View style={[styles.poster, style]} />;
+  return <View style={[styles.poster, style]}>{path ? <SharePoster uri={`${TMDB}${path}`} style={styles.posterImage} /> : null}</View>;
 }
 
 const EndCreditsShareImage = forwardRef<View, { r: YearReview }>(function EndCreditsShareImage({ r }, ref) {
@@ -105,6 +105,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', justifyContent: 'space-between' },
   eyebrow: { fontSize: 9, fontWeight: '800', letterSpacing: 2.4 },
   poster: { borderRadius: 8, backgroundColor: c.bgElevated },
+  posterImage: { ...StyleSheet.absoluteFillObject, borderRadius: 8 }, // on the image: clipping the box would cut its shadow
   collage: { height: 222, marginTop: 14, alignItems: 'center' },
   leadPoster: { width: 136, height: 204, zIndex: 5, borderWidth: StyleSheet.hairlineWidth, borderColor: withAlpha(c.textPrimary, 0.25), shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 20, shadowOffset: { width: 0, height: 12 } },
   sidePoster: { position: 'absolute', width: 96, height: 144 },

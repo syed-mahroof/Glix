@@ -12,6 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { forwardRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import SharePoster from './SharePoster';
 import StarRatingDisplay from './StarRatingDisplay';
 import { fitNote, verdict } from '../lib/reviewShare';
 import { darkTheme, withAlpha } from '../lib/theme';
@@ -40,8 +41,9 @@ const POSTER = 'https://image.tmdb.org/t/p/w500';
 const BACKDROP = 'https://image.tmdb.org/t/p/w780';
 
 function Art({ path, base, style, blur }: { path: string | null | undefined; base: string; style: object; blur?: number }) {
-  return path ? <Image source={{ uri: `${base}${path}` }} style={style} contentFit="cover" blurRadius={blur} cachePolicy="memory-disk" />
-    : <View style={[style, { backgroundColor: c.bgElevated }]} />;
+  const uri = `${base}${path}`;
+  if (path && blur) return <Image source={{ uri }} style={style} contentFit="cover" blurRadius={blur} cachePolicy="memory-disk" />;
+  return <View style={[style, { backgroundColor: c.bgElevated, overflow: 'hidden' }]}>{path ? <SharePoster key={uri} uri={uri} /> : null}</View>;
 }
 
 function Avatar({ name }: { name: string }) {

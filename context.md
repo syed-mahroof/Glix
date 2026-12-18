@@ -1,5 +1,18 @@
 # Glix Project Context
 
+## 2026-12-19 — Shared pictures: posters no longer at risk of going missing on Android
+
+**What was wrong.** The standard End Credits picture and the review picture (poster, card, ticket) drew their posters with `expo-image`. On Android 8 and newer Glide may hand out hardware bitmaps for those, and `react-native-view-shot` draws into a software canvas, which cannot draw them. Neither picture waited for its posters either. Found by reading the library sources (Glide 4.16 `DecodeJob`, view-shot `ViewShot.java`), not seen on a phone.
+
+**What changed.**
+- New `components/SharePoster.tsx`: React Native's `Image` for artwork in a captured picture, and `postersReady()`, which waits for it (4 s at most). Used by `EndCreditsShareImage`, `ReviewShareImage` and the six editions (`endCredits/shareKit.tsx`, whose own copy is gone).
+- `EndCreditsStory` and `ReviewShareSheet` wait before capturing, and capture nothing if closed while waiting.
+- Blurred backgrounds stay on `expo-image`: blurring makes a plain bitmap. The Year in Review card has no pictures.
+
+**Checks.** New `__tests__/sharePosters.test.tsx`: 6 of 7 red before, all green after. `npm run typecheck` clean; `npx jest` 89 suites, 663 tests, all pass. Both pictures looked at in a browser, with and without posters: same look as before.
+
+**Not verified.** The real capture on an Android phone (in `docs/qa/2026-12-11-end-credits-device-checklist.md`).
+
 ## 2026-12-19 — End Credits: the last page is the picture you share; Night range; new year order; AGENTS.md
 
 **Share pages (all six editions, three looks each).** The last page now shows the exact 360 x 640 picture that "Share" sends, at 1080 x 1920, with the year's posters and up to five top titles. Before, the picture had no poster and named one show at most. Spec: `docs/superpowers/specs/2026-12-18-end-credits-share-page-design.md`.
@@ -17,7 +30,7 @@
 
 **Checks.** `npm run typecheck` clean; `npx jest` 88 suites, 656 tests, all pass (new: `__tests__/endCreditsSharePage.test.tsx`). In a browser: the pictures of all six editions in all three looks with full, thin (one, two or three titles) and worst-case data, a very light poster colour, and the real last page at 390 x 844 and 360 x 640.
 
-**Not verified.** Nothing was run on a phone. Still to check there: the shared image on Android and iOS (posters and mountains present), smoothness and heat of Terrain, haptics. `EndCreditsShareImage` and `ReviewShareImage` still capture `expo-image` posters, so they may have the Android problem too; not changed here.
+**Not verified.** Nothing was run on a phone. Still to check there: the shared image on Android and iOS (posters and mountains present), smoothness and heat of Terrain, haptics. `EndCreditsShareImage` and `ReviewShareImage` had the same Android risk: fixed in the entry above.
 
 ## 2026-12-18 — End Credits: hold to look closer in every edition (no device build)
 

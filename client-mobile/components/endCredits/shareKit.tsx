@@ -1,8 +1,8 @@
 // The last page of every edition IS the picture it shares: one 360 x 640 artwork, shown scaled by `ShareStage`
 // and captured at its own size. Each edition draws its artwork in <Edition>Share.tsx with the pieces below.
 import * as Sharing from 'expo-sharing';
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import React, { createContext, useContext, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { topTitles, yearTotals, type TopTitle } from '../../lib/endCreditsFacts';
@@ -10,32 +10,28 @@ import { contrastRatio } from '../../lib/endCreditsTint';
 import { extractErrorMessage } from '../../lib/errors';
 import type { YearReview } from '../../store/watchStore';
 import { SHARE_H, SHARE_W } from '../EndCreditsShareImage';
+import SharePoster, { postersReady } from '../SharePoster';
 
 export interface Share {
-  frame: React.RefObject<View | null>; /** Posters still loading. */ pending: Set<string>; label: string; tint: string;
+  frame: React.RefObject<View | null>; label: string; tint: string;
   capturing: boolean; share(): void; error: string | null; clearError(): void;
 }
-export const ShareCtx = createContext<Share>({ frame: { current: null }, pending: new Set(), label: '', tint: '#888888', capturing: false, share: () => {}, error: null, clearError: () => {} });
+export const ShareCtx = createContext<Share>({ frame: { current: null }, label: '', tint: '#888888', capturing: false, share: () => {}, error: null, clearError: () => {} });
 export const useShare = () => useContext(ShareCtx);
-
-const POSTER_WAIT = 40; // x 100 ms: after 4 s a poster that will not load is shared as it is
 
 /** `label`: the small line on the picture, e.g. "VOL. 1 · CONTOUR". */
 export function useEditionShare(year: number, label: string, tint: string): Share {
-  const frame = useRef<View>(null), pending = useRef(new Set<string>()).current;
+  const frame = useRef<View>(null);
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(wait.current), []); // unmounted mid-share: drop the pending capture
-  const pause = () => new Promise((res) => { wait.current = setTimeout(res, 100); });
   const share = async () => {
     if (capturing) return;
     setCapturing(true);
     let uri: string | undefined;
     try {
       if (!(await Sharing.isAvailableAsync())) { setError('Sharing is not available on this device.'); return; }
-      for (let i = 0; i < POSTER_WAIT && pending.size; i++) await pause();
-      await pause(); // a poster that just loaded still has to be drawn
+      await postersReady();
+      if (!frame.current) return; // closed while waiting
       uri = await captureRef(frame, { format: 'png', quality: 1, width: SHARE_W * 3, height: SHARE_H * 3 });
       await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `My ${year} End Credits on GLIX` });
     } catch (e) {
@@ -45,7 +41,7 @@ export function useEditionShare(year: number, label: string, tint: string): Shar
       setCapturing(false);
     }
   };
-  return { frame, pending, label, tint, capturing, share, error, clearError: () => setError(null) };
+  return { frame, label, tint, capturing, share, error, clearError: () => setError(null) };
 }
 
 /** Fits the artwork between the chrome and the buttons. `top` and `bottom` are the room to leave on each side. */
@@ -73,23 +69,19 @@ export const T = ({ children, style, lines = 1, ...p }: { children: React.ReactN
   <Text allowFontScaling={false} numberOfLines={lines} {...p} style={style}>{children}</Text>
 );
 
-/** A poster (or `path` from another shape), or a tile with the title when there is none.
- *  React Native's own Image, not expo-image: Android's capture cannot draw the hardware bitmaps Glide hands out. */
+/** A poster (or `path` from another shape), or a tile with the title when there is none. */
 export function Art({ t, path = t.poster, w, h = w * 1.5, res = 'w500', tile, style }: {
   t: TopTitle; path?: string | null; w: number; h?: number; res?: 'w500' | 'w780'; /** The tile; without `ink`, black or white, whichever reads better on `bg`. */ tile: { bg: string; ink?: string; type?: TextStyle; /** For a poster lying partly under another: its place in the list, set where it shows, instead of a cut title. */ side?: 'left' | 'right' }; style?: StyleProp<ViewStyle>;
 }) {
-  const { pending } = useShare();
-  const [failed, setFailed] = useState(false);
-  const key = `${t.id}${path}${res}`, show = !!path && !failed;
-  useEffect(() => { if (show) pending.add(key); return () => { pending.delete(key); }; }, [show, key, pending]);
-  const done = () => { pending.delete(key); };
   // Faces sit high on a poster: one cut shorter than 2:3 loses most of its foot, not its head.
   const size = tile.side ? w * 0.3 : Math.max(9, w * 0.13);
   const full = path === t.poster ? Math.max(h, w * 1.5) : h;
+  const words = (
+    <View style={styles.tile}><T lines={5} style={[styles.tileText, tile.type, { textAlign: tile.side, color: tile.ink ?? (contrastRatio('#ffffff', tile.bg) >= contrastRatio('#111111', tile.bg) ? '#ffffff' : '#111111'), fontSize: size, lineHeight: size * 1.15 }]}>{tile.side ? t.mark : t.title}</T></View>
+  );
   return (
     <View style={[{ width: w, height: h, backgroundColor: tile.bg, overflow: 'hidden' }, style]}>
-      {show ? <Image testID="share-poster" source={{ uri: `https://image.tmdb.org/t/p/${res}${path}` }} onLoad={done} onError={() => { done(); setFailed(true); }} fadeDuration={0} resizeMode="cover" style={[styles.photo, { width: w, height: full, top: (h - full) * 0.2 }]} />
-        : <View style={styles.tile}><T lines={5} style={[styles.tileText, tile.type, { textAlign: tile.side, color: tile.ink ?? (contrastRatio('#ffffff', tile.bg) >= contrastRatio('#111111', tile.bg) ? '#ffffff' : '#111111'), fontSize: size, lineHeight: size * 1.15 }]}>{tile.side ? t.mark : t.title}</T></View>}
+      {path ? <SharePoster uri={`https://image.tmdb.org/t/p/${res}${path}`} fallback={words} style={[styles.photo, { width: w, height: full, top: (h - full) * 0.2 }]} /> : words}
     </View>
   );
 }
