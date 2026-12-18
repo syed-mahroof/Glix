@@ -124,11 +124,11 @@ function Finale({ r, pal, reduce, top, onBreakdown, onShare, sharing }: P & { on
   );
   return (
     <>
-      <Rise reduce={reduce} delay={200} style={[styles.top, { top }]}>
+      <Rise reduce={reduce} delay={200} pointerEvents="none" style={[styles.top, { top }]}>
         <Text style={[styles.line, { color: pal.ink }]}>That's a wrap</Text>
         <Text style={[styles.line, { color: pal.ink }]}>{`on ${r.year}.`}</Text>
       </Rise>
-      <Rise reduce={reduce} delay={600} style={[styles.card, { backgroundColor: pal.glass, borderColor: pal.border }]}>
+      <Rise reduce={reduce} delay={600} pointerEvents="none" style={[styles.card, { backgroundColor: pal.glass, borderColor: pal.border }]}>
         <Eyebrow pal={pal} text={`YOUR MAP · ${r.year}`} />
         <Tiles>
           <Tile pal={pal} big={String(Math.round(r.hours_watched || 0))} small="hours" />

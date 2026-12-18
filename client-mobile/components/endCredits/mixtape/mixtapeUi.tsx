@@ -125,8 +125,9 @@ export function Reveal({ children }: { children: React.ReactNode }) {
     return { left: 0, top: (-H / 2) * (1 - p.value) };
   });
   return (
-    <Animated.View style={[styles.clip, outer]}>
-      <Animated.View style={[{ position: 'absolute', width: W, height: H, transformOrigin: [Px, Py] }, inner]}>{children}</Animated.View>
+    // box-none: on the finale a tap outside its buttons must reach the shell's tap zones behind the card.
+    <Animated.View pointerEvents="box-none" style={[styles.clip, outer]}>
+      <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', width: W, height: H, transformOrigin: [Px, Py] }, inner]}>{children}</Animated.View>
     </Animated.View>
   );
 }

@@ -178,3 +178,25 @@ describe('Side B cards', () => {
     expect(screen.queryByLabelText('Pause')).toBeNull();
   });
 });
+
+describe('finale touches', () => {
+  it('a tap outside the buttons falls through to the tap zones, so left still goes back', async () => {
+    await mount(SAMPLE_REVIEW);
+    await next(creditCards(SAMPLE_REVIEW, 0).length - 1);
+    // Views that would catch a touch, honouring pointerEvents like native hit testing does.
+    const catchers: any[] = [];
+    const walk = (n: any) => {
+      if (!n || typeof n === 'string') return;
+      const pe = n.props.pointerEvents ?? StyleSheet.flatten(n.props.style)?.pointerEvents ?? 'auto';
+      if (pe === 'none') return;
+      if (pe !== 'box-none') { catchers.push(n); return; }
+      (n.children ?? []).forEach(walk);
+    };
+    let card: any = screen.getByText("That's a wrap");
+    while (card.parent && card.props.pointerEvents !== 'box-none') card = card.parent;
+    while (card.parent?.props?.pointerEvents === 'box-none') card = card.parent;
+    walk(card);
+    expect(catchers.length).toBe(2); // the hidden 1 pt header label and the button row
+    expect(catchers.some((c) => StyleSheet.flatten(c.props.style)?.flexDirection === 'row')).toBe(true);
+  });
+});

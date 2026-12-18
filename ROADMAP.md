@@ -1,5 +1,13 @@
 # Glix — Roadmap & Feature Checklist
 
+## 2026-12-18 — End Credits: tapping back from the last card works (Mixtape, Terrain; no device build)
+
+- **Bug.** On Mixtape's last card, tapping the left side did nothing, and the tape deck is hidden there, so there was no way back by touch. On Terrain's last card, taps and swipes that started on the headline or the summary card were ignored (the page dots still worked).
+- **Cause.** The last card's wrapper lets its children take touches, because it has buttons. Full-size layers inside it took every touch: Mixtape's `Reveal`, background and summary card, and Terrain's headline and summary card. Not web-only: React Native hit testing follows the same rule. Older than the Side B redesign.
+- **Fix.** `Reveal` is `pointerEvents="box-none"`; those decorative layers are `"none"`. Share and Full breakdown still take taps. Files: `mixtape/mixtapeUi.tsx`, `mixtape/MixtapeFinale.tsx`, `terrain/TerrainCards.tsx`.
+- **Checks.** One new test each in `mixtapeEdition` and `terrainEdition`; both fail without the fix and pass with it. `npm run typecheck` is clean; `npx jest` passes 84 suites / 524 tests.
+- **Not verified.** On a real phone, or in a fresh web export.
+
 ## 2026-12-18 — Mixtape: "Side B" redesign with hold-to-inspect and a tape deck (no device build)
 
 **What changed.** Mixtape (2028) had five cards on one plain template: films, big screen, taste, rhythm and type. Each was a heading, one giant value and small lines. Those cards now look like parts of one cassette. The user asked for it to be interactive "in the best and safe way". Spec: `docs/superpowers/specs/2026-12-18-mixtape-side-b-design.md`. Plan: `docs/superpowers/plans/2026-12-18-mixtape-side-b.md`. Mockups: `docs/prototypes/2026-12-18-mixtape-directions.html` (direction A) and the clickable `docs/prototypes/2026-12-18-mixtape-side-b-try.html`.

@@ -30,9 +30,9 @@ export function MixtapeFinale({ r, onBreakdown, onShare, sharing }: { r: YearRev
   );
   return (
     <>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: block.bg }]} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: block.bg }]} />
       <Blobs />
-      <View style={[styles.card, { top: top + 72, backgroundColor: CARD[look] }, look === 2 && styles.neon]}>
+      <View pointerEvents="none" style={[styles.card, { top: top + 72, backgroundColor: CARD[look] }, look === 2 && styles.neon]}>
         <Ln text="That's a wrap" size={30} color={ink2} delay={150} /><Ln text={`on ${r.year}.`} size={30} color={ink2} delay={270} />
         <View style={styles.tiles}>
           {tiles.map((t, i) => (
