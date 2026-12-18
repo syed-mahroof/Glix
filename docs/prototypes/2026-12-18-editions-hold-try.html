@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glix · Hold to look closer: five editions</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Inter:wght@200;400;600;800&family=VT323&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#0c0c10;color:#eee;font:14px/1.5 Inter,system-ui,sans-serif;padding:24px;display:flex;gap:36px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;color:inherit;cursor:pointer}
+.side{width:360px;max-width:100%}.side h1{font-size:21px;letter-spacing:-.02em;margin-bottom:6px}.side p{color:#b5b5bf}
+.tabs,.looks{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.tabs button,.looks button{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #2c2c36;background:#15151b}
+.looks button{min-height:36px;border-radius:999px;font-size:13px}
+.tabs button[aria-pressed=true],.looks button[aria-pressed=true]{background:#fff;color:#111;border-color:#fff;font-weight:600}
+.how{margin-top:20px;padding:16px;border-radius:14px;background:#15151b}.how h2{font-size:14px;margin-bottom:6px}.how li{margin:6px 0 0 18px;color:#c9c9d2}.how b{color:#fff}
+.ph{position:relative;width:352px;height:732px;border-radius:44px;border:6px solid #1c1c22;overflow:hidden;flex:none;background:var(--bg);color:var(--ink);touch-action:none;-webkit-user-select:none;user-select:none;cursor:grab}
+.ph.down{cursor:grabbing}
+.track{position:absolute;inset:0;will-change:transform}
+.pg{position:absolute;width:340px;height:720px;overflow:hidden}
+.abs{position:absolute;left:22px;right:22px}
+.chrome{position:absolute;left:22px;right:10px;top:12px;height:44px;display:flex;align-items:center;gap:2px;z-index:8;font-size:11px;font-weight:700;letter-spacing:1.5px;color:var(--bar,var(--ink))}
+.chrome span{flex:1}.chrome button{width:44px;height:44px;border:0;background:none;color:inherit;font-size:15px}
+.chrome button i{display:grid;place-items:center;width:30px;height:30px;margin:auto;border-radius:50%;background:rgba(127,127,127,.28);font-style:normal;font-size:11px;transition:transform .12s}
+.chrome button:active i{transform:scale(.94)}
+.dots{position:absolute;z-index:7;display:flex;gap:6px}.dots.x{left:0;right:0;bottom:18px;justify-content:center}.dots.y{right:8px;top:0;bottom:0;flex-direction:column;justify-content:center}
+.dots i{width:6px;height:6px;border-radius:3px;background:var(--bar,var(--ink));opacity:.35}.dots.x i.on{width:18px;opacity:1}.dots.y i.on{height:18px;opacity:1}
+.finger{position:absolute;z-index:20;width:46px;height:46px;margin:-23px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(160,160,170,.3);box-shadow:0 2px 10px rgba(0,0,0,.4);pointer-events:none;opacity:0;transform:scale(.8);transition:opacity .12s,transform .12s cubic-bezier(.23,1,.32,1)}
+.holding .finger{opacity:1;transform:none}
+[data-h]{transition:opacity .14s,filter .14s}
+
+/* Terrain */
+.terrain canvas{position:absolute;inset:0}
+.terrain .eye{font-size:11px;font-weight:700;letter-spacing:3px;color:var(--ac)}
+.terrain .big{font-size:88px;font-weight:800;letter-spacing:-5px;line-height:1}.terrain .ttl{font-size:28px;font-weight:800;letter-spacing:-1px;line-height:1.1}
+.terrain .leg{display:inline-flex;gap:8px;align-items:center;font-size:12px;font-weight:600;background:var(--gl);border:1px solid var(--bd);border-radius:99px;padding:6px 11px 6px 7px}.terrain .leg:before{content:"";width:14px;height:14px;border:2px solid var(--ac);border-radius:50%}
+.terrain .pin{transition:opacity .12s;position:absolute;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;background:var(--gl);border:1px solid var(--bd);border-radius:99px;padding:4px 11px 4px 4px;transform:translate(-14px,-50%);white-space:nowrap}
+.terrain .pin i{width:20px;height:20px;border-radius:50%;background:var(--ac);color:var(--on);font-style:normal;font-size:11px;font-weight:800;display:grid;place-items:center}.terrain .pin b{color:var(--ac)}
+.terrain.picked .pin{opacity:.28}.terrain.picked .pin.hl,.terrain.picked .pin:not([data-h]){opacity:0}
+.terrain .mon{position:absolute;width:27px;margin-left:-13.5px;text-align:center;font-size:10px;font-weight:700;color:var(--sub);line-height:1.25}.terrain .mon b{display:block;font-size:11px;color:var(--ink)}.terrain .mon.hl,.terrain .mon.hl b{color:var(--ac)}
+.hr{position:absolute;width:1px;height:1px}
+.mk{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:0;transition:opacity .12s}.mk.on{opacity:1}
+.mk .v,.mk .hh{position:absolute;background:var(--ac);opacity:.55}.mk .v{width:1px;top:0;bottom:0}.mk .hh{height:1px;left:0;right:0}
+.mk .r{position:absolute;width:26px;height:26px;margin:-13px;border:2.5px solid var(--ac);border-radius:50%;background:radial-gradient(circle,var(--ac) 0 3px,transparent 4px)}
+.mk .fl{position:absolute;background:var(--ac);color:var(--on);border-radius:10px;padding:8px 12px;white-space:nowrap;font-size:12px;font-weight:600;line-height:1.35}.mk .fl{display:flex;gap:10px;align-items:center}.mk .fl .po{margin:-2px 0 -2px -6px}.po{display:block;flex:none;border-radius:4px}.mk .fl b{display:block;font-size:17px;font-weight:800;letter-spacing:-.4px}
+.mid{position:absolute;left:0;right:0;text-align:center;font-weight:800}
+
+/* Roll Credits */
+.roll{font-family:"Cormorant Garamond",Georgia,serif}
+.roll .in{position:absolute;inset:60px 22px;display:flex;flex-direction:column;justify-content:center;text-align:center}
+.roll .cap{font:600 11px Inter,sans-serif;letter-spacing:4px;opacity:.85;margin:0 0 18px}
+.roll .ln{display:flex;gap:14px;align-items:baseline;padding:9px 0;text-align:left}.roll .ln span{flex:1;text-align:right;font:400 12px Inter,sans-serif;letter-spacing:2px;text-transform:uppercase;opacity:.8}.roll .ln b{flex:1;font-weight:500;font-size:20px;line-height:1.15}
+.roll .star{font-size:40px;line-height:1.1;color:var(--lead);padding:10px 0}
+.roll.picked [data-h]{opacity:.22}.roll.picked .cap{opacity:.2}.roll.picked [data-h].hl{opacity:1;color:var(--glow);text-shadow:0 0 18px var(--glow)}.roll.picked .hl span{opacity:1}
+.boxes{position:absolute;inset:0;z-index:5;pointer-events:none;background:linear-gradient(#000 9%,transparent 14%,transparent 84%,#000 89%)}
+.noir{background:repeating-linear-gradient(72deg,transparent 0 22px,rgba(255,240,220,.07) 22px 38px),linear-gradient(#000 9%,transparent 14%,transparent 84%,#000 89%)}
+.ff{position:absolute;left:50%;bottom:80px;margin-left:-49px;width:98px;height:116px;display:grid;place-items:center;background:repeating-linear-gradient(#0000 0 4px,#d8cfba 4px 9px,#0000 9px 13px) 3px 0/5px 100% no-repeat,repeating-linear-gradient(#0000 0 4px,#d8cfba 4px 9px,#0000 9px 13px) 90px 0/5px 100% no-repeat,#15120e;z-index:6;pointer-events:none;opacity:0;transition:opacity .16s;box-shadow:0 6px 24px #000}.ff.on{opacity:1}.ff.up{bottom:auto;top:62px}.ff .po{border-radius:0}
+.sub{position:absolute;left:24px;right:24px;bottom:22px;z-index:6;text-align:center;font:italic 500 19px/1.2 "Cormorant Garamond",Georgia,serif;color:#fff;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .12s;pointer-events:none;text-wrap:balance}.sub.on{opacity:1}
+
+/* Box Office */
+.box .pg{width:287px;margin:0 6px;height:664px;top:4px;border-radius:22px;background:linear-gradient(var(--b1),var(--b2))}
+.box.curt .pg:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 24px,rgba(0,0,0,.28) 24px 48px)}
+.box .in{position:absolute;inset:60px 14px 60px;display:flex;flex-direction:column;justify-content:center}
+.box h3{font:400 33px/1 "Bebas Neue",Impact,sans-serif;letter-spacing:3px;text-align:center;color:var(--now);margin-bottom:14px}
+.pf{position:absolute;left:50%;margin-left:-43px;width:86px;padding:6px;border:2px solid var(--fi);border-radius:5px;background:#0d0d0d;box-shadow:0 0 18px var(--fi);opacity:0;transition:opacity .16s;pointer-events:none}.pf.on{opacity:1}.pf .po{border-radius:1px}
+.dep{background:#0d0d0d;border-radius:12px;padding:12px 8px}.dep .rw{display:flex;align-items:center;justify-content:space-between;gap:6px;height:56px;padding:0 6px;border-bottom:1px solid var(--bl);border-radius:8px}.dep .rw:last-child{border:0}.dep .k{font-size:10px;font-weight:600;letter-spacing:1.6px;color:#999;white-space:nowrap}
+.flap{display:flex;justify-content:flex-end}.flap u{display:grid;place-items:center;margin:0 1.5px;border-radius:3px;background:var(--fb);color:var(--fi);text-decoration:none;font-family:"Bebas Neue",Impact,sans-serif;transition:transform .07s linear}
+.lb{border:11px solid var(--bo);border-radius:6px;background:#161616;padding:10px 10px}.lb .hd{font:400 25px/36px "Bebas Neue",Impact,sans-serif;letter-spacing:3px;color:var(--fi)}
+.lb .rw{height:44px;display:flex;align-items:center;border-radius:6px;padding:0 4px}.lb .flap{justify-content:flex-start}.lb .flap u{background:none;color:#f4f4f4;margin:0}
+.lb .hl{background:rgba(255,255,255,.07)}.dep .hl{box-shadow:inset 3px 0 var(--fi)}.dep .hl .k{color:var(--fi)}.dep .hl .flap u{filter:brightness(1.35)}.box h3{white-space:nowrap}.box h3.l{font-size:27px;letter-spacing:2px}.lb .hl .flap u{color:var(--fi)}
+
+/* Late Night */
+.late{font-family:VT323,Consolas,monospace}
+.late .osd{position:absolute;right:20px;top:60px;font-size:34px;color:var(--osd);text-shadow:0 0 8px var(--osd)}
+.late .in{position:absolute;inset:96px 26px 96px 16px;display:flex;flex-direction:column;justify-content:center}
+.gd{border:2px solid var(--gl);background:var(--gb)}.gd .hd{display:flex;justify-content:space-between;background:var(--gl);color:var(--gi);font-size:18px;padding:2px 10px}
+.gd .rw{display:flex;height:50px;border-bottom:2px solid var(--gr)}.gd .t{width:72px;display:grid;place-items:center;background:var(--gt);color:var(--gi2);font-size:21px}.gd .s{flex:1;min-width:0;padding:3px 10px;font-size:21px;line-height:1.05;color:var(--gs)}.gd .s small{display:block;font-size:17px;color:var(--gsub)}
+.gd .hot .s{background:#23446a;color:#fff}.gd .hot .s small{color:#fff}
+.late h3{font-weight:400;font-size:22px;letter-spacing:3px;color:var(--k);margin-bottom:10px}.bx{border:2px solid var(--bxl);padding:8px 12px;font-size:24px;color:var(--bxi)}.bx .rw{padding:6px 4px}.bx .br{height:10px;background:var(--gb);margin-top:2px}.bx .br i{display:block;height:100%;background:var(--hero)}
+.late .rw.hl{outline:2px solid var(--osd);outline-offset:-2px}.late .bx .rw.hl{background:var(--osd);color:#000;outline:0}.late .rw.hl .br i{background:#000}.late .gd .rw.hl .t{background:var(--osd);color:#000}
+.crt{position:absolute;inset:0;z-index:5;pointer-events:none;background:repeating-linear-gradient(transparent 0 2px,rgba(0,0,0,.22) 2px 4px),linear-gradient(rgba(0,0,0,.6),transparent 16%,transparent 84%,rgba(0,0,0,.6))}
+.info{position:absolute;left:14px;right:26px;bottom:20px;z-index:6;pointer-events:none;font-family:VT323,Consolas,monospace;border:2px solid var(--osd);background:#05060c;color:#fff;transform:translateY(130px);transition:transform .18s cubic-bezier(.23,1,.32,1)}.info.on{transform:none}
+.info .a{display:flex;justify-content:space-between;gap:10px;background:var(--osd);color:#000;font-size:21px;line-height:1.1;padding:2px 10px;white-space:nowrap}.info .a span:first-child{overflow:hidden;text-overflow:ellipsis}.info .b{display:flex;gap:10px;align-items:center;padding:6px 10px 6px 6px;font-size:20px;line-height:1.1;min-height:52px}
+
+/* Aurora */
+.sky{position:absolute;inset:0}.sky i{position:absolute;border-radius:50%;opacity:.62;width:260px;height:520px}
+.aur .in{position:absolute;inset:80px 22px 60px;display:flex;flex-direction:column;justify-content:center}
+.aur .s1{font-size:15px;opacity:.8}.aur .num{font-size:92px;font-weight:200;letter-spacing:-5px;line-height:1.05;font-variant-numeric:tabular-nums}.aur .cap2{font-size:20px;font-weight:400;margin-bottom:20px;min-height:30px}
+.gls{background:var(--gls);border:1px solid var(--edge);border-radius:24px;padding:18px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.rib{display:flex;align-items:flex-end;gap:4px;height:100px}.rib.n{gap:2px}.rib div{flex:1;height:100%;display:flex;align-items:flex-end}.rib i{width:100%;border-radius:3px;background:var(--ink);opacity:.35;transition:opacity .14s,box-shadow .14s}.rib .pk i{background:var(--ac);opacity:1}
+.lab{display:flex;gap:4px;font-size:10px;opacity:.7;margin-top:6px}.lab span{flex:1;text-align:center}.lab.n{justify-content:space-between}.lab.n span{flex:none}
+.aur .gl{box-shadow:0 0 18px 3px var(--ac)}
+.aur.picked .rib i{background:var(--ink);opacity:.2}.aur.picked .rib .hl i{background:var(--ac);opacity:1;box-shadow:0 0 18px 3px var(--ac)}
+.fan{position:relative;height:124px;margin-bottom:16px}.fan .po{position:absolute;left:50%;margin-left:-37px;top:6px;box-shadow:0 8px 24px #0006}.fan .po:nth-child(1){transform:translateX(-62px) rotate(-12deg) scale(.82);opacity:.8}.fan .po:nth-child(2){transform:translateX(62px) rotate(12deg) scale(.82);opacity:.8}
+.rk{display:flex;gap:10px;align-items:center;padding:9px 0;font-weight:600;font-size:15px}.rk>span{width:16px;opacity:.7;font-size:14px}.rk p{flex:1;color:inherit}.rk p i{display:block;height:4px;border-radius:2px;background:var(--ink);opacity:.35;margin-top:6px}.rk:first-child p i{background:var(--ac);opacity:1}.rk em{font-style:normal;font-size:14px;min-width:62px;text-align:right}
+.aur.picked .rk{opacity:.3}.aur.picked .rk.hl{opacity:1}.aur.picked .rk p i{background:var(--ink);opacity:.35}.aur.picked .rk.hl p i{background:var(--ac);opacity:1;box-shadow:0 0 14px 2px var(--ac)}.aur.picked .hl em{color:var(--act)}
+.rgs{display:flex;gap:16px;align-items:center}.rgs svg{width:128px;height:128px;flex:none;overflow:visible}.rgs circle{fill:none;stroke-width:8;transition:opacity .14s}
+.rgl{flex:1}.rgl div{display:flex;align-items:center;gap:8px;font-size:14px;padding:6px 0}.rgl i{width:8px;height:8px;border-radius:50%}.rgl b{margin-left:auto;font-weight:600;white-space:nowrap}
+.aur.picked .rgl div{opacity:.3}.aur.picked .rgl div.hl{opacity:1}.aur.picked .rgs circle.a{opacity:.15}.aur.picked .rgs circle.a.hl{opacity:1;filter:drop-shadow(0 0 6px currentColor)}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+</style></head><body>
+<div class="ph" id="ph" role="application" aria-label="Phone preview"></div>
+<div class="side">
+  <h1>Hold to look closer</h1>
+  <p>Five editions, each answering a hold in its own way. Use the mouse as a finger. Hold a show or film to see its poster (drawn stand-ins here; the app shows the real ones).</p>
+  <div class="tabs" id="tabs"></div>
+  <div class="looks" id="looks"></div>
+  <div class="how" id="how"></div>
+</div>
+<script>
+const W=340,H=720,$=s=>document.querySelector(s),ph=$('#ph');
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const MH=[22,18,30,26,34,28,31,40,36,58,48,41],MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const HC=[6,4,2,1,0,0,1,3,4,5,6,8,10,8,7,9,12,18,30,44,52,48,30,14];
+const up=s=>s.toUpperCase();
+const hr=h=>`${h%12||12} ${h<12?'am':'pm'}`,pl=n=>`${n} play${n===1?'':'s'}`;
+const SH=[['Night Shift',61,86,'Mar 3','Nov 28'],['The Long Harbor',34,52,'Jan 10','Sep 2'],['Paper Moons',27,40,'Feb 14','Oct 19'],['Kite Season',19,28,'May 6','Aug 30'],['Glass Orchard',14,22,'Nov 1','Dec 9']];
+const FI=[['Orbit','2 h 41 m','Sep 14'],['Salt & Ember','2 h 18 m','Mar 2'],['Low Tide','2 h 5 m','Jul 30'],['Paper Kings','1 h 52 m','Nov 8'],['The Long Quiet','1 h 47 m','Jan 19']];
+const GE=[['Drama',40],['Sci-Fi',22],['Crime',15],['Comedy',13],['Animation',10]];
+/* Stand-in posters for the made-up titles: the app shows the real ones. */
+const ART={'NIGHT SHIFT':['#131a3d','#f2c14e',0],'THE LONG HARBOR':['#0f3d4a','#f08a5d',1],'PAPER MOONS':['#3b1d4f','#f5e6c8',2],'KITE SEASON':['#2f7fb5','#ffd447',3],'GLASS ORCHARD':['#17402f','#b9e5a0',4],'ORBIT':['#08090f','#e4572e',2],'SALT & EMBER':['#43120f','#ff9b42',1],'LOW TIDE':['#16384f','#9fd8e6',1],'PAPER KINGS':['#5a1230','#f3c969',3],'THE LONG QUIET':['#24282f','#c9d1d9',4]};
+const SHAPE=[c=>`<circle cx="42" cy="22" r="9" fill="${c}"/><path d="M0 90V52h9v-9h10v14h8V36h11v19h8V45h14v45z" fill="#05060c"/><path d="M12 49h3v3h-3zm18-6h3v3h-3zm20 8h3v3h-3z" fill="${c}"/>`,c=>`<circle cx="30" cy="38" r="16" fill="${c}"/><path d="M0 48q8-6 15 0t15 0 15 0 15 0v42H0z" fill="#071a24"/>`,c=>`<circle cx="30" cy="34" r="17" fill="${c}"/><circle cx="38" cy="29" r="14" fill="#0006"/><ellipse cx="30" cy="36" rx="28" ry="6" fill="none" stroke="${c}" stroke-width="1.5" transform="rotate(-18 30 36)"/>`,c=>`<path d="M32 12l15 18-17 26-13-26z" fill="${c}"/><path d="M32 12l-2 44M17 30h30" stroke="#0005"/><path d="M30 56q-10 6 0 10" stroke="${c}" fill="none" stroke-width="1.5"/>`,c=>`<path d="M14 64V38m16 26V28m16 36V40" stroke="#0008" stroke-width="3"/><circle cx="14" cy="32" r="10" fill="${c}"/><circle cx="46" cy="33" r="10" fill="${c}" opacity=".8"/><circle cx="30" cy="22" r="13" fill="${c}" opacity=".9"/>`];
+const po=(name,w)=>{const a=ART[up(name||'')];if(!a)return'';const q=up(name).split(' '),l=q.length>2?[q.slice(0,-1).join(' '),q[q.length-1]]:q;return`<svg class="po" width="${w}" height="${w*1.5}" viewBox="0 0 60 90" aria-hidden="true"><rect width="60" height="90" fill="${a[0]}"/>${SHAPE[a[2]](a[1])}${l.map((t,i)=>`<text x="30" y="${84-(l.length-1-i)*9}" text-anchor="middle" font-family="Inter,sans-serif" font-weight="800" font-size="8" fill="#fff">${t.replace('&','&amp;')}</text>`).join('')}</svg>`};
+const ORD=['First billing','Second billing','Third billing','Fourth','Fifth'];
+
+/* ---------- Terrain: one contour map per card, drawn once ---------- */
+const PK=[[.5,.62],[.22,1],[.48,1.21],[.3,1.45],[.6,1.6]],mx=i=>.06+i*.08,RG={x:.5,y:1.05,r:.31};
+const hourXY=h=>{const a=(h+.5)/24*2*Math.PI-Math.PI;return[RG.x+RG.r*Math.cos(a),RG.y+RG.r*Math.sin(a)]};
+const LAND=[MH.map((h,i)=>[mx(i),1.08,h/58,.05]),PK.map(([x,y],i)=>[x,y,SH[i][1]/61*1.05,.13]),HC.map((n,h)=>[...hourXY(h),.12+.7*n/52,.045])];
+const fields=[];
+function field(k){if(fields[k])return fields[k];const f=new Float32Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const u=x/W,v=y/W;let s=.1*Math.sin(u*5+v*3)*Math.cos(v*4-u*2)+.12;for(const[a,b,c,r]of LAND[k]){const d=((u-a)**2+(v-b)**2)/(r*r);if(d<9)s+=c*Math.exp(-d)}f[y*W+x]=s}return fields[k]=f}
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t),HEAT=[[10,6,20],[70,16,90],[200,40,70],[255,150,40],[255,240,150]];
+function paint(cv,k,look){const f=field(k),c=cv.getContext('2d'),im=c.createImageData(W,H),d=im.data;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,v=f[i],gx=f[i+(x<W-1?1:-1)]-v,gy=f[y<H-1?i+W:i-W]-v,g=Math.hypot(gx,gy)*16+1e-4,q=v*16,fr=Math.abs(q-Math.round(q)),ln=Math.max(0,1-fr/g/1.1),t=Math.max(0,Math.min(1,v));let bg,lc;
+  if(look===0){bg=[6+t*10,4+t*8,14+t*22];const h=t*1.1+.55;lc=[0,.33,.67].map(o=>130+125*Math.cos(6.283*(h+o)))}
+  else if(look===1){const s=t*3.999,n=s|0;bg=mix(HEAT[n],HEAT[n+1],s-n).map(z=>z*.72);lc=[255,225,190]}
+  else{bg=mix([240,228,205],[206,178,136],t);lc=[122,74,40]}
+  const p=mix(bg,lc,ln*(look===1?.35:.75)),j=i*4;d[j]=p[0];d[j+1]=p[1];d[j+2]=p[2];d[j+3]=255}c.putImageData(im,0,0)}
+const PB=434,PH=96,py=i=>PB-MH[i]/58*PH;
+const profile=()=>{let l='';MH.forEach((h,i)=>l+=(i?'L':'M')+mx(i)*W+','+py(i));return`<svg width="${W}" height="${H}" style="position:absolute;inset:0"><path d="${l}L${mx(11)*W},${PB}L${mx(0)*W},${PB}Z" fill="var(--ac)" opacity=".25"/><path d="${l}" fill="none" stroke="var(--ac)" stroke-width="2" stroke-linejoin="round"/>${MH.map((h,i)=>`<circle cx="${mx(i)*W}" cy="${py(i)}" r="2.6" fill="var(--ac)"/>`).join('')}</svg>`};
+
+/* ---------- Editions ---------- */
+const rollLn=(l,v,d)=>`<div class="ln" data-h="y" data-d="${d}"><span>${l}</span><b>${v}</b></div>`;
+const flap=(a,b)=>`<div class="flap" data-a="${a}" data-b="${b}"></div>`;
+const dep=(h,rows)=>`<div class="in"><h3>${h}</h3><div class="dep">${rows.map(([k,a,b])=>`<div class="rw" data-h="y"><span class="k">${k}</span>${flap(a,b)}</div>`).join('')}</div></div>`;
+const lb=(h,hd,rows)=>`<div class="in"><h3 class="${h.length>15?'l':''}">${h}</h3><div class="lb"><div class="hd">${hd}</div>${rows.map(([a,b])=>`<div class="rw" data-h="y">${flap(a,b)}</div>`).join('')}</div></div>`;
+const tv=(t,a,b)=>`data-h="y" data-t="${t}" data-a1="${a}" data-b1="${b}"`;
+const ED=[
+ {id:'terrain',name:'Terrain 2027',cls:'terrain',axis:'x',snap:1,auto:'cards',looks:['Contour','Heat','Atlas'],
+  vars:[{bg:'#060408',ink:'#fff',sub:'rgba(255,255,255,.78)',ac:'#E4FA1A',gl:'rgba(8,8,12,.6)',bd:'rgba(255,255,255,.2)',on:'#111'},{bg:'#060408',ink:'#fff',sub:'rgba(255,255,255,.78)',ac:'#E4FA1A',gl:'rgba(8,8,12,.6)',bd:'rgba(255,255,255,.2)',on:'#111'},{bg:'#f0e4cd',ink:'#2a1d12',sub:'rgba(42,29,18,.78)',ac:'#9a3b1c',gl:'rgba(255,250,240,.78)',bd:'rgba(42,29,18,.2)',on:'#fff'}],
+  pages:[
+   `<canvas width="${W}" height="${H}"></canvas>${profile()}<div class="abs" style="top:72px"><div class="eye">THE LANDSCAPE OF YOUR YEAR</div><div class="big">412</div><div class="ttl">hours, climbed.</div></div><div class="pin" style="left:${mx(9)*W-96}px;top:${py(9)-24}px"><i>↑</i>October <b>58 h</b></div>${MH.map((h,i)=>`<div class="mon" data-h="x" data-x="${mx(i)*W}" data-y="${py(i)}" data-t="${MN[i]}" data-s="${h} hours · ${Math.round(h*1.5)} episodes" style="left:${mx(i)*W}px;top:${PB+8}px"><b>${h}</b>${MN[i][0]}</div>`).join('')}<div class="abs" style="bottom:48px"><span class="leg">Taller = more hours that month</span></div>`,
+   `<canvas width="${W}" height="${H}"></canvas><div class="abs" style="top:72px"><div class="eye">YOUR FIVE PEAKS</div><div class="ttl">The ones you kept climbing.</div></div>${PK.map(([x,y],i)=>`<div class="pin" data-h="xy" data-x="${x*W}" data-y="${y*W}" data-t="${SH[i][0]}" data-s="${SH[i][1]} hours · ${SH[i][2]} episodes<br>${SH[i][3]} → ${SH[i][4]}" style="left:${x*W}px;top:${y*W}px"><i>${i+1}</i>${SH[i][0]} <b>${SH[i][1]} h</b></div>`).join('')}<div class="abs" style="bottom:48px"><span class="leg">Bigger mountain = more hours</span></div>`,
+   `<canvas width="${W}" height="${H}"></canvas><div class="abs" style="top:72px"><div class="eye">YOUR RHYTHM</div><div class="ttl">You peak around 8 pm.</div></div><div class="pin" style="left:${hourXY(20)[0]*W-60}px;top:${hourXY(20)[1]*W+26}px"><i>★</i>Prime time <b>8 pm</b></div>${HC.map((n,h)=>`<i class="hr" data-h="xy" data-ctr="1" data-x="${hourXY(h)[0]*W}" data-y="${hourXY(h)[1]*W}" data-t="${hr(h)}" data-s="${pl(n)}" style="left:${hourXY(h)[0]*W}px;top:${hourXY(h)[1]*W}px"></i>`).join('')}<div class="abs" style="bottom:48px"><span class="leg">24 bumps = 24 hours · taller = more</span></div>`],
+  over:`<div class="mk"><div class="v"></div><div class="hh"></div><div class="r"></div><div class="fl"></div></div>`,
+  how:['<b>Hold, then slide.</b> A survey marker locks onto the nearest month, peak or hour and plants a flag with its numbers.','<b>Tap</b> left or right, or <b>swipe</b>, to change card. Same as today.','<b>New:</b> the play/pause button at the top, because this edition moves on by itself.'],
+  pick(el){const m=$('.mk');m.classList.toggle('on',!!el);if(!el)return;const x=+el.dataset.x,y=+el.dataset.y,f=$('.mk .fl');$('.mk .v').style.left=x+'px';$('.mk .hh').style.top=y+'px';$('.mk .r').style.cssText=`left:${x}px;top:${y}px`;f.innerHTML=`${po(el.dataset.t,50)}<div><b>${el.dataset.t}</b>${el.dataset.s}</div>`;const c=el.dataset.ctr,w=f.offsetWidth,h=f.offsetHeight;f.style.left=(c?RG.x*W-w/2:Math.max(10,Math.min(W-w-10,x-w/2)))+'px';f.style.top=(c?RG.y*W-h/2:y-h-24<150?y+24:y-h-24)+'px'}},
+ {id:'roll',name:'Roll Credits 2029',cls:'roll',axis:'y',auto:'roll',looks:['Premiere','Noir','Technicolor'],
+  vars:[{bg:'#0a0908',ink:'#efe7d6',lead:'#efe7d6',glow:'#ffe9b8'},{bg:'#0a0a0a',ink:'#f2f2f2',lead:'#f2f2f2',glow:'#fff'},{bg:'#14070a',ink:'#efe7d6',lead:'#ffd36b',glow:'#ffd36b'}],
+  pages:[
+   `<div class="in"><div class="cap">THE PRODUCTION</div>${rollLn('Running time','412 hours','17 days and 4 hours, end to end.')}${rollLn('Episodes','640','Across 34 shows.')}${rollLn('Feature films','24','52 hours of film.')}${rollLn('Longest take','21 days straight','Out of 214 days on set.')}</div>`,
+   `<div class="in"><div class="cap" style="margin-bottom:6px">STARRING</div><div class="star" data-h="y" data-d="61 hours, 86 episodes. March 3 to November 28.">Night Shift</div><div class="cap" style="margin:26px 0 8px">WITH</div>${SH.slice(1).map((s,i)=>rollLn(ORD[i+1],s[0],`${s[1]} hours, ${s[2]} episodes. ${s[3]} to ${s[4]}.`)).join('')}</div>`,
+   `<div class="in"><div class="cap">FEATURE PRESENTATIONS</div>${FI.map((f,i)=>rollLn(ORD[i],f[0],`${f[1]}. Watched ${f[2]}.`)).join('')}</div>`,
+   `<div class="in"><div class="cap">GENRE</div>${GE.map(([g,n],i)=>rollLn(ORD[i],g,`${n}% of your top genres. ${n*7} plays.`)).join('')}</div>`],
+  over:`<div class="boxes"></div><div class="ff"></div><div class="sub"></div>`,
+  how:['<b>Hold a line.</b> The roll stops, the line lights up, and its details appear as a subtitle. <b>Slide</b> to read the next credit.','<b>Let go</b> and the credits roll on. <b>Drag</b> to scrub, as today.','<b>New:</b> the play/pause button at the top, so the roll can be stopped for good.'],
+  pick(el){const s=$('.sub');s.classList.toggle('on',!!el);const f=$('.ff'),art=el?po((el.querySelector('b')||el).textContent,72):'';f.classList.toggle('on',!!art);if(el)s.textContent=el.dataset.d;if(art){f.innerHTML=art;const b=el.getBoundingClientRect().bottom-ph.getBoundingClientRect().top-6;f.classList.toggle('up',b>H-212)}}},
+ {id:'box',name:'Box Office 2030',cls:'box',axis:'x',snap:1,step:W*.88,looks:['Lobby','Drive-in','Premiere Night'],
+  vars:[{bg:'#1a0507',ink:'#fff3d6',bar:'#FFD27A',b1:'#3a0a0e',b2:'#1a0507',now:'#fff3d6',fb:'#1d1d1d',fi:'#FFD27A',bo:'#4a2c18',bl:'#1f1f1f'},{bg:'#03060f',ink:'#bfefff',bar:'#5CF2FF',b1:'#0a1730',b2:'#03060f',now:'#5CF2FF',fb:'#10203a',fi:'#5CF2FF',bo:'#21365c',bl:'#1f2c44'},{bg:'#000',ink:'#fff',bar:'#E8C766',b1:'#171717',b2:'#050505',now:'#E8C766',fb:'#1d1d1d',fi:'#E8C766',bo:'#8a7330',bl:'#2a2412'}],
+  pages:[
+   dep('BOX OFFICE REPORT',[['HOURS','412','17 DAYS 4 H'],['EPISODES','640','34 SHOWS'],['FILMS','24','52 HOURS'],['PEAK SHOW','8 PM','52 PLAYS']]),
+   lb('TOP BILLING','NOW PLAYING',SH.map((s,i)=>[`${i+1} ${up(s[0])}`,`${s[1]} H · ${s[2]} EPISODES`])),
+   lb('FEATURE PRESENTATIONS','NOW SCREENING',FI.map((f,i)=>[`${i+1} ${up(f[0])}`.replace('&','&amp;'),up(`${f[1]} · ${f[2]}`)])),
+   lb('GENRE','NOW SHOWING',GE.map(([g,n],i)=>[`${i+1} ${up(g)}`,`${n}% · ${n*7} PLAYS`]))],
+  how:['<b>Hold a row.</b> Its tiles flip over to a second fact. <b>Slide</b> to the next row: it flips, and the last one flips back.','<b>Swipe</b> sideways for the next board, as today. The page stays put while you hold.'],
+  pick(el,old){if(old)flip(old.querySelector('.flap'),'a');if(el)flip(el.querySelector('.flap'),'b');const pg=(el||old).closest('.pg'),art=el&&el.closest('.lb')?po(el.querySelector('.flap').dataset.a.slice(2).replace('&amp;','&'),70):'';let f=pg.querySelector('.pf');if(!f&&art){f=document.createElement('div');f.className='pf';const b=pg.querySelector('.lb');f.style.top=b.offsetTop+b.offsetHeight+60+12+'px';pg.append(f);f.offsetWidth}if(f){f.classList.toggle('on',!!art);if(art)f.innerHTML=art}}},
+ {id:'late',name:'Late Night 2031',cls:'late',axis:'y',snap:1,looks:['Broadcast','VHS','Teletext'],
+  vars:[{bg:'#030503',ink:'#d8ffd0',bar:'#7dff7d',osd:'#5bff5b',k:'#5bff5b',hero:'#b8ff9e',gb:'#0d1460',gl:'#3346d6',gi:'#ffe14d',gt:'#1a238f',gi2:'#ffe14d',gr:'#0a0f45',gs:'#fff',gsub:'#b4c2ff',bxl:'#5bff5b',bxi:'#c8ffbe'},{bg:'#030503',ink:'#d8ffd0',bar:'#fff',osd:'#00e5ff',k:'#00e5ff',hero:'#fff',gb:'#1a0d2e',gl:'#ff2bd6',gi:'#fff',gt:'#2a1450',gi2:'#00e5ff',gr:'#12081f',gs:'#fff',gsub:'#d9a7ff',bxl:'#ff2bd6',bxi:'#fff'},{bg:'#000',ink:'#d8ffd0',bar:'#ffff00',osd:'#ffff00',k:'#ff00ff',hero:'#ffff00',gb:'#000',gl:'#0000ff',gi:'#ffff00',gt:'#000',gi2:'#00ff00',gr:'#000',gs:'#fff',gsub:'#00ffff',bxl:'#00ffff',bxi:'#fff'}],
+  pages:[
+   `<div class="osd">CH 22</div><div class="in"><div class="gd"><div class="hd"><span>TONIGHT</span><span>PRIME TIME 8 PM</span></div>${[['5 PM',3],['6 PM',2],['7 PM',1],['8 PM',0],['9 PM',4]].map(([t,i])=>`<div class="rw${i?'':' hot'}" ${tv(SH[i][0],`${SH[i][1]} hours · ${SH[i][2]} episodes`,`${SH[i][3]} → ${SH[i][4]}`)}><div class="t">${t}</div><div class="s">${i?'':'★ '}${SH[i][0]}<small>${SH[i][1]} h this year</small></div></div>`).join('')}<div class="rw" ${tv('Movie night','24 films · 52 hours','Longest: Orbit, 2 h 41 m')}><div class="t">10 PM</div><div class="s">Movie night<small>24 films total</small></div></div></div></div>`,
+   `<div class="osd">CH 24</div><div class="in"><h3>FILM RATINGS TICKER</h3><div class="bx">${FI.map((f,i)=>`<div class="rw" ${tv(f[0].replace('&','&amp;'),f[1]+' long',`Watched ${f[2]}`)}>${i+1} ${up(f[0]).replace('&','&amp;')}</div>`).join('')}</div></div>`,
+   `<div class="osd">CH 26</div><div class="in"><h3>GENRE FORECAST</h3><div class="bx">${GE.map(([g,n],i)=>`<div class="rw" ${tv(g,`${n}% of your top genres`,`${n*7} plays`)}>${i+1} ${up(g)}<div class="br"><i style="width:${n/40*100}%"></i></div></div>`).join('')}</div></div>`],
+  over:`<div class="crt"></div><div class="info"><div class="a"><span></span><span>INFO</span></div><div class="b"></div></div>`,
+  how:['<b>Hold a row.</b> An info banner slides up from the bottom, like the info button on a TV remote. <b>Slide</b> to change what it describes.','<b>Swipe</b> up or down to change channel, as today.'],
+  pick(el){const n=$('.info');n.classList.toggle('on',!!el);if(el){n.querySelector('.a span').textContent=up(el.dataset.t);n.querySelector('.b').innerHTML=`${po(el.dataset.t==='Movie night'?'Orbit':el.dataset.t,46)}<div>${el.dataset.a1}<br>${el.dataset.b1}</div>`}}},
+ {id:'aurora',name:'Aurora 2032',cls:'aur',axis:'y',looks:['Northern','Dusk','Prism'],
+  vars:[{bg:'#04050a',ink:'#fff',ac:'#E4FA1A',act:'#E4FA1A',gls:'rgba(14,8,36,.42)',edge:'rgba(255,255,255,.18)',l:['#3a6ea5','#16d3b0','#7B5CFF','#2E6BFF']},{bg:'#120814',ink:'#fff',ac:'#FFC857',act:'#FFC857',gls:'rgba(14,8,36,.6)',edge:'rgba(255,255,255,.18)',l:['#3a6ea5','#FF3E7F','#5B2A86','#FFC857']},{bg:'#EEF0F6',ink:'#15151f',ac:'#7B5CFF',act:'#5535D6',gls:'rgba(255,255,255,.5)',edge:'rgba(255,255,255,.95)',l:['#9fc4ee','#FFB3E6','#C9B8FF','#A8F0FF']}],
+  pages:[
+   `<div class="in"><div class="s1">You watched</div><div class="num" data-o="412">412</div><div class="cap2" data-o="hours this year">hours this year</div><div class="gls"><div class="rib">${MH.map((h,i)=>`<div class="${i===9?'pk':''}" data-h="x" data-n="${h}" data-c="hours in ${MN[i]}"><i style="height:${h/58*100}%"></i></div>`).join('')}</div><div class="lab">${MN.map(m=>`<span>${m[0]}</span>`).join('')}</div></div></div>`,
+   `<div class="in"><div class="fan">${[1,2,0].map(i=>po(SH[i][0],74)).join('')}</div><div class="cap2" style="font-size:26px;margin-bottom:14px">Your top five</div><div class="gls">${SH.map((s,i)=>`<div class="rk" data-h="y" data-e="${s[2]} eps"><span>${i+1}</span><p>${s[0]}<i style="width:${s[1]/61*100}%"></i></p><em data-o="${s[1]} h">${s[1]} h</em></div>`).join('')}</div></div>`,
+   `<div class="in"><div class="cap2 gn" data-o="Mostly Drama" style="font-size:30px;margin:0 0 8px">Mostly Drama</div><div class="s1 gp" data-o="of your top genres" style="margin-bottom:16px">of your top genres</div><div class="gls rgs"><svg viewBox="0 0 120 120">${GE.map((g,i)=>{const r=56-i*9,c=2*Math.PI*r;return`<circle cx="60" cy="60" r="${r}" stroke="rgba(127,127,127,.2)"/><circle class="a" data-k="${i}" cx="60" cy="60" r="${r}" stroke-linecap="round" stroke-dasharray="${c*g[1]/100} ${c}" transform="rotate(-90 60 60)"/>`}).join('')}</svg><div class="rgl">${GE.map(([g,n],i)=>`<div data-h="y" data-k="${i}" data-e="${n}%" data-g="${g}" data-gp="${n}% of your top genres · ${n*7} plays"><i></i>${g}<b data-o="${n}%">${n}%</b></div>`).join('')}</div></div></div>`,
+   `<div class="in"><div class="s1" data-o="You light up around" data-held="At">You light up around</div><div class="num" data-o="8 pm" style="font-size:76px">8 pm</div><div class="cap2" data-o="your brightest hour">your brightest hour</div><div class="gls"><div class="rib n">${HC.map((n,h)=>`<div class="${h===20?'pk':''}" data-h="x" data-n="${hr(h)}" data-c="${pl(n)}"><i style="height:${Math.max(3,n/52*100)}%"></i></div>`).join('')}</div><div class="lab n"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div></div></div>`],
+  how:['<b>Hold a bar, title or ring.</b> It glows, the rest dims, and its number takes the place of the big one. <b>Slide</b> to move the light.','<b>Scroll</b> freely, as today. The page stays put while you hold.'],
+  pick(el,old,pg){if(old)pg.querySelectorAll('[data-o]').forEach(e=>e.textContent=e.dataset.o);pg.querySelectorAll('circle.a').forEach(a=>a.classList.toggle('hl',!!el&&a.dataset.k===el.dataset.k));if(!el)return;
+   if(el.dataset.n){pg.querySelector('.num').textContent=el.dataset.n;pg.querySelector('.cap2').textContent=el.dataset.c;const s=pg.querySelector('[data-held]');if(s)s.textContent=s.dataset.held}
+   if(el.dataset.e){const v=el.querySelector('[data-o]');if(el.dataset.g){pg.querySelector('.gn').textContent=el.dataset.g;pg.querySelector('.gp').textContent=el.dataset.gp}v.textContent=el.dataset.e}}}];
+
+/* Split-flap: tiles fold shut, the text swaps, tiles open. A newer flip cancels an older one. */
+function fill(f,t,shut){const big=!!f.closest('.dep'),s=big?Math.max(12,Math.min(28,Math.floor((150/t.length-3)/.66))):Math.min(25,(222/t.length-1.5)/.4);
+  f.innerHTML=[...t].map(c=>`<u style="${big?`width:${s*.66}px;height:${s*1.12}px;`:`letter-spacing:1.5px;white-space:pre;`}font-size:${s}px;${shut?'transform:scaleY(0)':''}">${c===' '?'&nbsp;':c.replace('&','&amp;')}</u>`).join('')}
+function flip(f,k){const t=f.dataset[k],id=f._id=(f._id||0)+1;if(RM)return fill(f,t);const u=[...f.children];u.forEach((e,i)=>{e.style.transitionDelay=i*6+'ms';e.style.transform='scaleY(0)'});
+  setTimeout(()=>{if(f._id!==id)return;fill(f,t,true);f.offsetWidth;[...f.children].forEach((e,i)=>{e.style.transitionDelay=i*8+'ms';e.style.transform='none'})},70+u.length*6)}
+
+/* ---------- Engine: 1:1 drag, spring on release, hold locks the page ---------- */
+let ed=ED[0],look=0,off=0,vel=0,target=null,playing=true,held=false,drag=null,cur=null,idle=0,card=0,onT=0;
+const step=()=>ed.step||(ed.axis==='x'?W:H),max=()=>(ed.pages.length-1)*step(),cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+function mount(){cur=null;held=false;drag=null;target=null;off=vel=card=onT=0;idle=9999;const v=ed.vars[look];ph.style.cssText=Object.entries(v).filter(([k])=>k!=='l').map(([k,x])=>`--${k}:${x}`).join(';');
+  const sky=v.l?`<div class="sky">${v.l.map((c,i)=>`<i style="background:radial-gradient(closest-side,${c},transparent);left:${[-70,130,-20,150][i]}px;top:${[-120,20,260,330][i]}px;transform:rotate(${[18,-14,12,-20][i]}deg)"></i>`).join('')}</div>`:'';
+  ph.className='ph';ph.innerHTML=`${sky}<div class="track ${ed.cls}${ed.id==='box'&&look===0?' curt':''}">${ed.pages.map((p,i)=>`<div class="pg" style="${ed.axis==='x'?'left':'top'}:${i*step()+(ed.id==='box'&&ed.axis==='y'?4:0)}px">${p}</div>`).join('')}</div>${ed.over||''}<div class="chrome"><span>VOL. 1 · ${up(ed.looks[look])}</span>${ed.auto?`<button id="pp"><i></i></button>`:''}<button aria-label="Close" tabindex="-1"><i style="background:none;font-size:15px">✕</i></button></div>${ed.auto==='roll'||ed.id==='aurora'?'':`<div class="dots ${ed.axis}">${ed.pages.map(()=>'<i></i>').join('')}</div>`}<div class="finger"></div>`;
+  ph.querySelectorAll('canvas').forEach((c,i)=>paint(c,i,look));ph.querySelectorAll('.flap').forEach(f=>fill(f,f.dataset.a));
+  if(v.l){const cols=[v.ac,...v.l.slice(1),v.l[0]];ph.querySelectorAll('circle.a').forEach((c,i)=>{c.setAttribute('stroke',cols[i]);c.style.color=cols[i]});ph.querySelectorAll('.rgl i').forEach((c,i)=>c.style.background=cols[i])}
+  if(ed.id==='roll'&&look===1)$('.boxes').classList.add('noir');
+  if($('#pp'))$('#pp').onclick=()=>{playing=!playing;idle=9999;pp()};pp();side();draw()}
+function pp(){const b=$('#pp');if(b){b.firstChild.textContent=playing?'❚❚':'▶';b.setAttribute('aria-label',playing?'Pause':'Play')}}
+function side(){$('#tabs').innerHTML=ED.map((e,i)=>`<button aria-pressed="${e===ed}" data-i="${i}">${e.name}</button>`).join('');$('#looks').innerHTML=ed.looks.map((l,i)=>`<button aria-pressed="${i===look}" data-i="${i}">${l}</button>`).join('');$('#how').innerHTML=`<h2>${ed.name}: what to try</h2><ul>${ed.how.map(h=>`<li>${h}</li>`).join('')}</ul>`}
+$('#tabs').onclick=e=>{const i=e.target.dataset.i;if(i){ed=ED[i];look=0;playing=!RM;mount()}};$('#looks').onclick=e=>{const i=e.target.dataset.i;if(i){look=+i;mount()}};
+function draw(){$('.track').style.transform=ed.axis==='x'?`translateX(${-off}px)`:`translateY(${-off}px)`;const n=cl(Math.round(off/step()),0,ed.pages.length-1);if(n!==card){card=n;onT=0}[...ph.querySelectorAll('.dots i')].forEach((d,i)=>d.classList.toggle('on',i===card))}
+const goTo=i=>{target=cl(i,0,ed.pages.length-1)*step()};
+function pick(p){const pages=[...ph.querySelectorAll('.pg')],src=ed.auto==='roll'?ph:pages[card];let best=null,bd=1e9;if(p)for(const e of src.querySelectorAll('[data-h]')){const r=e.getBoundingClientRect(),o=ph.getBoundingClientRect(),x=e.dataset.x&&e.dataset.h==='xy'?+e.dataset.x+o.left+6:(r.left+r.right)/2,y=e.dataset.x&&e.dataset.h==='xy'?+e.dataset.y+o.top+6:(r.top+r.bottom)/2,a=e.dataset.h,d=a==='x'?Math.abs(p.x-x):a==='y'?Math.abs(p.y-y):Math.hypot(p.x-x,p.y-y);if(d<bd){bd=d;best=e}}
+  if(best===cur)return;const old=cur;cur=best;if(old)old.classList.remove('hl');if(best)best.classList.add('hl');$('.track').classList.toggle('picked',!!best);ed.pick(best,old,pages[card])}
+const finger=e=>{const r=ph.getBoundingClientRect(),f=$('.finger');f.style.left=e.clientX-r.left-6+'px';f.style.top=e.clientY-r.top-6+'px'};
+let timer;
+ph.addEventListener('pointerdown',e=>{if(drag||held||e.target.closest('button'))return;e.preventDefault();ph.setPointerCapture(e.pointerId);ph.classList.add('down');drag={id:e.pointerId,x:e.clientX,y:e.clientY,o:off,c:Math.round(off/step()),moved:false,lp:null,v:0};target=null;vel=0;finger(e);const p={x:e.clientX,y:e.clientY};drag.last=p;timer=setTimeout(()=>{if(drag&&!drag.moved){held=true;if(ed.snap&&Math.abs(off-drag.c*step())>1)off=drag.c*step();draw();ph.classList.add('holding');pick(drag.last)}},220)});
+ph.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;drag.last={x:e.clientX,y:e.clientY};finger(e);if(held)return pick(drag.last);const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.moved&&Math.hypot(dx,dy)>8){drag.moved=true;clearTimeout(timer)}if(!drag.moved)return;
+  const d=ed.axis==='x'?dx:dy,now=e.timeStamp;let o=drag.o-d;if(o<0)o*=.25;if(o>max())o=max()+(o-max())*.25;if(drag.lp){const dt=Math.max(1,now-drag.lp.t);drag.v=.7*drag.v+.3*(o-drag.lp.o)/dt}drag.lp={t:now,o};off=o;draw()});
+function end(e){if(!drag||e.pointerId!==drag.id)return;clearTimeout(timer);ph.classList.remove('down','holding');const d=drag;drag=null;idle=0;if(held){held=false;pick(null);if(ed.snap)goTo(card);return}
+  if(d.moved){vel=d.v;if(ed.snap)goTo(Math.abs(d.v)>.3?d.c+Math.sign(d.v):cl(Math.round(off/step()),d.c-1,d.c+1));else target=cl(off+d.v*320,0,max());return}
+  if(ed.snap)goTo(card);if(e.type==='pointerup'&&ed.id==='terrain')goTo(card+(e.clientX-ph.getBoundingClientRect().left<ph.offsetWidth/3?-1:1))}
+ph.addEventListener('pointerup',end);ph.addEventListener('pointercancel',end);
+let wl=0;ph.addEventListener('wheel',e=>{e.preventDefault();if(held||drag)return;const d=Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX;idle=0;if(ed.snap){if(performance.now()-wl>450&&Math.abs(d)>8){wl=performance.now();goTo(card+Math.sign(d))}}else{target=null;off=cl(off+d,0,max());draw()}},{passive:false});
+let t0=performance.now();
+(function loop(t){const dt=Math.min(50,t-t0);t0=t;idle+=dt;
+  if(target!==null&&!drag){if(RM){off=target;target=null}else{const w=.014;for(let s=dt;s>0;s-=4){const h=Math.min(4,s);vel+=(w*w*(target-off)-2*w*vel)*h;off+=vel*h}if(Math.abs(off-target)<.4&&Math.abs(vel)<.02){off=target;target=null;vel=0}}draw()}
+  else if(ed.auto&&playing&&!RM&&!drag&&!held){if(ed.auto==='roll'&&idle>1500&&off<max()){off=Math.min(max(),off+45*dt/1000);draw()}if(ed.auto==='cards'&&card<ed.pages.length-1){onT+=dt;if(onT>5600)goTo(card+1)}}
+  requestAnimationFrame(loop)})(t0);
+if(RM)playing=false;mount();
+window.__st=()=>({ed:ed.id,look,off:Math.round(off),card,held,playing,hl:cur&&cur.textContent});
+</script></body></html>
