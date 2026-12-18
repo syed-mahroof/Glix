@@ -8,7 +8,7 @@ End Credits shipped in 2026 as one design (the poster-wall story). The user want
 
 What success looks like to the user:
 - Every year looks and moves differently from the year before, and it keeps feeling fresh when an edition comes back.
-- 2027 opens with the best one: **Terrain**, inspired by Spotify's 2026 Wrapped (topographic contour lines, a dark premium ground, colourful morphing shapes that move to a rhythm).
+- *(Order reshuffled on 2026-12-18 at the user's request: 2027 now opens with Box Office and Terrain plays in 2031; see Schedule.)* The flagship is **Terrain**, inspired by Spotify's 2026 Wrapped (topographic contour lines, a dark premium ground, colourful morphing shapes that move to a rhythm).
 - Everything is built now, so future years need no design or code work.
 
 ## Goals
@@ -46,18 +46,18 @@ What success looks like to the user:
 ### Schedule (pure, `lib/endCredits.ts`)
 
 ```
-EDITIONS = [terrain, mixtape, rollcredits, marquee, channel, aurora]   // block 0 order
+EDITIONS = [marquee, aurora, mixtape, channel, terrain, rollcredits]   // block 0 order
 FIRST = 2027, N = 6
 editionFor(year):  year < 2027 → 'posterwall'
                    i = year - 2027, block = floor(i / N)
-                   block 0 → EDITIONS[i]                               // 2027 Terrain … 2032 Aurora
+                   block 0 → EDITIONS[i]                               // 2027 Box Office … 2032 Roll Credits
                    block b > 0 → seeded Fisher-Yates shuffle of EDITIONS (seed = b);
                                  if it opens with the edition that closed block b-1, swap its first two
 lookFor(year):     block = floor((year - 2027) / N) → { vol: block + 1, look: block % 3 }
 ```
 
-- The seeded generator and the swap rule are exactly the mockup's (`seeded`, `blockOrder` in the prototype script). Copy them so the shipped schedule matches what the user saw: 2027 Terrain, 2028 Mixtape, 2029 Roll Credits, 2030 Box Office, 2031 Late Night, 2032 Aurora, then the shuffled blocks.
-- The edition depends only on **the review's year**, not on today's date. Replaying 2027 from Year in Review in 2031 still shows Terrain Vol 1. Time zones don't matter because the year comes from the route, as it does today.
+- The seeded generator and the swap rule are exactly the mockup's (`seeded`, `blockOrder` in the prototype script). The first six years were reshuffled on 2026-12-18 at the user's request: 2027 Box Office, 2028 Aurora, 2029 Mixtape, 2030 Late Night, 2031 Terrain, 2032 Roll Credits, then the shuffled blocks.
+- The edition depends only on **the review's year**, not on today's date. Replaying 2027 from Year in Review in 2031 still shows Box Office Vol 1. Time zones don't matter because the year comes from the route, as it does today.
 - Everyone sees the same edition and look in the same year (shared cards look like one campaign). Only the personal tint differs.
 
 ### Season lock (user decision, 2026-12-11)
@@ -227,7 +227,7 @@ The mockup was audited card by card (overlap, clipping, faint or tiny text, indi
   1. Coarser grid and fewer levels.
   2. Recompute the contours every other frame while the camera and the drawing stay at 60 fps.
   3. Drop the glow pass.
-- **The schedule never moves.** 2027 stays Terrain. If even the simplest step misses, stop and bring it back to the user before going further.
+- **A slow phone never moves the schedule.** Terrain keeps its year. If even the simplest step misses, stop and bring it back to the user before going further.
 - **Native release:** Skia is native code and the app's update channel is keyed on app version (`runtimeVersion.policy: appVersion`). Terrain therefore ships in a new store version with a version bump. An over-the-air update must never deliver it to an older install.
 
 ## Build order
@@ -249,7 +249,7 @@ Terrain must be on the stores well before 1 Dec 2027.
 ## Verification the builder must leave behind
 
 - **Jest, schedule:**
-  - 2027 is Terrain and 2028–2032 follow the block-0 order.
+  - 2027 is Box Office and 2028–2032 follow the block-0 order.
   - No edition appears two years running through 2300.
   - Every edition appears once per block.
   - The first 18 years are all distinct (edition, look) pairs.

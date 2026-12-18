@@ -1,4 +1,4 @@
-// Mixtape (2028): tap stories in kinetic type and flat colour blocks. TapStoryShell does the tapping,
+// Mixtape: tap stories in kinetic type and flat colour blocks. TapStoryShell does the tapping,
 // holding, auto-advance, dots and announcements; this file only draws cards and the chrome.
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';

@@ -1,4 +1,4 @@
-// Aurora (2032): a calm free-scrolling story on drifting light and frosted glass. ScrollShell (parallax) drifts each
+// Aurora: a calm free-scrolling story on drifting light and frosted glass. ScrollShell (parallax) drifts each
 // card and plays the sections as they come into view; this file draws the sky, the glass title bar and the chrome.
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';

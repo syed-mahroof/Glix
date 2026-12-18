@@ -1,4 +1,4 @@
-// Box Office (2030): a sideways paged carousel of marquee sign, boards, letterboard and ticket.
+// Box Office: a sideways paged carousel of marquee sign, boards, letterboard and ticket.
 // PagerShell (peek) does paging, dots, haptics and announcements; this file draws the cards, tilts the neighbours
 // from the shell's scroll offset (UI thread), and owns the chrome.
 import React, { useMemo } from 'react';

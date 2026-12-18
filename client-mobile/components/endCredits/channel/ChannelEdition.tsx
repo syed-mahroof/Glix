@@ -1,4 +1,4 @@
-// Late Night (2031): vertical reels, one channel per card. PagerShell does paging, dots, haptics and announcements;
+// Late Night: vertical reels, one channel per card. PagerShell does paging, dots, haptics and announcements;
 // this file draws the cards (each with a static burst on arrival) and owns the chrome.
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';

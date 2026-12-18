@@ -2,10 +2,11 @@ import { EDITIONS, editionFor, lookFor } from '../lib/endCredits';
 
 test('block 0 runs in fixed order from 2027', () => {
   expect([2027, 2028, 2029, 2030, 2031, 2032].map(editionFor))
-    .toEqual(['terrain', 'mixtape', 'rollcredits', 'marquee', 'channel', 'aurora']);
+    .toEqual(['marquee', 'aurora', 'mixtape', 'channel', 'terrain', 'rollcredits']);
 });
-test('2033 matches the approved mockup timeline', () => {
-  expect(editionFor(2033)).toBe('channel');
+test('the second block of six is shuffled from the first, in the next look', () => {
+  expect([2033, 2034, 2035, 2036, 2037, 2038].map(editionFor))
+    .toEqual(['terrain', 'rollcredits', 'aurora', 'marquee', 'mixtape', 'channel']);
   expect(lookFor(2033)).toEqual({ vol: 2, look: 1 });
 });
 test('years before 2027 keep the poster wall', () => {

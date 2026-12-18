@@ -103,8 +103,8 @@ export function creditCards(r: YearReview, theaterVisits: number): CreditCard[] 
 // ---- Yearly edition schedule (pure) ----
 export type Edition = 'terrain' | 'mixtape' | 'rollcredits' | 'marquee' | 'channel' | 'aurora';
 export type EditionOrLegacy = Edition | 'posterwall';
-/** Block 0 order: 2027 = terrain, then one edition per year. */
-export const EDITIONS: readonly Edition[] = ['terrain', 'mixtape', 'rollcredits', 'marquee', 'channel', 'aurora'];
+/** One edition per year from 2027, in this order; the later blocks of six are shuffled from it. */
+export const EDITIONS: readonly Edition[] = ['marquee', 'aurora', 'mixtape', 'channel', 'terrain', 'rollcredits'];
 export const FIRST_EDITION_YEAR = 2027;
 export const LOOK_NAMES: Record<Edition, readonly [string, string, string]> = {
   terrain: ['Contour', 'Heat', 'Atlas'],

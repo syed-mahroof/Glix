@@ -1,4 +1,4 @@
-// Roll Credits (2029): one vertical credit roll that rolls by itself. ScrollShell does the rolling
+// Roll Credits: one vertical credit roll that rolls by itself. ScrollShell does the rolling
 // (finger scrubs, rolls on again 1.5 s after release), and the announcements; this
 // file draws the credit cards and the chrome.
 import React, { useMemo, useState } from 'react';
