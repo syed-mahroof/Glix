@@ -232,7 +232,7 @@ describe('WORST_CASE', () => {
 });
 
 describe('small screen (375 x 667)', () => {
-  it('finale glass and buttons share one bottom-anchored column', async () => {
+  it('finale picture ends above the bottom-anchored buttons', async () => {
     await mount(SAMPLE_REVIEW);
     await next(creditCards(SAMPLE_REVIEW, 0).length - 1);
     let n: any = screen.getByText('Full breakdown').parent;
@@ -240,7 +240,7 @@ describe('small screen (375 x 667)', () => {
     const st = StyleSheet.flatten(n.props.style);
     expect(st.bottom).toBeGreaterThan(0);
     expect(st.top).toBeUndefined();
-    expect(walk(n).some((x) => x.props?.testID === 'au-type')).toBe(true);
+    expect(StyleSheet.flatten(screen.getByTestId('share-stage', hidden).props.style).bottom as number).toBeGreaterThanOrEqual((st.bottom as number) + 48);
   });
 });
 

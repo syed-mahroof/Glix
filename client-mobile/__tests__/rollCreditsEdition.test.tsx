@@ -61,7 +61,6 @@ describe('SAMPLE', () => {
     await next(cards.length - 1);
     expect(screen.getByText('The End')).toBeTruthy();
     expect(Math.min(...fontSizes(screen.getByTestId('rc-billing', hidden)))).toBeGreaterThanOrEqual(10);
-    expect(StyleSheet.flatten(screen.getByTestId('rc-billing-2', hidden).props.style).fontSize).toBeGreaterThanOrEqual(10);
     expect(screen.getByText('Share the poster ↗').props.numberOfLines).toBe(1);
     expect(screen.getByText('Full breakdown')).toBeTruthy();
   });
@@ -115,7 +114,7 @@ describe('WORST_CASE', () => {
 });
 
 describe('small screen (375 x 667)', () => {
-  it('finale billing and buttons share one bottom-anchored column', async () => {
+  it('finale picture ends above the bottom-anchored buttons', async () => {
     await mount(SAMPLE_REVIEW);
     await next(creditCards(SAMPLE_REVIEW, 0).length - 1);
     let n: any = screen.getByText('Share the poster ↗').parent;
@@ -123,9 +122,7 @@ describe('small screen (375 x 667)', () => {
     const st = StyleSheet.flatten(n.props.style);
     expect(st.bottom).toBeGreaterThan(0);
     expect(st.top).toBeUndefined();
-    const col: any = n;
-    const holds = (node: any, id: string): boolean => node.props?.testID === id || node.children?.some((c: any) => typeof c !== 'string' && holds(c, id));
-    expect(holds(col, 'rc-billing')).toBe(true);
+    expect(StyleSheet.flatten(screen.getByTestId('share-stage', hidden).props.style).bottom as number).toBeGreaterThanOrEqual((st.bottom as number) + 48);
   });
 });
 

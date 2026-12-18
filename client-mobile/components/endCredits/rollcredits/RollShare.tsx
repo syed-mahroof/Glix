@@ -1,64 +1,70 @@
-// Finale share: a 9:16 still in the edition's look with the vol label and tint (the end-frame glow).
-// The frame mounts only while capturing. Pattern copied from Mixtape's share.
-import * as Sharing from 'expo-sharing';
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { captureRef, releaseCapture } from 'react-native-view-shot';
+// Roll Credits' share picture: a film one-sheet. The #1 poster fills the top and fades into black, then "The End",
+// a strip of film with the next posters, and the cast with the hours each one ran.
+import { LinearGradient } from 'expo-linear-gradient';
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import { LOOK_NAMES } from '../../../lib/endCredits';
-import { extractErrorMessage } from '../../../lib/errors';
+import { watcherType } from '../../../lib/endCredits';
+import { withAlpha } from '../../../lib/theme';
 import type { YearReview } from '../../../store/watchStore';
-import { SHARE_H, SHARE_W } from '../../EndCreditsShareImage';
-import { PALS, serif, type Look } from './rollUi';
+import { SHARE_W } from '../../EndCreditsShareImage';
+import { Art, nameFit, Signature, T, useShare, useYear } from '../shareKit';
+import { serif, useRc } from './rollUi';
 
-export function ShareFrame({ r, look, vol, tint, font, italic, frameRef }: { r: YearReview; look: Look; vol: number; tint: string; font?: string; italic?: string; frameRef: React.RefObject<View | null> }) {
-  const pal = PALS[look];
-  const lead = r.top_shows[0] ?? r.most_watched_show;
-  const h = Math.round(r.hours_watched || 0);
+const Holes = () => <View style={styles.holes}>{Array.from({ length: 24 }, (_, i) => <View key={i} style={styles.hole} />)}</View>;
+
+export function RollArt({ r }: { r: YearReview }) {
+  const rc = useRc(), { tint } = useShare(), { items, totals } = useYear(r);
+  const [lead, ...rest] = items, { pal } = rc;
+  const high = rest.length ? 480 - rest.length * 20 : 540; // the poster takes the room of credits that are not there
+  const big = lead ? nameFit(lead.title, 320, 27, 19, 0.44) : null;
   return (
-    <View ref={frameRef} collapsable={false} style={[styles.frame, { backgroundColor: pal.bg }]}>
-      <View style={[styles.glow, { backgroundColor: tint }]} />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)' }]} />
-      <Text style={[styles.vol, { color: pal.ink }]}>{`GLIX END CREDITS · VOL. ${vol} · ${LOOK_NAMES.rollcredits[look].toUpperCase()}`}</Text>
-      <View style={styles.text}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={serif({ font, italic }, 72, true, { color: pal.lead, textAlign: 'center' })}>The End</Text>
-        <Text style={[styles.of, { color: pal.ink }]}>{`OF ${r.year}`}</Text>
-        <Text numberOfLines={1} style={[styles.sub, { color: pal.ink }]}>{`${h} HOURS${lead ? ` · ${lead.title.toUpperCase()}` : ''}`}</Text>
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: pal.bg }]}>
+      {lead?.poster ? <Art t={lead} w={SHARE_W} h={high} res="w780" tile={{ bg: tint, ink: tint }} /> : <View style={{ height: high, backgroundColor: tint }} />}
+      <LinearGradient colors={['rgba(0,0,0,0.62)', 'rgba(0,0,0,0)', withAlpha(tint, 0.3), pal.bg]} locations={[0, 0.2, 0.42, 0.84]} style={[styles.fade, { height: high + 1 }]} />
+      <Signature r={r} ink="#fff" style={{ top: 20 }} />
+      <View style={styles.col}>
+        <T style={[serif(rc, 88, true, { color: pal.lead, textAlign: 'center' }), styles.end]}>The End</T>
+        <T style={[styles.of, { color: pal.ink }]}>{`OF ${r.year}`}</T>
+        {rest.length ? (
+          <View style={styles.film}>
+            <Holes />
+            <View style={styles.frames}>{rest.map((t) => <Art key={t.id} t={t} w={56} tile={{ bg: '#3a3329', ink: '#efe7d6' }} />)}</View>
+            <Holes />
+          </View>
+        ) : null}
+        {lead && big ? <T style={[styles.star, { color: pal.ink }]}>STARRING</T> : null}
+        {lead && big ? <T testID="share-name" lines={big.lines} style={serif(rc, big.size, false, { lineHeight: big.size * 1.1, color: pal.lead, textAlign: 'center' })}>{lead.title}</T> : null}
+        <View style={styles.cast}>
+          {rest.map((t) => {
+            const f = nameFit(t.title, 220, 17, 13.5, 0.44);
+            return (
+              <View key={t.id} style={styles.credit}>
+                <T style={[styles.role, { color: pal.ink }]}>{t.note}</T>
+                <T testID="share-name" style={[serif(rc, f.size, false, { color: pal.ink }), { flex: 1 }]}>{t.title}</T>
+              </View>
+            );
+          })}
+        </View>
+        <T testID="rc-billing" style={[styles.bill, { color: pal.ink }]}>{totals.map((x) => x.join(' ')).join(' · ').toUpperCase()}</T>
+        <T style={[styles.bill, { color: pal.lead }]}>{`DIRECTED BY YOU, ${watcherType(r).title.toUpperCase()}`}</T>
       </View>
     </View>
   );
 }
 
-export function useRollShare(year: number) {
-  const ref = useRef<View>(null);
-  const [capturing, setCapturing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(wait.current), []); // unmounted mid-share: drop the pending capture
-  const share = async () => {
-    if (capturing) return;
-    setCapturing(true);
-    let uri: string | undefined;
-    try {
-      if (!(await Sharing.isAvailableAsync())) { setError('Sharing is not available on this device.'); return; }
-      await new Promise((res) => { wait.current = setTimeout(res, 150); }); // let the frame mount and lay out
-      uri = await captureRef(ref, { format: 'png', quality: 1, width: SHARE_W * 3, height: SHARE_H * 3 });
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `My ${year} End Credits on GLIX` });
-    } catch (e) {
-      setError(extractErrorMessage(e));
-    } finally {
-      if (uri) releaseCapture(uri);
-      setCapturing(false);
-    }
-  };
-  return { ref, capturing, share, error, clearError: () => setError(null) };
-}
-
 const styles = StyleSheet.create({
-  frame: { position: 'absolute', left: -10000, top: 0, width: SHARE_W, height: SHARE_H, overflow: 'hidden' },
-  glow: { position: 'absolute', alignSelf: 'center', top: SHARE_H * 0.2, width: SHARE_W * 1.3, height: SHARE_H * 0.45, borderRadius: SHARE_W, opacity: 0.5 },
-  vol: { position: 'absolute', left: 24, top: 40, fontSize: 11, fontWeight: '700', letterSpacing: 2 },
-  text: { position: 'absolute', left: 24, right: 24, bottom: 120 },
-  of: { textAlign: 'center', fontSize: 12, fontWeight: '600', letterSpacing: 5, marginTop: 6 },
-  sub: { textAlign: 'center', fontSize: 12, fontWeight: '600', letterSpacing: 2, marginTop: 18 },
+  fade: { position: 'absolute', left: 0, right: 0, top: 0 },
+  col: { position: 'absolute', left: 0, right: 0, bottom: 22, paddingHorizontal: 20 },
+  end: { lineHeight: 96, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 18 },
+  of: { textAlign: 'center', fontSize: 11, fontWeight: '700', letterSpacing: 5, marginTop: -4, marginBottom: 12 },
+  film: { marginHorizontal: -20, backgroundColor: '#15120e', paddingVertical: 4, marginBottom: 10 },
+  frames: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginVertical: 4 },
+  holes: { flexDirection: 'row', justifyContent: 'space-evenly' },
+  hole: { width: 7, height: 5, borderRadius: 1.5, backgroundColor: '#d8cfba' },
+  star: { textAlign: 'center', fontSize: 10, fontWeight: '700', letterSpacing: 3, opacity: 0.85, marginBottom: 1 },
+  cast: { marginTop: 3, marginBottom: 9 },
+  credit: { flexDirection: 'row', alignItems: 'center', height: 20 },
+  role: { width: 84, marginRight: 12, textAlign: 'right', fontSize: 11.5, fontWeight: '600', opacity: 0.85 },
+  bill: { textAlign: 'center', fontSize: 10, fontWeight: '700', letterSpacing: 1.4, lineHeight: 15 },
 });

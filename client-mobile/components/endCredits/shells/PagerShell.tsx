@@ -54,8 +54,9 @@ export default function PagerShell({ cards, renderCard, labelFor, interactive = 
         {cards.map((kind, i) => {
           const near = windowOf(s.index, cards.length).includes(i);
           const here = i === s.index;
+          const size = i < cards.length - 1 ? step : x ? w : h; // with `peek` nothing follows the last page: a full one, or the scroll ends before it is in place
           return (
-            <View key={kind} style={{ width: x ? step : w, height: x ? h : step }}>
+            <View key={kind} style={{ width: x ? size : w, height: x ? h : size }}>
               {near && (
                 <CardA11y focused={here} interactive={interactive(kind)} label={labelFor(kind)} onStep={(d) => jump(s.index + d)} style={styles.root}>
                   <HoldCtx.Provider value={hold.forCard(i)}>{renderCard(kind, i, here && s.active)}</HoldCtx.Provider>

@@ -16,12 +16,12 @@ import Snackbar from '../../Snackbar';
 import { CardA11y, CloseButton, PageDots, PlayPause } from '../EditionChrome';
 import { HoldCtx, useHoldStore } from '../shells/hold';
 import { useCardChange, useShellState, windowOf } from '../shells/useCardChange';
+import { ShareCtx, useEditionShare } from '../shareKit';
 import type { EditionProps } from '../types';
 import { TerrainCanvas } from './TerrainCanvas';
 import { TerrainCard } from './TerrainCards';
 import { TIME_HEAD } from './TerrainDataCards';
 import { RANGE_COLORS } from './terrainLook';
-import { ShareFrame, useTerrainShare } from './TerrainShare';
 import { palFor } from './terrainUi';
 
 const CARD_MS = 5600;
@@ -49,7 +49,8 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
   const pal = palFor(look);
   const label = (k: (typeof cards)[number] | undefined) => (k ? spokenLabel(k, r, theater) : '');
   useCardChange(index, label(cards[index]));
-  const share = useTerrainShare(year);
+  const volLabel = `VOL. ${vol} · ${LOOK_NAMES.terrain[look].toUpperCase()}`;
+  const share = useEditionShare(year, volLabel, tint);
 
   const cam = useSharedValue(0), startCam = useSharedValue(0), idx = useSharedValue(0), finger = useSharedValue(0), glow = useSharedValue(0);
   const [held, setHeld] = useState(false), [dragging, setDragging] = useState(false), [playing, setPlaying] = useState(true);
@@ -94,6 +95,7 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
 
   if (!n) return null;
   return (
+    <ShareCtx.Provider value={share}>
     <View style={[styles.root, { backgroundColor: RANGE_COLORS[look][0] }]}>
       <TerrainCanvas lands={lands} look={look} camera={cam} finger={finger} glow={glow} paused={!active || held} still={reduceMotion} />
       <GestureDetector gesture={gesture}>
@@ -104,22 +106,22 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
         return (
           <CardA11y key={cards[i]} focused={here} interactive={fin} label={label(cards[i])} onStep={go}
             style={[StyleSheet.absoluteFill, { zIndex: here ? 1 : 0 }]} pointerEvents={here && fin ? 'box-none' : 'none'}>
-            {here ? <HoldCtx.Provider value={store}><TerrainCard kind={cards[i]} r={r} pal={pal} reduce={reduceMotion} live={active} theater={theater}
+            {here ? <HoldCtx.Provider value={store}><TerrainCard kind={cards[i]} look={look} r={r} pal={pal} reduce={reduceMotion} live={active} theater={theater}
               onBreakdown={onBreakdown} onShare={share.share} sharing={share.capturing} /></HoldCtx.Provider> : null}
           </CardA11y>
         );
       })}
       <View pointerEvents="box-none" style={[styles.chrome, { top: insets.top + 4 }]}>
-        <Text style={[styles.vol, { color: pal.ink }]}>{`VOL. ${vol} · ${LOOK_NAMES.terrain[look].toUpperCase()}`}</Text>
+        <Text style={[styles.vol, { color: pal.ink }]}>{volLabel}</Text>
         <View style={styles.btns}>
           {screenReader || index >= n - 1 ? null : <PlayPause playing={playing} onToggle={() => setPlaying((p) => !p)} color={pal.ink} />}
           <CloseButton onClose={onClose} color={pal.ink} />
         </View>
       </View>
       <PageDots count={n} index={index} axis="x" onSelect={setIndex} color={pal.ink} />
-      {share.capturing ? <ShareFrame r={r} look={look} vol={vol} tint={tint} frameRef={share.ref} /> : null}
       <Snackbar visible={!!share.error} message={share.error ?? ''} onDismiss={share.clearError} />
     </View>
+    </ShareCtx.Provider>
   );
 }
 

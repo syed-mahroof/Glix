@@ -12,9 +12,9 @@ import { CloseButton } from '../EditionChrome';
 import { NO_HOLD, useHoldStore } from '../shells/hold';
 import TapStoryShell from '../shells/TapStoryShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
+import { ShareCtx, useEditionShare } from '../shareKit';
 import type { EditionProps } from '../types';
 import { chartLabel, MixtapeCard } from './MixtapeCards';
-import { ShareFrame, useMixtapeShare } from './MixtapeShare';
 import { blockFor, MxCtx, Reveal } from './mixtapeUi';
 
 export default function MixtapeEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
@@ -24,10 +24,12 @@ export default function MixtapeEdition({ review: r, theater, year, vol, look, ti
   const { reduceMotion } = useEndCreditsEnv();
   const [index, setIndex] = useState(0);
   const src = useHoldStore();
-  const share = useMixtapeShare(year);
+  const label = `VOL. ${vol} · ${LOOK_NAMES.mixtape[look].toUpperCase()}`;
+  const share = useEditionShare(year, label, tint);
   if (!cards.length) return null;
   const ink = cards[index] === 'topShow' ? '#fff' : blockFor(look, cards[index]).ink;
   return (
+    <ShareCtx.Provider value={share}>
     <View style={styles.root}>
       <TapStoryShell cards={cards} labelFor={(k) => [cardLabel(k, r, theater), chartLabel(k, r, theater)].filter(Boolean).join(' ')} onIndexChange={setIndex} onHold={src.set} deck
         renderCard={(kind, _i, active, playing = false) => (
@@ -36,12 +38,12 @@ export default function MixtapeEdition({ review: r, theater, year, vol, look, ti
           </MxCtx.Provider>
         )} />
       <View pointerEvents="box-none" style={[styles.chrome, { top: insets.top + 14 }]}>
-        <Text style={[styles.vol, { color: ink }]}>{`VOL. ${vol} · ${LOOK_NAMES.mixtape[look].toUpperCase()}`}</Text>
+        <Text style={[styles.vol, { color: ink }]}>{label}</Text>
         <CloseButton onClose={onClose} color={ink} />
       </View>
-      {share.capturing ? <ShareFrame r={r} look={look} vol={vol} tint={tint} font={font} frameRef={share.ref} /> : null}
       <Snackbar visible={!!share.error} message={share.error ?? ''} onDismiss={share.clearError} />
     </View>
+    </ShareCtx.Provider>
   );
 }
 

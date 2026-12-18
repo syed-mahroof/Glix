@@ -153,7 +153,7 @@ export function ChannelCard({ kind, ...p }: CardProps & { kind: CreditCard }) {
       const w = watcherType(r);
       return <Lines ch={ch} head="YOU ARE" lines={[up(w.title), ...w.facts.map(up)]} />;
     }
-    default: return <ChannelFinale r={r} tint={p.tint} onBreakdown={p.onBreakdown} onShare={p.onShare} sharing={p.sharing} />;
+    default: return <ChannelFinale r={r} onBreakdown={p.onBreakdown} onShare={p.onShare} sharing={p.sharing} />;
   }
 }
 

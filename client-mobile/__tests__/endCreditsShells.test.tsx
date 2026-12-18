@@ -188,6 +188,15 @@ it('PagerShell x dots are labelled Card n of N', async () => {
   for (const n of [1, 2, 3]) expect(screen.getByLabelText(`Card ${n} of 3`)).toBeTruthy();
 });
 
+it('PagerShell peek: the last page is as wide as the screen, so the swipe can finish on it', async () => {
+  await mount((p) => <PagerShell {...p} axis="x" peek />);
+  const widths = screen.getByTestId('pager').children.flatMap((c: any) => (c.props.style?.width ? [c] : c.children)).map((c: any) => c.props.style.width);
+  const { width } = require('react-native').Dimensions.get('window');
+  expect(widths).toHaveLength(3);
+  // the furthest it scrolls (content less one screen) is the last card's own place
+  expect(widths.reduce((n: number, w: number) => n + w, 0) - width).toBeCloseTo(widths[0] * 2);
+});
+
 it('PagerShell accepts an optional scrollOffset shared value and still renders', async () => {
   const { makeMutable } = require('react-native-reanimated');
   const scrollOffset = makeMutable(0);

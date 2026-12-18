@@ -12,9 +12,9 @@ import Snackbar from '../../Snackbar';
 import { CloseButton, PlayPause } from '../EditionChrome';
 import ScrollShell from '../shells/ScrollShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
+import { ShareCtx, useEditionShare } from '../shareKit';
 import type { EditionProps } from '../types';
 import { holdable, RollCard } from './RollCards';
-import { ShareFrame, useRollShare } from './RollShare';
 import { PALS, RcCtx, Subtitle, useSaid } from './rollUi';
 
 export default function RollCreditsEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
@@ -24,13 +24,15 @@ export default function RollCreditsEdition({ review: r, theater, year, vol, look
   const font = loaded ? 'CormorantGaramond-Medium' : undefined;
   const italic = loaded ? 'CormorantGaramond-MediumItalic' : undefined;
   const { reduceMotion, screenReader } = useEndCreditsEnv();
-  const share = useRollShare(year);
+  const label = `VOL. ${vol} · ${LOOK_NAMES.rollcredits[look].toUpperCase()}`;
+  const share = useEditionShare(year, label, tint);
   const said = useSaid();
   const [playing, setPlaying] = useState(true);
   const [index, setIndex] = useState(0);
   if (!cards.length) return null;
   const pal = PALS[look];
   return (
+    <ShareCtx.Provider value={share}>
     <View style={[styles.root, { backgroundColor: pal.bg }]}>
       <ScrollShell mode="roll" cards={cards} playing={playing} onIndexChange={setIndex} labelFor={(k) => spokenLabel(k, r, theater)} holdable={(k) => holdable(k, r, theater)}
         renderCard={(kind, _i, active) => (
@@ -40,15 +42,15 @@ export default function RollCreditsEdition({ review: r, theater, year, vol, look
         )} />
       <Subtitle store={said} reduce={reduceMotion} italic={italic} />
       <View pointerEvents="box-none" style={[styles.chrome, { top: insets.top + 14 }]}>
-        <Text style={[styles.vol, { color: pal.ink }]}>{`VOL. ${vol} · ${LOOK_NAMES.rollcredits[look].toUpperCase()}`}</Text>
+        <Text style={[styles.vol, { color: pal.ink }]}>{label}</Text>
         <View style={styles.buttons}>
           {reduceMotion || screenReader || index >= cards.length - 1 ? null : <PlayPause playing={playing} onToggle={() => setPlaying((p) => !p)} color={pal.ink} />}
           <CloseButton onClose={onClose} color={pal.ink} />
         </View>
       </View>
-      {share.capturing ? <ShareFrame r={r} look={look} vol={vol} tint={tint} font={font} italic={italic} frameRef={share.ref} /> : null}
       <Snackbar visible={!!share.error} message={share.error ?? ''} onDismiss={share.clearError} />
     </View>
+    </ShareCtx.Provider>
   );
 }
 

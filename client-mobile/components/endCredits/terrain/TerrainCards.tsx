@@ -8,8 +8,11 @@ import { filmFact, genreFacts } from '../../../lib/endCreditsFacts';
 import { ECLIPSE, HOUR_H, HOUR_Y, hourX, MOVIE_XY, PLATEAU_XY, yScale } from '../../../lib/terrain/fields';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
+import { X_DOTS_BOTTOM } from '../EditionChrome';
+import { ShareStage } from '../shareKit';
 import { usePosters } from '../shells/hold';
 import { axisText, TimeCard, TopShowCard, TopShowsCard, type DataCardProps } from './TerrainDataCards';
+import { TerrainArt } from './TerrainShare';
 import { Marker, useSpot, type Spot } from './TerrainMarker';
 import { BottomRise, Eyebrow, Legend, Pin, pinOpacity, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
 
@@ -137,8 +140,9 @@ function Type({ r, pal, reduce }: P) {
   );
 }
 
-function Finale({ r, pal, reduce, top, onBreakdown, onShare, sharing }: P & { onBreakdown(): void; onShare(): void; sharing: boolean }) {
-  const w = watcherType(r), lead = r.top_shows[0] ?? r.most_watched_show;
+/** The share picture, then Share and Full breakdown. */
+function Finale({ r, pal, look, reduce, top, onBreakdown, onShare, sharing }: P & { look: 0 | 1 | 2; onBreakdown(): void; onShare(): void; sharing: boolean }) {
+  const { bottom } = useSafeAreaInsets();
   const btn = (text: string, onPress: () => void, solid: boolean, label: string, disabled?: boolean) => (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       style={[styles.btn, solid ? { backgroundColor: pal.accent } : { backgroundColor: pal.glass, borderColor: pal.border, borderWidth: 1 }]}>
@@ -147,18 +151,8 @@ function Finale({ r, pal, reduce, top, onBreakdown, onShare, sharing }: P & { on
   );
   return (
     <>
-      <Rise reduce={reduce} delay={200} pointerEvents="none" style={[styles.top, { top }]}>
-        <Text style={[styles.line, { color: pal.ink, textShadowColor: pal.halo }]}>That's a wrap</Text>
-        <Text style={[styles.line, { color: pal.ink, textShadowColor: pal.halo }]}>{`on ${r.year}.`}</Text>
-      </Rise>
-      <Rise reduce={reduce} delay={600} pointerEvents="none" style={[styles.card, { backgroundColor: pal.glass, borderColor: pal.border }]}>
-        <Eyebrow pal={pal} text={`YOUR MAP · ${r.year}`} />
-        <Tiles>
-          <Tile pal={pal} big={String(Math.round(r.hours_watched || 0))} small="hours" />
-          <Tile pal={pal} big={String(r.unique_shows ?? 0)} small="shows" />
-          <Tile pal={pal} big={String(r.unique_movies ?? r.movies_watched ?? 0)} small="films" />
-        </Tiles>
-        <Text numberOfLines={1} style={[styles.tty, { color: pal.accent }]}>{w.title}{lead ? <Text style={{ color: pal.sub, fontWeight: '500', fontSize: 12 }}>{` · summit: ${lead.title}`}</Text> : null}</Text>
+      <Rise reduce={reduce} delay={200} pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <ShareStage r={r} top={top - 10} bottom={bottom + X_DOTS_BOTTOM + 88}><TerrainArt r={r} look={look} pal={pal} /></ShareStage>
       </Rise>
       <BottomRise reduce={reduce} delay={1200} lift={10} style={{ flexDirection: 'row', gap: 10 }}>
         {btn(sharing ? 'Preparing…' : 'Share', onShare, true, `Share your ${r.year} End Credits`, sharing)}
@@ -168,8 +162,8 @@ function Finale({ r, pal, reduce, top, onBreakdown, onShare, sharing }: P & { on
   );
 }
 
-export function TerrainCard({ kind, theater, onBreakdown, onShare, sharing, ...p }: { kind: CreditCard; r: YearReview; pal: Pal; reduce: boolean; live: boolean; theater?: TheaterYear;
-  onBreakdown(): void; onShare(): void; sharing: boolean }) {
+export function TerrainCard({ kind, look, theater, onBreakdown, onShare, sharing, ...p }: { kind: CreditCard; r: YearReview; pal: Pal; reduce: boolean; live: boolean; theater?: TheaterYear;
+  look: 0 | 1 | 2; onBreakdown(): void; onShare(): void; sharing: boolean }) {
   const insets = useSafeAreaInsets();
   const q: P = { ...p, theater, top: insets.top + 64 };
   switch (kind) {
@@ -182,7 +176,7 @@ export function TerrainCard({ kind, theater, onBreakdown, onShare, sharing, ...p
     case 'taste': return <Taste {...q} />;
     case 'rhythm': return <Rhythm {...q} />;
     case 'type': return <Type {...q} />;
-    case 'finale': return <Finale {...q} onBreakdown={onBreakdown} onShare={onShare} sharing={sharing} />;
+    case 'finale': return <Finale {...q} look={look} onBreakdown={onBreakdown} onShare={onShare} sharing={sharing} />;
   }
 }
 
@@ -196,8 +190,6 @@ const styles = StyleSheet.create({
   center: { position: 'absolute', left: 0, alignItems: 'center' },
   craterNum: { fontSize: 64, fontWeight: '800', letterSpacing: -3 },
   craterSub: { fontSize: 13, fontWeight: '600' },
-  card: { position: 'absolute', left: 20, right: 20, top: '40%', padding: 18, borderRadius: 24, borderWidth: 1 },
-  tty: { marginTop: 12, fontSize: 18, fontWeight: '800' },
   btn: { flex: 1, minHeight: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   btnText: { fontSize: 15, fontWeight: '700' },
 });

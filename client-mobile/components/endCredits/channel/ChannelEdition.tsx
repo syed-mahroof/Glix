@@ -11,10 +11,10 @@ import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
 import PagerShell from '../shells/PagerShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
+import { ShareCtx, useEditionShare } from '../shareKit';
 import type { EditionProps } from '../types';
 import { ChannelCard, infosFor } from './ChannelCards';
 import { guideRows } from './ChannelGuide';
-import { ShareFrame, useChannelShare } from './ChannelShare';
 import { ChCtx, palFor } from './channelUi';
 
 export default function ChannelEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
@@ -22,10 +22,12 @@ export default function ChannelEdition({ review: r, theater, year, vol, look, ti
   const cards = useMemo(() => creditCards(r, theater?.stats?.visits ?? 0), [r, theater]);
   const font = useEditionFont('channel') ? 'VT323-Regular' : undefined;
   const { reduceMotion } = useEndCreditsEnv();
-  const share = useChannelShare(year);
+  const label = `VOL. ${vol} · ${LOOK_NAMES.channel[look].toUpperCase()}`;
+  const share = useEditionShare(year, label, tint);
   const pal = palFor(look);
   if (!cards.length) return null;
   return (
+    <ShareCtx.Provider value={share}>
     <View style={[styles.root, { backgroundColor: pal.bg }]}>
       <PagerShell axis="y" cards={cards} labelFor={(k) => (k === 'topShow'
           ? [cardLabel(k, r, theater), detailLabel('topShows', r, theater), guideRows(r).flatMap((x) => x.info?.lines ?? []).find((l) => l.startsWith('Longest:'))].filter(Boolean).join(' ')
@@ -39,12 +41,12 @@ export default function ChannelEdition({ review: r, theater, year, vol, look, ti
           </ChCtx.Provider>
         )} />
       <View pointerEvents="box-none" style={[styles.chrome, { top: insets.top + 14 }]}>
-        <Text style={[styles.vol, { color: pal.bar }]}>{`VOL. ${vol} · ${LOOK_NAMES.channel[look].toUpperCase()}`}</Text>
+        <Text style={[styles.vol, { color: pal.bar }]}>{label}</Text>
         <CloseButton onClose={onClose} color={pal.bar} />
       </View>
-      {share.capturing ? <ShareFrame r={r} look={look} vol={vol} tint={tint} font={font} frameRef={share.ref} /> : null}
       <Snackbar visible={!!share.error} message={share.error ?? ''} onDismiss={share.clearError} />
     </View>
+    </ShareCtx.Provider>
   );
 }
 

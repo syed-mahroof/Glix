@@ -11,12 +11,12 @@ import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
 import ScrollShell from '../shells/ScrollShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
+import { ShareCtx, useEditionShare } from '../shareKit';
 import type { EditionProps } from '../types';
 import { AuroraCard, holds } from './AuroraCards';
-import { ShareFrame, useAuroraShare } from './AuroraShare';
 import { AuCtx, Glass, PALS, Sky, useAu } from './auroraUi';
 
-/** The glass title bar: fades in once you scroll past the hero. */
+/** The glass title bar: fades in once you scroll past the hero, and makes room for the share picture. */
 function TitleBar({ shown, year, reduce }: { shown: boolean; year: number; reduce: boolean }) {
   const v = useSharedValue(0);
   useEffect(() => { v.value = reduce ? (shown ? 1 : 0) : withTiming(shown ? 1 : 0, { duration: 350 }); }, [shown, reduce, v]);
@@ -30,10 +30,12 @@ export default function AuroraEdition({ review: r, theater, year, vol, look, tin
   const cards = useMemo(() => creditCards(r, theater?.stats?.visits ?? 0), [r, theater]);
   const { reduceMotion } = useEndCreditsEnv();
   const [index, setIndex] = useState(0);
-  const share = useAuroraShare(year);
+  const label = `VOL. ${vol} · ${LOOK_NAMES.aurora[look].toUpperCase()}`;
+  const share = useEditionShare(year, label, tint);
   if (!cards.length) return null;
   const pal = PALS[look];
   return (
+    <ShareCtx.Provider value={share}>
     <View style={[styles.root, { backgroundColor: pal.bg }]}>
       <Sky look={look} tint={tint} />
       <ScrollShell mode="parallax" cards={cards} labelFor={(k) => spokenLabel(k, r, theater)} holdable={(k) => holds(k, r, theater)} onIndexChange={setIndex}
@@ -43,15 +45,15 @@ export default function AuroraEdition({ review: r, theater, year, vol, look, tin
           </AuCtx.Provider>
         )} />
       <View pointerEvents="box-none" style={[styles.chrome, { top: insets.top + 14 }]}>
-        <Text style={[styles.vol, { color: pal.ink }]}>{`VOL. ${vol} · ${LOOK_NAMES.aurora[look].toUpperCase()}`}</Text>
+        <Text style={[styles.vol, { color: pal.ink }]}>{label}</Text>
         <CloseButton onClose={onClose} color={pal.ink} />
       </View>
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.barWrap, { top: insets.top + 58 }]}>
-        <AuCtx.Provider value={{ active: true, reduce: reduceMotion, look, tint, pal }}><TitleBar shown={index > 0} year={year} reduce={reduceMotion} /></AuCtx.Provider>
+        <AuCtx.Provider value={{ active: true, reduce: reduceMotion, look, tint, pal }}><TitleBar shown={index > 0 && index < cards.length - 1} year={year} reduce={reduceMotion} /></AuCtx.Provider>
       </View>
-      {share.capturing ? <ShareFrame r={r} look={look} vol={vol} tint={tint} frameRef={share.ref} /> : null}
       <Snackbar visible={!!share.error} message={share.error ?? ''} onDismiss={share.clearError} />
     </View>
+    </ShareCtx.Provider>
   );
 }
 

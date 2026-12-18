@@ -13,7 +13,7 @@ import { HoldPoster, useHoldPick, usePosters } from '../shells/hold';
 import { MarqueeFinale } from './MarqueeFinale';
 import { bebas, Body, Flap, Hl, Letterboard, Note, Rise, Scene, Sign, useMq, type LRow } from './marqueeUi';
 
-export interface CardProps { r: YearReview; tint: string; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean }
+export interface CardProps { r: YearReview; theater?: TheaterYear; onBreakdown(): void; onShare(): void; sharing: boolean }
 const up = (s: string) => s.toUpperCase();
 const mon = (m: string | null | undefined) => (m ? up(m.slice(0, 3)) : '—'); // a full month name never fits a flap row
 /** Largest tile size (max 28) at which `len` tiles fit the value column; never truncates the text. */
@@ -164,7 +164,7 @@ export function MarqueeCard({ kind, ...p }: CardProps & { kind: CreditCard }) {
     case 'taste': return <Boarded head="GENRE" rows={lineRows(kind, r)!} />;
     case 'rhythm': return <Board head="SHOWTIMES" rows={boardRows(kind, r, theater)!} />;
     case 'type': return <Boarded head="YOUR BILLING" rows={lineRows(kind, r)!} note={watcherType(r).blurb} />;
-    default: return <MarqueeFinale r={r} tint={p.tint} onBreakdown={p.onBreakdown} onShare={p.onShare} sharing={p.sharing} />;
+    default: return <MarqueeFinale r={r} onBreakdown={p.onBreakdown} onShare={p.onShare} sharing={p.sharing} />;
   }
 }
 

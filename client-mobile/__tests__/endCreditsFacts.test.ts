@@ -1,6 +1,6 @@
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { detailLabel, spokenLabel } from '../lib/endCreditsA11y';
-import { dayOf, filmFact, genreFacts, hm, minutesPerDay, minutesPerTrip, monthFacts, monthText, peakHour, showFact, showText, tripMonths } from '../lib/endCreditsFacts';
+import { dayOf, filmFact, genreFacts, hm, minutesPerDay, minutesPerTrip, monthFacts, monthText, peakHour, showFact, showText, topTitles, tripMonths, yearTotals } from '../lib/endCreditsFacts';
 import type { TheaterYear } from '../store/listsStore';
 import type { YearReview, YearReviewTitle } from '../store/watchStore';
 
@@ -70,5 +70,28 @@ describe('detailLabel', () => {
   });
   it('the worst case never says NaN, null or undefined', () => {
     for (const k of ['time', 'topShow', 'topShows', 'movies', 'bigScreen', 'taste', 'rhythm'] as const) expect(detailLabel(k, WORST_CASE_REVIEW)).not.toMatch(/NaN|null|undefined|\b0 /);
+  });
+});
+
+describe('share picture titles', () => {
+  const show = (i: number) => ({ tmdb_id: i, title: `Show ${i}`, poster_path: `/s${i}.jpg`, episodes_watched: 9, media_type: 'tv' as const });
+  const base: YearReview = { ...SAMPLE_REVIEW, watched_shows: [], most_watched_show: null, top_movies: undefined };
+  it('five shows: ranked, no films', () => {
+    const r = { ...base, top_shows: [1, 2, 3, 4, 5].map(show), watched_shows: [film({ tmdb_id: 1, media_type: 'tv', minutes_watched: 600 })], watched_movies: [film({})] };
+    expect(topTitles(r).map((t) => [t.mark, t.title, t.note])).toEqual([['1', 'Show 1', '10 h'], ['2', 'Show 2', ''], ['3', 'Show 3', ''], ['4', 'Show 4', ''], ['5', 'Show 5', '']]);
+  });
+  it('fewer shows: films fill the places, marked + and never numbered as shows', () => {
+    const r = { ...base, top_shows: [show(1)], watched_movies: [1, 2, 3, 4, 5, 6].map((i) => film({ tmdb_id: i, title: `Film ${i}` })) };
+    const t = topTitles(r);
+    expect(t.map((x) => x.mark)).toEqual(['1', '+', '+', '+', '+']);
+    expect(new Set(t.map((x) => x.id)).size).toBe(5); // a show and a film can share a TMDB number
+  });
+  it('only films are numbered; nothing at all is an empty list', () => {
+    expect(topTitles({ ...base, top_shows: [], watched_movies: [film({})] }).map((t) => [t.mark, t.note])).toEqual([['1', 'film']]);
+    expect(topTitles({ ...base, top_shows: [], watched_movies: [] })).toEqual([]);
+  });
+  it('totals: grouped, singular at one, zero shows and films left out', () => {
+    expect(yearTotals({ ...base, hours_watched: 1284.4, unique_shows: 1, unique_movies: 0 })).toEqual([['1,284', 'hours'], ['1', 'show']]);
+    expect(yearTotals({ ...base, hours_watched: 0, unique_shows: 0, unique_movies: 0 })).toEqual([['0', 'hours']]);
   });
 });

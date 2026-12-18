@@ -1,64 +1,65 @@
-// Finale share: a 9:16 still in the edition's look with the vol label and tint (the tinted light).
-// The frame mounts only while capturing. Pattern copied from Roll Credits' share.
-import * as Sharing from 'expo-sharing';
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { captureRef, releaseCapture } from 'react-native-view-shot';
+// Aurora's share picture: the posters fanned out in the light, #1 in front, over one pane of glass with the names.
+// The glass is a plain fill (no BlurView): Android's capture does not draw a blur.
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import { LOOK_NAMES, watcherType } from '../../../lib/endCredits';
-import { extractErrorMessage } from '../../../lib/errors';
+import { watcherType } from '../../../lib/endCredits';
 import type { YearReview } from '../../../store/watchStore';
-import { SHARE_H, SHARE_W } from '../../EndCreditsShareImage';
-import { Light, PALS, type Look } from './auroraUi';
+import { Art, listHeight, Names, Signature, T, useShare, useYear } from '../shareKit';
+import { Light, useAu } from './auroraUi';
 
-export function ShareFrame({ r, look, vol, tint, frameRef }: { r: YearReview; look: Look; vol: number; tint: string; frameRef: React.RefObject<View | null> }) {
-  const pal = PALS[look];
-  const h = Math.round(r.hours_watched || 0);
+const ROW = 30, TOP = 130;
+/** [centre from the middle, drop, width, degrees] by rank. */
+const FAN = [[0, 0, 140, 0], [-70, 24, 116, -9], [70, 24, 116, 9], [-123, 58, 98, -17], [123, 58, 98, 17]];
+const SIDE = [undefined, 'left', 'right', 'left', 'right'] as const; // where a lower card still shows
+
+export function AuroraArt({ r }: { r: YearReview }) {
+  const { pal, look } = useAu(), { tint } = useShare(), { items, totals } = useYear(r);
+  const pane = 510 - listHeight(items.length, ROW), k = (pane - TOP) / 230;
   return (
-    <View ref={frameRef} collapsable={false} style={[styles.frame, { backgroundColor: pal.bg }]}>
-      <Light color={tint} size={420} style={{ left: -120, top: -80 }} />
-      <Light color={pal.lights[0]} size={380} style={{ right: -140, top: 220 }} />
-      <Light color={pal.lights[1]} size={380} style={{ left: -100, bottom: -80 }} />
-      <Text style={[styles.vol, { color: pal.ink }]}>{`GLIX END CREDITS · VOL. ${vol} · ${LOOK_NAMES.aurora[look].toUpperCase()}`}</Text>
-      <View style={[styles.card, { backgroundColor: pal.glass, borderColor: pal.edge }]}>
-        <Text numberOfLines={1} style={[styles.year, { color: pal.ink }]}>{String(r.year)}</Text>
-        <Text numberOfLines={1} style={[styles.line, { color: pal.ink }]}>{`${h.toLocaleString('en-US')} hours of stories`}</Text>
-        <Text numberOfLines={1} style={[styles.ty, { color: pal.accentText }]}>{watcherType(r).title}</Text>
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: pal.bg }]}>
+      <View style={[StyleSheet.absoluteFill, look === 2 && { opacity: 0.7 }]}>
+        <Light color={pal.lights[0]} size={440} style={{ right: -170, top: 150 }} />
+        <Light color={pal.lights[1]} size={420} style={{ left: -170, top: 250 }} />
+        <Light color={pal.lights[2]} size={380} style={{ right: -120, bottom: -130 }} />
+        <Light color={tint} size={420} style={{ left: -30, top: -20 }} />
+      </View>
+      <Signature r={r} ink={pal.ink} style={{ top: 20 }} />
+      <T style={[styles.year, { color: pal.ink }]}>{String(r.year)}</T>
+      {items.map((t, i) => {
+        const [x, y, w, deg] = FAN[i];
+        return (
+          <View key={t.id} style={[styles.card, { left: 180 + (x - w / 2) * k, top: TOP + y * k, zIndex: 5 - i, transform: [{ rotate: `${deg}deg` }] }]}>
+            <Art t={t} w={w * k} res={i ? 'w500' : 'w780'} tile={{ bg: i ? pal.lights[(i - 1) % 3] : tint, side: SIDE[i] }} style={[styles.poster, { borderColor: pal.edge }]} />
+          </View>
+        );
+      })}
+      <View style={[styles.glass, { top: pane, borderColor: pal.edge }]}>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: pal.bg, opacity: 0.42 }]} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: pal.glass }]} />
+        <T testID="au-type" style={[styles.type, { color: pal.accentText }]}>{watcherType(r).title}</T>
+        <Names items={items} width={296} row={ROW} max={15} min={11.5} ratio={0.53} type={(n) => ({ fontSize: n, fontWeight: '600', letterSpacing: -0.1 })} ink={pal.ink} accent={pal.accentText} sub={pal.ink} />
+        <View style={[styles.stats, { borderColor: pal.edge }]}>
+          {totals.map(([n, w]) => (
+            <View key={w} style={styles.stat}>
+              <T style={[styles.statN, { color: pal.ink }]}>{n}</T>
+              <T style={[styles.statL, { color: pal.ink }]}>{w}</T>
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   );
 }
 
-export function useAuroraShare(year: number) {
-  const ref = useRef<View>(null);
-  const [capturing, setCapturing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(wait.current), []); // unmounted mid-share: drop the pending capture
-  const share = async () => {
-    if (capturing) return;
-    setCapturing(true);
-    let uri: string | undefined;
-    try {
-      if (!(await Sharing.isAvailableAsync())) { setError('Sharing is not available on this device.'); return; }
-      await new Promise((res) => { wait.current = setTimeout(res, 150); }); // let the frame mount and lay out
-      uri = await captureRef(ref, { format: 'png', quality: 1, width: SHARE_W * 3, height: SHARE_H * 3 });
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `My ${year} End Credits on GLIX` });
-    } catch (e) {
-      setError(extractErrorMessage(e));
-    } finally {
-      if (uri) releaseCapture(uri);
-      setCapturing(false);
-    }
-  };
-  return { ref, capturing, share, error, clearError: () => setError(null) };
-}
-
 const styles = StyleSheet.create({
-  frame: { position: 'absolute', left: -10000, top: 0, width: SHARE_W, height: SHARE_H, overflow: 'hidden' },
-  vol: { position: 'absolute', left: 24, top: 40, fontSize: 11, fontWeight: '700', letterSpacing: 2 },
-  card: { position: 'absolute', left: 22, right: 22, bottom: 120, borderRadius: 28, borderWidth: 1, padding: 22 },
-  year: { fontSize: 64, fontWeight: '200', letterSpacing: -3 },
-  line: { fontSize: 16, fontWeight: '600', marginTop: 10 },
-  ty: { fontSize: 18, fontWeight: '600', marginTop: 14 },
+  year: { position: 'absolute', left: 0, right: 0, top: 30, textAlign: 'center', fontSize: 128, lineHeight: 140, fontWeight: '200', letterSpacing: -8 },
+  card: { position: 'absolute', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 10 } },
+  poster: { borderRadius: 12, borderWidth: 1 },
+  glass: { position: 'absolute', left: 16, right: 16, borderRadius: 26, borderWidth: 1, overflow: 'hidden', paddingHorizontal: 15, paddingTop: 12 },
+  type: { fontSize: 18, fontWeight: '700', letterSpacing: -0.3, marginBottom: 4 },
+  stats: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, marginTop: 6, paddingTop: 8, paddingBottom: 12 },
+  stat: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
+  statN: { fontSize: 20, fontWeight: '700', letterSpacing: -0.5 },
+  statL: { fontSize: 12, fontWeight: '500' },
 });

@@ -1,60 +1,63 @@
-// Finale share: a 9:16 still in the look with the vol label and tint. The frame mounts only while capturing.
-// Pattern copied from Marquee/Terrain.
-import * as Sharing from 'expo-sharing';
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { captureRef, releaseCapture } from 'react-native-view-shot';
+// Late Night's share picture: the #1 show on an old TV, the hours on air, and the programme guide with a poster per row.
+import { LinearGradient } from 'expo-linear-gradient';
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import { LOOK_NAMES } from '../../../lib/endCredits';
-import { extractErrorMessage } from '../../../lib/errors';
+import { watcherType } from '../../../lib/endCredits';
 import type { YearReview } from '../../../store/watchStore';
-import { SHARE_H, SHARE_W } from '../../EndCreditsShareImage';
-import { PALS } from './channelLook';
-import { vt } from './channelUi';
+import { Art, listHeight, Names, nameFit, Signature, T, useShare, useYear } from '../shareKit';
+import { useCh, vt } from './channelUi';
 
-export function ShareFrame({ r, look, vol, tint, font, frameRef }: { r: YearReview; look: 0 | 1 | 2; vol: number; tint: string; font?: string; frameRef: React.RefObject<View | null> }) {
-  const pal = PALS[look];
-  const lead = r.top_shows[0] ?? r.most_watched_show;
+const TV = 320, ROW = 42;
+
+export function ChannelArt({ r }: { r: YearReview }) {
+  const { pal, font } = useCh(), { tint } = useShare(), { items, totals } = useYear(r);
+  const lead = items[0], type = `YOU ARE ${watcherType(r).title.toUpperCase()}`;
+  const list = listHeight(items.length, ROW), tv = 396 - list; // the screen takes the rows that are not there
+  const big = nameFit(totals[0][0], 188, 92, 40, 0.41).size;
+  const hero = (color: string, dx: number) => <T style={[vt(font, big, { lineHeight: 76, color }), dx ? { position: 'absolute', left: dx, top: 0 } : null]}>{totals[0][0]}</T>;
   return (
-    <View ref={frameRef} collapsable={false} style={[styles.frame, { backgroundColor: pal.bg, borderTopColor: tint }]}>
-      <Text style={vt(font, 20, { color: pal.bar, position: 'absolute', left: 24, top: 40, letterSpacing: 2 })}>{`GLIX END CREDITS · VOL. ${vol} · ${LOOK_NAMES.channel[look].toUpperCase()}`}</Text>
-      <View style={styles.text}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={vt(font, 170, { lineHeight: 150, color: pal.hero })}>{String(Math.round(r.hours_watched || 0))}</Text>
-        <Text numberOfLines={1} style={vt(font, 40, { letterSpacing: 4, color: pal.label })}>{`HOURS ON AIR · ${r.year}`}</Text>
-        {lead ? <Text numberOfLines={1} style={vt(font, 28, { color: pal.meta, marginTop: 10 })}>{`#1 ${lead.title}`}</Text> : null}
-        <View style={[styles.chip, { backgroundColor: tint }]} />
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: pal.bg }]}>
+      <Signature r={r} ink={pal.bar} style={{ top: 18 }} type={vt(font, 20, { letterSpacing: 2 })} />
+      <View style={[styles.tv, { height: tv + 6, borderColor: pal.gdHd === '#0000ff' ? pal.bar : pal.gdHd }]}>
+        {lead ? <Art t={lead} path={lead.backdrop ?? lead.poster} w={TV} h={tv} res="w780" tile={{ bg: tint, ink: tint }} /> : null}
+        <View style={StyleSheet.absoluteFill}>{Array.from({ length: Math.ceil(tv / 4) }, (_, i) => <View key={i} style={styles.scan} />)}</View>
+        <LinearGradient colors={['rgba(0,0,0,0.55)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']} locations={[0, 0.4, 0.82]} style={StyleSheet.absoluteFill} />
+        <T style={[vt(font, 26, { color: pal.osd }), styles.ch]}>CH 1</T>
+        {lead ? (
+          <View style={styles.now}>
+            <T lines={2} style={vt(font, nameFit(lead.title.toUpperCase(), 290, 30, 23, 0.41).size, { lineHeight: 24, color: '#fff' })}>{lead.title.toUpperCase()}</T>
+          </View>
+        ) : null}
       </View>
+      <View style={[styles.air, { top: 64 + tv }]}>
+        <View>{hero('rgba(255,0,90,0.75)', 3)}{hero('rgba(0,170,255,0.75)', -3)}{hero(pal.hero, 0)}</View>
+        <View>
+          <T style={vt(font, 22, { lineHeight: 22, color: pal.label })}>{`${totals[0][1].toUpperCase()} ON AIR`}</T>
+          {totals.slice(1).map((x) => <T key={x[1]} style={vt(font, 20, { lineHeight: 20, color: pal.meta })}>{x.join(' ').toUpperCase()}</T>)}
+        </View>
+      </View>
+      <View style={[styles.guide, { top: 150 + tv, borderColor: pal.gdLine, backgroundColor: pal.gdRow }]}>
+        <View style={[styles.bar, { backgroundColor: pal.gdHd }]}><T style={vt(font, 20, { lineHeight: 22, color: pal.gdHdInk })}>{`THE LINE-UP, ${r.year}`}</T></View>
+        <View style={{ paddingHorizontal: 8 }}>
+          <Names items={items} width={300} row={ROW} max={20} min={17} note={2.3} ratio={0.4} type={(n) => vt(font, n)} ink={pal.gdS} accent={pal.gdTInk} sub={pal.gdSub} line={pal.gdT}
+            thumb={(t) => <Art t={t} w={26} tile={{ bg: pal.gdHd, ink: pal.gdHd }} />} />
+        </View>
+      </View>
+      <T style={[vt(font, nameFit(type, 320, 25, 16, 0.41).size, { color: pal.bye }), styles.bye]}>{type}</T>
+      <View style={[styles.tint, { backgroundColor: tint }]} />
     </View>
   );
 }
 
-export function useChannelShare(year: number) {
-  const ref = useRef<View>(null);
-  const [capturing, setCapturing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(wait.current), []); // unmounted mid-share: drop the pending capture
-  const share = async () => {
-    if (capturing) return;
-    setCapturing(true);
-    let uri: string | undefined;
-    try {
-      if (!(await Sharing.isAvailableAsync())) { setError('Sharing is not available on this device.'); return; }
-      await new Promise((res) => { wait.current = setTimeout(res, 150); }); // let the frame mount and lay out
-      uri = await captureRef(ref, { format: 'png', quality: 1, width: SHARE_W * 3, height: SHARE_H * 3 });
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `My ${year} End Credits on GLIX` });
-    } catch (e) {
-      setError(extractErrorMessage(e));
-    } finally {
-      if (uri) releaseCapture(uri);
-      setCapturing(false);
-    }
-  };
-  return { ref, capturing, share, error, clearError: () => setError(null) };
-}
-
 const styles = StyleSheet.create({
-  frame: { position: 'absolute', left: -10000, top: 0, width: SHARE_W, height: SHARE_H, overflow: 'hidden', borderTopWidth: 10 },
-  text: { position: 'absolute', left: 24, right: 24, bottom: 56 },
-  chip: { width: 48, height: 6, marginTop: 14 },
+  tv: { position: 'absolute', left: 17, top: 46, width: TV + 6, borderWidth: 3, borderRadius: 14, overflow: 'hidden' },
+  scan: { height: 1, marginBottom: 3, backgroundColor: 'rgba(0,0,0,0.28)' },
+  ch: { position: 'absolute', right: 12, top: 4 },
+  now: { position: 'absolute', left: 12, right: 12, bottom: 9 },
+  air: { position: 'absolute', left: 20, right: 20, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  guide: { position: 'absolute', left: 17, right: 17, borderWidth: 2 },
+  bar: { paddingHorizontal: 8, height: 23 },
+  bye: { position: 'absolute', left: 20, right: 20, top: 582, textAlign: 'center' },
+  tint: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 8 },
 });

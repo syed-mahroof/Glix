@@ -74,3 +74,22 @@ export const monthText = (m: MonthFact, sep = ' · '): string =>
   [m.hours && plural(m.hours, 'hour'), m.episodes && plural(m.episodes, 'episode'), m.movies && plural(m.movies, 'film')].filter(Boolean).join(sep);
 export const showText = (s: ShowFact, sep = ' · '): string =>
   [s.hours && plural(s.hours, 'hour'), s.episodes && plural(s.episodes, 'episode')].filter(Boolean).join(sep);
+
+/** A title the share picture names. `mark` is its place among the shows ("1" to "5"), or "+" for a film that fills a free place. */
+export interface TopTitle { id: string; mark: string; title: string; poster: string | null; backdrop: string | null; note: string }
+/** Up to five: the top shows, then films when there are fewer than five. With no show at all the films are numbered. */
+export function topTitles(r: YearReview): TopTitle[] {
+  const shows = r.top_shows.length ? r.top_shows : r.most_watched_show ? [r.most_watched_show] : [];
+  const films = r.top_movies?.length ? r.top_movies : r.watched_movies ?? [];
+  const pick = (t: TopShow, film: boolean, i: number): TopTitle => {
+    const full = ((film ? r.watched_movies : r.watched_shows) ?? []).find((x) => x.tmdb_id === t.tmdb_id), h = Math.round((full?.minutes_watched ?? 0) / 60);
+    return { id: `${film ? 'm' : 's'}${t.tmdb_id}`, mark: film && shows.length ? '+' : String(i + 1), title: t.title, poster: t.poster_path ?? full?.poster_path ?? null, backdrop: full?.backdrop_path ?? null,
+      note: film ? 'film' : h ? `${h} h` : '' };
+  };
+  return [...shows.slice(0, 5).map((t, i) => pick(t, false, i)), ...films.map((t, i) => pick(t, true, i))].slice(0, 5);
+}
+/** "1,284 hours", "31 shows", "24 films": the parts that are not zero, as [number, word]. */
+export function yearTotals(r: YearReview): [string, string][] {
+  const all: [number, string][] = [[Math.round(r.hours_watched || 0), 'hour'], [r.unique_shows ?? 0, 'show'], [r.unique_movies ?? r.movies_watched ?? 0, 'film']];
+  return all.filter(([n], i) => n > 0 || i === 0).map(([n, w]) => [n.toLocaleString('en-US'), n === 1 ? w : `${w}s`]);
+}

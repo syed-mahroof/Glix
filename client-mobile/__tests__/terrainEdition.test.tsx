@@ -260,7 +260,7 @@ describe('Night range words', () => {
 });
 
 describe('finale touches', () => {
-  it('the headline and summary card let a tap or swipe through to the gesture layer behind them', async () => {
+  it('the share picture lets a tap or swipe through to the gesture layer behind them', async () => {
     const cards = creditCards(SAMPLE_REVIEW, 0);
     await mount(SAMPLE_REVIEW);
     await goTo(cards.length - 1, cards.length);
@@ -268,8 +268,7 @@ describe('finale touches', () => {
       for (let n: any = screen.getByText(text); n; n = n.parent) if (n.props.pointerEvents === 'none') return true;
       return false;
     };
-    expect(passesThrough("That's a wrap")).toBe(true);
-    expect(passesThrough(`YOUR MAP · ${SAMPLE_REVIEW.year}`)).toBe(true);
+    expect(passesThrough(`hours, climbed in ${SAMPLE_REVIEW.year}.`)).toBe(true);
     expect(passesThrough('Share')).toBe(false); // the buttons still work
   });
 });

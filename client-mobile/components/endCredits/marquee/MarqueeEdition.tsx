@@ -13,9 +13,9 @@ import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
 import PagerShell, { PEEK_STEP } from '../shells/PagerShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
+import { ShareCtx, useEditionShare } from '../shareKit';
 import type { EditionProps } from '../types';
 import { isHoldable, MarqueeCard } from './MarqueeCards';
-import { ShareFrame, useMarqueeShare } from './MarqueeShare';
 import { MqCtx, palFor } from './marqueeUi';
 
 /** Neighbouring cards lean away and shrink a little as they slide in; no effect under Reduce Motion. */
@@ -34,14 +34,16 @@ export default function MarqueeEdition({ review: r, theater, year, vol, look, ti
   const font = useEditionFont('marquee') ? 'BebasNeue-Regular' : undefined;
   const { reduceMotion } = useEndCreditsEnv();
   const scroll = useSharedValue(0);
-  const share = useMarqueeShare(year);
+  const label = `VOL. ${vol} · ${LOOK_NAMES.marquee[look].toUpperCase()}`;
+  const share = useEditionShare(year, label, tint);
   const pal = palFor(look);
   if (!cards.length) return null;
   return (
+    <ShareCtx.Provider value={share}>
     <View style={[styles.root, { backgroundColor: pal.bg[1] }]}>
       <PagerShell axis="x" peek scrollOffset={scroll} cards={cards} labelFor={(k) => spokenLabel(k, r, theater)} holdable={(k) => isHoldable(k, r, theater)}
         renderCard={(kind, i, active) => {
-          const body = <MarqueeCard kind={kind} r={r} tint={tint} theater={theater} onBreakdown={onBreakdown} onShare={share.share} sharing={share.capturing} />;
+          const body = <MarqueeCard kind={kind} r={r} theater={theater} onBreakdown={onBreakdown} onShare={share.share} sharing={share.capturing} />;
           return (
             <MqCtx.Provider value={{ look, pal, font, active, reduce: reduceMotion }}>
               {reduceMotion
@@ -51,12 +53,12 @@ export default function MarqueeEdition({ review: r, theater, year, vol, look, ti
           );
         }} />
       <View pointerEvents="box-none" style={[styles.chrome, { top: insets.top + 14 }]}>
-        <Text style={[styles.vol, { color: pal.bar }]}>{`VOL. ${vol} · ${LOOK_NAMES.marquee[look].toUpperCase()}`}</Text>
+        <Text style={[styles.vol, { color: pal.bar }]}>{label}</Text>
         <CloseButton onClose={onClose} color={pal.bar} />
       </View>
-      {share.capturing ? <ShareFrame r={r} look={look} vol={vol} tint={tint} font={font} frameRef={share.ref} /> : null}
       <Snackbar visible={!!share.error} message={share.error ?? ''} onDismiss={share.clearError} />
     </View>
+    </ShareCtx.Provider>
   );
 }
 
