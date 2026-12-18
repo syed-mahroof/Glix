@@ -11,8 +11,9 @@ jest.mock('expo-blur', () => ({ BlurView: require('react-native').View }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-image', () => ({ Image: require('react-native').View }));
 
-import { Bubble, Cassette, Meter, Tracks, Wave, nearest } from '../components/endCredits/mixtape/mixtapeCharts';
+import { Bubble, Cassette, Meter, Tracks, Wave } from '../components/endCredits/mixtape/mixtapeCharts';
 import { MxCtx, blockFor } from '../components/endCredits/mixtape/mixtapeUi';
+import { nearest } from '../components/endCredits/shells/hold';
 import { SAMPLE_REVIEW } from '../fixtures/endCreditsSample';
 
 const wrap = (el: React.ReactElement) => (

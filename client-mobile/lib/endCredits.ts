@@ -27,7 +27,7 @@ export function primeTime(hourCounts: number[] | undefined): string | null {
   return hourLabel(hourCounts.indexOf(Math.max(...hourCounts)));
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** 214 → "8 days and 22 hours". */
 export function daysAndHours(hours: number): string {

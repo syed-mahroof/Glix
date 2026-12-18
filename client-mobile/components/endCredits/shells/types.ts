@@ -11,6 +11,8 @@ export interface ShellProps {
   onIndexChange?(i: number): void;
   /** Story shell: a held press reports its finger point, null on release. */
   onHold?(p: { x: number; y: number } | null): void;
+  /** Paging and scrolling shells: cards with a list or chart to hold. Absent = holding does nothing. */
+  holdable?(kind: CreditCard): boolean;
   /** Story shell: show the prev / pause / next deck. */
   deck?: boolean;
 }

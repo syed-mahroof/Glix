@@ -2,62 +2,23 @@
 // element for screen readers; its parts are hidden from them. Hold to inspect: `hold` (from the shell)
 // picks the nearest item and shows a bubble above it.
 import { Image } from 'expo-image';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { hourLabel } from '../../../lib/endCredits';
 import { peakIndex, SHORT_H } from '../aurora/auroraCharts';
+import { NO_HOLD, useHoldPick } from '../shells/hold';
 import { display, Fade, SlideIn, useMx } from './mixtapeUi';
 
 const TMDB = 'https://image.tmdb.org/t/p/w342';
 const HIDE = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
-type Rect = { x: number; y: number; w: number; h: number };
 
 export function Poster({ path, style }: { path: string | null | undefined; style: object }) {
   return path ? <Image source={{ uri: `${TMDB}${path}` }} style={style} contentFit="cover" cachePolicy="memory-disk" /> : <View style={[style, { backgroundColor: 'rgba(255,255,255,0.18)' }]} />;
 }
 
-/** Index of the rect whose centre is closest to `p` on `axis`; -1 for none. */
-export function nearest(rects: Rect[], p: { x: number; y: number }, axis: 'x' | 'y'): number {
-  let best = -1, d = Infinity;
-  rects.forEach((r, i) => {
-    const e = Math.abs((axis === 'x' ? r.x + r.w / 2 : r.y + r.h / 2) - p[axis]);
-    if (e < d) { d = e; best = i; }
-  });
-  return best;
-}
-
-/** Refs to put on `count` items; `picked` is the item under the held finger (-1 when not holding). */
-export function useHoldPick(count: number, axis: 'x' | 'y') {
-  const { hold } = useMx();
-  const refs = useMemo(() => Array.from({ length: count }, () => React.createRef<View>()), [count]);
-  const [picked, setPicked] = useState(-1);
-  useEffect(() => {
-    setPicked(-1);
-    if (!hold) return;
-    let rects: Rect[] = [], pending = false, gen = 0;
-    const sync = () => {
-      const p = hold.get();
-      if (!p) { gen++; pending = false; rects = []; setPicked(-1); return; }
-      if (rects.length) { setPicked(nearest(rects, p, axis)); return; }
-      if (pending) return;
-      pending = true;
-      const g = gen;
-      Promise.all(refs.map((r) => new Promise<Rect>((res) => {
-        if (r.current) r.current.measureInWindow((x, y, w, h) => res({ x, y, w, h })); else res({ x: -1e6, y: -1e6, w: 0, h: 0 });
-      }))).then((rs) => {
-        if (g !== gen) return;
-        pending = false; rects = rs;
-        const q = hold.get();
-        if (q) setPicked(nearest(rs, q, axis));
-      });
-    };
-    const off = hold.subscribe(sync);
-    return () => { off(); gen++; };
-  }, [hold, refs, axis]);
-  return { refs, picked };
-}
+const useMxPick = (count: number, axis: 'x' | 'y') => useHoldPick(count, axis, useMx().hold ?? NO_HOLD);
 
 /** Dark bubble above its parent item; the parent must be positioned (every View is). */
 export function Bubble({ text, edge = 'center' }: { text: string; edge?: 'start' | 'center' | 'end' }) {
@@ -79,7 +40,7 @@ export interface TrackRow { title: string; poster: string | null; minutes: numbe
 export function Tracks({ rows, label }: { rows: TrackRow[]; label: string }) {
   const { block, font } = useMx();
   const lines = useWindowDimensions().height < SHORT_H ? 1 : 2; // five 2-line rows overflow a short phone
-  const { refs, picked } = useHoldPick(rows.length, 'y');
+  const { refs, picked } = useMxPick(rows.length, 'y');
   return (
     <View accessible accessibilityLabel={label} style={{ gap: 4 }}>
       {rows.map((t, i) => (
@@ -103,7 +64,7 @@ export function Meter({ cols, label, unit }: { cols: { label: string; value: num
   const { block, font } = useMx();
   const short = useWindowDimensions().height < SHORT_H;
   const max = Math.max(1, ...cols.map((c) => c.value));
-  const { refs, picked } = useHoldPick(cols.length, 'x');
+  const { refs, picked } = useMxPick(cols.length, 'x');
   return (
     <View accessible accessibilityLabel={label} style={{ flexDirection: 'row', gap: 8 }}>
       {cols.map((c, i) => {
@@ -133,7 +94,7 @@ export function Wave({ values, label }: { values: number[]; label: string }) {
   const { block } = useMx();
   const WAVE_H = useWindowDimensions().height < SHORT_H ? 64 : 90;
   const max = Math.max(1, ...values), peak = peakIndex(values);
-  const { refs, picked } = useHoldPick(values.length, 'x');
+  const { refs, picked } = useMxPick(values.length, 'x');
   return (
     <View accessible accessibilityLabel={label}>
       <Fade>

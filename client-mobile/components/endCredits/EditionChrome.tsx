@@ -1,6 +1,6 @@
 // Shared edition chrome: vol label, close button, page dots / bars, and the
 // one-accessible-element wrapper around the active card.
-import { X } from 'lucide-react-native';
+import { Pause, Play, X } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -14,6 +14,16 @@ export function CloseButton({ onClose, color = '#fff' }: { onClose(): void; colo
   return (
     <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close End Credits" style={styles.close}>
       <X color={color} size={22} />
+    </Pressable>
+  );
+}
+
+/** Pause / Play for editions that move by themselves. */
+export function PlayPause({ playing, onToggle, color = '#fff' }: { playing: boolean; onToggle(): void; color?: string }) {
+  const Icon = playing ? Pause : Play;
+  return (
+    <Pressable onPress={onToggle} accessibilityRole="button" accessibilityLabel={playing ? 'Pause' : 'Play'} style={styles.close}>
+      <Icon color={color} fill={color} size={18} />
     </Pressable>
   );
 }

@@ -1,12 +1,13 @@
 // Scrolling shell: 'roll' credits auto-scroll; 'parallax' offsets each card
 // and fades a header as you scroll.
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
-  Extrapolation, interpolate, runOnJS, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback, useSharedValue, type SharedValue,
+  Extrapolation, interpolate, runOnJS, runOnUI, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback, useSharedValue, type SharedValue,
 } from 'react-native-reanimated';
 
 import { CardA11y } from '../EditionChrome';
+import { HoldCtx, HoldLayer, useHoldStore } from './hold';
 import { isFinale, type ShellProps } from './types';
 import { useCardChange, useShellState, windowOf } from './useCardChange';
 
@@ -29,13 +30,14 @@ function Slot({ i, h, y, parallax, children }: { i: number; h: number; y: Shared
   return <View style={{ height: h, overflow: 'hidden' }}><Animated.View style={[styles.fill, style]}>{children}</Animated.View></View>;
 }
 
-export default function ScrollShell({ cards, renderCard, labelFor, interactive = isFinale, onIndexChange, mode, header }: ShellProps & { mode: 'roll' | 'parallax'; header?: React.ReactNode }) {
+export default function ScrollShell({ cards, renderCard, labelFor, interactive = isFinale, onIndexChange, holdable, mode, header, playing = true }: ShellProps & { mode: 'roll' | 'parallax'; header?: React.ReactNode; /** false stops the roll */ playing?: boolean }) {
   const s = useShellState(cards.length, onIndexChange);
   const { height: h } = useWindowDimensions();
   const ref = useAnimatedRef<Animated.ScrollView>();
   const y = useSharedValue(0);
   const lastIndex = useSharedValue(0);
   const busy = useSharedValue(false); // finger down on the list, or it is still coasting
+  const holding = useSharedValue(false);
   const roll = useSharedValue<Roll>({ pos: 0, idle: 0 });
   const { setIndex } = s;
   useCardChange(s.index, labelFor(cards[s.index]), false); // no haptics while scrolling
@@ -57,11 +59,23 @@ export default function ScrollShell({ cards, renderCard, labelFor, interactive =
   // Rolls on the UI thread, once per display frame, so busy JS cannot make it stutter.
   const frame = useFrameCallback((f) => {
     const max = (cards.length - 1) * h, was = roll.value;
-    const now = rollStep(was, Math.min(f.timeSincePreviousFrame ?? 16, 50), y.value, max, busy.value);
+    const now = rollStep(was, Math.min(f.timeSincePreviousFrame ?? 16, 50), y.value, max, busy.value || holding.value);
     roll.value = now;
     if (now.idle >= ROLL_IDLE_MS && was.pos < max) scrollTo(ref, 0, now.pos, false);
   }, false);
-  useEffect(() => { frame.setActive(rolling); }, [rolling, frame]);
+  useEffect(() => { frame.setActive(rolling && playing); }, [rolling, playing, frame]);
+  const wasPlaying = useRef(playing);
+  useEffect(() => { // Play rolls on at once, from wherever the list is now
+    if (playing && !wasPlaying.current) runOnUI(() => { 'worklet'; roll.value = { pos: y.value, idle: ROLL_IDLE_MS }; })();
+    wasPlaying.current = playing;
+  }, [playing, roll, y]);
+
+  const hold = useHoldStore();
+  const [held, setHeld] = useState(false);
+  const mask = cards.map((k) => (holdable?.(k) ? '1' : '0')).join('');
+  // Two cards can be half visible: the held one is the one under the finger.
+  const cardAt = useCallback((_x: number, ty: number) => { 'worklet'; const i = Math.floor((y.value + ty) / h); return mask[i] === '1' ? i : -1; }, [mask, h, y]);
+  const onHeld = (card: number) => { holding.value = card >= 0; setHeld(card >= 0); };
 
   const jump = (d: number) => {
     const n = Math.max(0, Math.min(cards.length - 1, s.index + d));
@@ -69,9 +83,8 @@ export default function ScrollShell({ cards, renderCard, labelFor, interactive =
     ref.current?.scrollTo({ y: n * h, animated: !s.reduceMotion });
     setIndex(n);
   };
-  return (
-    <View style={styles.fill}>
-      <Animated.ScrollView ref={ref} onScroll={scroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false}>
+  const list = (
+      <Animated.ScrollView ref={ref} scrollEnabled={!held} onScroll={scroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false}>
         {cards.map((kind, i) => {
           const near = windowOf(s.index, cards.length).includes(i);
           const here = i === s.index;
@@ -79,13 +92,17 @@ export default function ScrollShell({ cards, renderCard, labelFor, interactive =
             <Slot key={kind} i={i} h={h} y={y} parallax={mode === 'parallax' && !s.reduceMotion}>
               {near && (
                 <CardA11y focused={here} interactive={interactive(kind)} label={labelFor(kind)} onStep={jump} style={styles.fill}>
-                  {renderCard(kind, i, here && s.active)}
+                  <HoldCtx.Provider value={hold.forCard(i)}>{renderCard(kind, i, here && s.active)}</HoldCtx.Provider>
                 </CardA11y>
               )}
             </Slot>
           );
         })}
       </Animated.ScrollView>
+  );
+  return (
+    <View style={styles.fill}>
+      {holdable ? <HoldLayer store={hold} cardAt={cardAt} enabled={s.active && !s.screenReader} scrollAxis="y" onHeld={onHeld}>{list}</HoldLayer> : list}
       {header && <Animated.View style={[styles.header, fade]} pointerEvents="box-none">{header}</Animated.View>}
     </View>
   );

@@ -9,14 +9,13 @@ import { cardLabel } from '../../../lib/endCreditsA11y';
 import { useEditionFont } from '../../../lib/useEditionFont';
 import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
+import { NO_HOLD, useHoldStore } from '../shells/hold';
 import TapStoryShell from '../shells/TapStoryShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
 import type { EditionProps } from '../types';
 import { chartLabel, MixtapeCard } from './MixtapeCards';
 import { ShareFrame, useMixtapeShare } from './MixtapeShare';
-import { blockFor, type HoldSource, MxCtx, Reveal } from './mixtapeUi';
-
-const NO_HOLD: HoldSource = { get: () => null, subscribe: () => () => {} }; // inactive cards: never held
+import { blockFor, MxCtx, Reveal } from './mixtapeUi';
 
 export default function MixtapeEdition({ review: r, theater, year, vol, look, tint, onClose, onBreakdown }: EditionProps) {
   const insets = useSafeAreaInsets();
@@ -24,15 +23,7 @@ export default function MixtapeEdition({ review: r, theater, year, vol, look, ti
   const font = useEditionFont('mixtape') ? 'ArchivoBlack-Regular' : undefined;
   const { reduceMotion } = useEndCreditsEnv();
   const [index, setIndex] = useState(0);
-  const src = useMemo(() => {
-    let p: { x: number; y: number } | null = null;
-    const subs = new Set<() => void>();
-    return {
-      get: () => p,
-      subscribe: (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn); }; },
-      set: (n: { x: number; y: number } | null) => { p = n; subs.forEach((f) => f()); },
-    };
-  }, []);
+  const src = useHoldStore();
   const share = useMixtapeShare(year);
   if (!cards.length) return null;
   const ink = cards[index] === 'topShow' ? '#fff' : blockFor(look, cards[index]).ink;
