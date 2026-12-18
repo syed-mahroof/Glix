@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppState, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 
 let mockReduce = false;
 let mockFocused = true;
@@ -17,13 +18,14 @@ jest.mock('lucide-react-native', () => ({ X: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn(() => Promise.resolve('file://x.png')), releaseCapture: jest.fn() }));
-jest.mock('expo-image', () => ({ Image: require('react-native').View }));
+jest.mock('expo-image', () => ({ Image: Object.assign(require('react-native').View, { prefetch: jest.fn(() => Promise.resolve(true)) }) }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: require('react-native').View }));
 jest.mock('../lib/useEditionFont', () => ({ useEditionFont: () => true }));
 
 import * as Reanimated from 'react-native-reanimated';
 import MarqueeEdition from '../components/endCredits/marquee/MarqueeEdition';
 import { bulbPositions } from '../components/endCredits/marquee/bulbs';
+import { boardRows, isHoldable } from '../components/endCredits/marquee/MarqueeCards';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
 import type { YearReview } from '../store/watchStore';
@@ -185,5 +187,167 @@ describe('flap values are never truncated', () => {
     expect(labels).toContain('SEP');
     expect(labels).toContain('1000 DAYS');
     expect(labels.some((l: string) => /SEPTEMBE|1000 DAY$/.test(l))).toBe(false);
+  });
+});
+
+describe('hold to look closer', () => {
+  const theater: any = { stats: { visits: 12, films: 9, minutes: 1200, by_month: [] } };
+  const strs = (n: any): string[] => (typeof n === 'string' ? [n] : (n?.children ?? []).flatMap(strs));
+  const flaps = () => screen.getAllByTestId('mq-flap', hidden).map((f) => ({ label: f.props.accessibilityLabel as string, shown: strs(f).join('') }));
+  const shownOf = (label: string) => flaps().find((f) => f.label === label)?.shown;
+  const layout = () => jest.spyOn(require('react-native').View.prototype, 'measureInWindow').mockImplementation(function (this: any, cb: any) {
+    const id = this?.props?.testID as string | undefined;
+    if (id?.startsWith('mq-item-')) cb(0, 100 * Number(id.slice(8)), 300, 50); else cb(0, 0, 400, 800);
+  });
+  const onCard = async (r: YearReview, kind: string) => {
+    const cards = creditCards(r, 0);
+    await mount(r);
+    await goTo(cards.indexOf(kind as any), cards.length);
+    return within(screen.getByTestId(`mq-card-${kind}`, hidden));
+  };
+  const g = () => getByGestureTestId('hold') as any;
+  const at = (i: number) => ({ x: 10, y: 100 * i + 25 });
+  const start = async (i: number) => { await act(async () => { g().handlers.onStart(at(i)); }); };
+  const move = async (i: number) => { await act(async () => { g().handlers.onUpdate(at(i)); }); };
+  const release = async () => { await act(async () => { g().handlers.onFinalize({}, true); }); };
+  // Promises run on the fake clock here: the 0 lets the measured pick land, so its effect has set the flip's timer.
+  const tick = async (ms: number) => { for (const t of [0, ms]) await act(async () => { jest.advanceTimersByTime(t); }); };
+  const sized = async (card: ReturnType<typeof within>, body: number, bottom: number) => {
+    await act(async () => {
+      fireEvent(card.getByTestId('mq-body'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: body } } });
+      fireEvent(card.getByTestId('mq-board'), 'layout', { nativeEvent: { layout: { x: 0, y: 150, width: 330, height: bottom - 150 } } });
+    });
+  };
+  const withPosters: YearReview = { ...SAMPLE_REVIEW, top_shows: SAMPLE_REVIEW.top_shows.map((s, i) => ({ ...s, poster_path: `/p${i}.jpg` })) };
+
+  it('HOURS shows 17 DAYS 4 H while held and 412 after (Reduce Motion: instant)', async () => {
+    mockReduce = true;
+    layout();
+    await onCard(SAMPLE_REVIEW, 'time');
+    expect(shownOf('412')).toBe('412');
+    await start(0);
+    expect(shownOf('412')).toBe('17 DAYS 4 H');
+    await release();
+    expect(shownOf('412')).toBe('412');
+  });
+
+  it('with motion it folds, swaps and opens; a quick release still ends on 412', async () => {
+    layout();
+    await onCard(SAMPLE_REVIEW, 'time');
+    jest.useFakeTimers();
+    try {
+      await start(0);
+      expect(shownOf('412')).toBe('412');
+      await tick(130);
+      expect(shownOf('412')).toBe('17 DAYS 4 H');
+      await release();
+      await tick(30); // retarget in the middle of the fold
+      await start(0);
+      await release();
+      await tick(600);
+      expect(shownOf('412')).toBe('412');
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('a title row swaps its line for the facts and lights the poster frame', async () => {
+    mockReduce = true;
+    layout();
+    const card = await onCard(withPosters, 'topShows');
+    await sized(card, 600, 300);
+    await start(1);
+    expect(screen.getByText('34 H · 52 EPISODES', hidden)).toBeTruthy();
+    expect(card.getByTestId('mq-frame', hidden).props.pointerEvents).toBe('none');
+    expect(card.getByTestId('hold-poster', hidden)).toBeTruthy();
+    await release();
+    expect(screen.queryByText('34 H · 52 EPISODES', hidden)).toBeNull();
+    expect(card.queryByTestId('mq-frame', hidden)).toBeNull();
+  });
+
+  it('hides the card note while the frame shows', async () => {
+    mockReduce = true;
+    layout();
+    const card = await onCard(withPosters, 'topShow');
+    await sized(card, 600, 300);
+    expect(StyleSheet.flatten(card.getByTestId('mq-note', hidden).props.style).opacity).toBeUndefined();
+    await start(0);
+    expect(screen.getByText('MAR 3 → NOV 28', hidden)).toBeTruthy();
+    expect(StyleSheet.flatten(card.getByTestId('mq-note', hidden).props.style).opacity).toBe(0);
+  });
+
+  it('no poster path: facts, but no frame', async () => {
+    mockReduce = true;
+    layout();
+    const card = await onCard(SAMPLE_REVIEW, 'topShows');
+    await sized(card, 600, 300);
+    await start(1);
+    expect(screen.getByText('34 H · 52 EPISODES', hidden)).toBeTruthy();
+    expect(card.queryByTestId('mq-frame', hidden)).toBeNull();
+  });
+
+  it('a short card (under 60 pt of poster) shows no frame', async () => {
+    mockReduce = true;
+    layout();
+    const card = await onCard(withPosters, 'topShows');
+    await sized(card, 420, 300); // 420 - 16 - 312 - 16 = 76 of room, 60 left for the poster is the least
+    await start(1);
+    expect(card.queryByTestId('mq-frame', hidden)).not.toBeNull();
+    await release();
+    await sized(card, 400, 300); // 56 of room
+    await start(1);
+    expect(card.queryByTestId('mq-frame', hidden)).toBeNull();
+    expect(screen.getByText('34 H · 52 EPISODES', hidden)).toBeTruthy();
+  });
+
+  it('a genre shows its share and plays, and no frame', async () => {
+    mockReduce = true;
+    layout();
+    const card = await onCard(withPosters, 'taste');
+    await sized(card, 600, 300);
+    await start(0);
+    expect(screen.getByText('65% · 40 PLAYS', hidden)).toBeTruthy();
+    expect(card.queryByTestId('mq-frame', hidden)).toBeNull();
+  });
+
+  it('a row with no second fact never changes', async () => {
+    mockReduce = true;
+    layout();
+    await onCard(SAMPLE_REVIEW, 'topShow');
+    const before = screen.getAllByTestId('mq-lrow', hidden).map((t) => strs(t).join(''));
+    await start(1);
+    expect(screen.getAllByTestId('mq-lrow', hidden).map((t) => strs(t).join(''))).toEqual(before);
+  });
+
+  it('sliding over every row and letting go restores every string', async () => {
+    layout();
+    await onCard(SAMPLE_REVIEW, 'time');
+    jest.useFakeTimers();
+    try {
+      await start(0);
+      for (const i of [1, 2, 3, 0, 3, 1]) { await move(i); await tick(40); }
+      await release();
+      await tick(800);
+      flaps().forEach((f) => expect(f.shown).toBe(f.label));
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('every board second fact is at most 12 characters, and none sits on a missing or zero value', () => {
+    for (const r of [SAMPLE_REVIEW, WORST_CASE_REVIEW, { ...SAMPLE_REVIEW, hours_watched: 5, longest_streak: 1, minutes_per_active_day: 45 }]) {
+      for (const kind of ['time', 'bigScreen', 'rhythm'] as const) {
+        (boardRows(kind, r, theater) ?? []).forEach(([, v, alt]) => {
+          if (alt) { expect(alt.length).toBeLessThanOrEqual(12); expect(v).not.toMatch(/^(—|0)$/); }
+        });
+      }
+    }
+    expect(boardRows('time', SAMPLE_REVIEW)!.map((x) => x[2])).toEqual(['17 DAYS 4 H', '31 SHOWS', '52 HOURS', '52 PLAYS']);
+    expect(boardRows('rhythm', SAMPLE_REVIEW)!.map((x) => x[2])).toEqual(['52 PLAYS', '58 HOURS', 'OF 214 DAYS', '1H 56M EACH']);
+    expect(boardRows('bigScreen', SAMPLE_REVIEW, theater)![0][2]).toBe('9 FILMS');
+    expect(boardRows('time', { ...SAMPLE_REVIEW, hours_watched: 24 })![0][2]).toBe('1 DAY');
+    expect(boardRows('time', { ...SAMPLE_REVIEW, hours_watched: 5 })![0][2]).toBe('5 HOURS');
+  });
+
+  it('only cards with something to hold are holdable', () => {
+    for (const k of ['intro', 'type', 'finale'] as const) expect(isHoldable(k, SAMPLE_REVIEW)).toBe(false);
+    for (const k of ['time', 'topShow', 'topShows', 'taste', 'rhythm'] as const) expect(isHoldable(k, SAMPLE_REVIEW)).toBe(true);
+    expect(isHoldable('taste', WORST_CASE_REVIEW)).toBe(false);
   });
 });

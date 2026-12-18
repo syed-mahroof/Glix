@@ -7,14 +7,14 @@ import Animated, { interpolate, useAnimatedStyle, useSharedValue, type SharedVal
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { creditCards, LOOK_NAMES } from '../../../lib/endCredits';
-import { cardLabel } from '../../../lib/endCreditsA11y';
+import { spokenLabel } from '../../../lib/endCreditsA11y';
 import { useEditionFont } from '../../../lib/useEditionFont';
 import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
 import PagerShell, { PEEK_STEP } from '../shells/PagerShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
 import type { EditionProps } from '../types';
-import { MarqueeCard } from './MarqueeCards';
+import { isHoldable, MarqueeCard } from './MarqueeCards';
 import { ShareFrame, useMarqueeShare } from './MarqueeShare';
 import { MqCtx, palFor } from './marqueeUi';
 
@@ -39,7 +39,7 @@ export default function MarqueeEdition({ review: r, theater, year, vol, look, ti
   if (!cards.length) return null;
   return (
     <View style={[styles.root, { backgroundColor: pal.bg[1] }]}>
-      <PagerShell axis="x" peek scrollOffset={scroll} cards={cards} labelFor={(k) => cardLabel(k, r, theater)}
+      <PagerShell axis="x" peek scrollOffset={scroll} cards={cards} labelFor={(k) => spokenLabel(k, r, theater)} holdable={(k) => isHoldable(k, r, theater)}
         renderCard={(kind, i, active) => {
           const body = <MarqueeCard kind={kind} r={r} tint={tint} theater={theater} onBreakdown={onBreakdown} onShare={share.share} sharing={share.capturing} />;
           return (

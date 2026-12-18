@@ -1,7 +1,7 @@
 // Box Office building blocks: look context, curtain scene, split-flap text, bulb-chase sign, letterboard.
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, Easing, FadeInDown, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -36,17 +36,17 @@ export function Scene({ children }: { children?: React.ReactNode }) {
 }
 
 /** Centred content column that clears the chrome (top) and the dots (bottom). */
-export function Body({ children }: { children: React.ReactNode }) {
+export function Body({ children, onLayout }: { children: React.ReactNode; onLayout?: (e: LayoutChangeEvent) => void }) {
   const { top } = useSafeAreaInsets();
-  return <View style={[styles.body, { paddingTop: top + 64 }]}>{children}</View>;
+  return <View testID="mq-body" onLayout={onLayout} style={[styles.body, { paddingTop: top + 64 }]}>{children}</View>;
 }
 
-/** One line of small copy pinned above the bottom edge. */
-export function Note({ text }: { text: string }) {
+/** One line of small copy pinned above the bottom edge (`hidden`: kept in place, not drawn). */
+export function Note({ text, hidden }: { text: string; hidden?: boolean }) {
   const { bottom } = useSafeAreaInsets();
   const { pal, reduce } = useMq();
   return (
-    <Animated.View entering={reduce ? undefined : FadeInDown.delay(900).duration(500)} style={[styles.note, { bottom: bottom + 24 }]}>
+    <Animated.View testID="mq-note" entering={reduce ? undefined : FadeInDown.delay(900).duration(500)} style={[styles.note, { bottom: bottom + 24 }, hidden && { opacity: 0 }]}>
       <Text style={[styles.noteText, { color: pal.sub }]}>{text}</Text>
     </Animated.View>
   );
@@ -57,18 +57,55 @@ export function Rise({ delay = 0, style, children }: { delay?: number; style?: S
   return <Animated.View entering={reduce ? undefined : FadeInDown.delay(delay).duration(400)} style={style}>{children}</Animated.View>;
 }
 
-/** Split-flap word: one dark tile per character (static; no flip animation). */
-export function Flap({ text, size, color }: { text: string; size: number; color?: string }) {
+/** Split-flap: the shown string is `alt` while `on`, else `text`. A change folds (110 ms), swaps, opens (140 ms); `v` is the fold (1 = open).
+ *  A retarget mid-flip folds again and swaps to the latest target; Reduce Motion swaps at once. */
+export function useFlip(text: string, alt: string | null | undefined, on: boolean | undefined) {
+  const { reduce } = useMq();
+  const target = on && alt ? alt : text;
+  const [shown, setShown] = useState(target);
+  const v = useSharedValue(1);
+  const cur = useRef(target), want = useRef(target), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  want.current = target;
+  useEffect(() => {
+    if (reduce) { if (timer.current) clearTimeout(timer.current); timer.current = null; v.value = 1; cur.current = target; setShown(target); return; }
+    if (target === cur.current && !timer.current) return;
+    if (timer.current) clearTimeout(timer.current);
+    v.value = withTiming(0, { duration: 110 });
+    timer.current = setTimeout(() => { timer.current = null; cur.current = want.current; setShown(want.current); v.value = withTiming(1, { duration: 140 }); }, 110);
+  }, [target, reduce, v]);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  return { shown, v };
+}
+
+function Tile({ c, i, v, size, color }: { c: string; i: number; v: SharedValue<number>; size: number; color?: string }) {
   const { pal, font } = useMq();
+  const o = Math.min(i, 10) * 0.02; // later tiles trail the first a little
+  const style = useAnimatedStyle(() => ({ transform: [{ scaleY: Math.min(1, Math.max(0, (v.value - o) / (1 - o))) }] }));
+  return (
+    <Animated.View style={[styles.tile, { width: size * 0.66, height: size * 1.12, backgroundColor: pal.flapBg }, style]}>
+      <Text style={[bebas(font, size, { lineHeight: size * 1.12, color: color ?? pal.flapInk }), styles.tileText]}>{c}</Text>
+    </Animated.View>
+  );
+}
+
+/** Split-flap word: one dark tile per character. `size` may be a function of the shown length (tiles refit when the text changes). */
+export function Flap({ text, size, color, alt, on }: { text: string; size: number | ((len: number) => number); color?: string; alt?: string | null; on?: boolean }) {
+  const { shown, v } = useFlip(text, alt, on);
+  const s = typeof size === 'function' ? size(shown.length) : size;
   return (
     <View testID="mq-flap" accessibilityLabel={text} style={styles.flap}>
-      {text.split('').map((c, i) => (
-        <View key={i} style={[styles.tile, { width: size * 0.66, height: size * 1.12, backgroundColor: pal.flapBg }]}>
-          <Text style={[bebas(font, size, { lineHeight: size * 1.12, color: color ?? pal.flapInk }), styles.tileText]}>{c}</Text>
-        </View>
-      ))}
+      {shown.split('').map((c, i) => <Tile key={i} c={c} i={i} v={v} size={s} color={color} />)}
     </View>
   );
+}
+
+/** A highlight that fades in (120 ms) and out (80 ms); instant under Reduce Motion. */
+export function Hl({ on, style }: { on: boolean; style: StyleProp<ViewStyle> }) {
+  const { reduce } = useMq();
+  const o = useSharedValue(0);
+  useEffect(() => { o.value = reduce ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: on ? 120 : 80 }); }, [on, reduce, o]);
+  const st = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[style, st]} />;
 }
 
 function Phase({ k, t, steady, w, h, pts }: { k: number; t: SharedValue<number>; steady: SharedValue<number>; w: number; h: number; pts: { x: number; y: number }[] }) {
@@ -114,16 +151,37 @@ export function Sign({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Felt letterboard: one line per row, the first row in the look's bar colour. */
-export function Letterboard({ rows }: { rows: string[] }) {
-  const { pal, font } = useMq();
+export type LRow = string | { text: string; alt?: string | null; poster?: string | null };
+
+function LineRow({ text, alt, on, color }: { text: string; alt?: string | null; on: boolean; color: string }) {
+  const { font } = useMq();
+  const { shown, v } = useFlip(text, alt, on);
+  const style = useAnimatedStyle(() => ({ transform: [{ scaleY: v.value }] }));
   return (
-    <View style={[styles.lboard, { borderColor: pal.board }]}>
-      {rows.map((t, i) => (
-        <Rise key={i} delay={200 + i * 150}>
-          <Text testID="mq-lrow" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[bebas(font, 27, { letterSpacing: 3, lineHeight: 36, color: i === 0 ? pal.flapInk : '#f4f4f4' })]}>{t}</Text>
-        </Rise>
-      ))}
+    <Animated.View style={style}>
+      <Text testID="mq-lrow" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[bebas(font, 27, { letterSpacing: 3, lineHeight: 36, color })]}>{shown}</Text>
+    </Animated.View>
+  );
+}
+
+/** Felt letterboard: one line per row, the first row (the header, never an item) in the look's bar colour.
+ *  `refs`/`picked` come from useHoldPick over rows 1..n; a held row shows its `alt` as one folded line. */
+export function Letterboard({ rows, refs, picked = -1, onLayout }: { rows: LRow[]; refs?: React.RefObject<View | null>[]; picked?: number; onLayout?: (e: LayoutChangeEvent) => void }) {
+  const { pal } = useMq();
+  return (
+    <View testID="mq-board" onLayout={onLayout} style={[styles.lboard, { borderColor: pal.board }]}>
+      {rows.map((t, i) => {
+        const { text, alt } = typeof t === 'string' ? { text: t, alt: null } : t;
+        const on = i > 0 && picked === i - 1 && !!alt;
+        return (
+          <Rise key={i} delay={200 + i * 150}>
+            <View ref={i > 0 ? refs?.[i - 1] : undefined} collapsable={false} testID={i > 0 ? `mq-item-${i - 1}` : undefined} style={styles.lline}>
+              <Hl on={on} style={styles.lhl} />
+              <LineRow text={text} alt={alt} on={on} color={i === 0 || on ? pal.flapInk : '#f4f4f4'} />
+            </View>
+          </Rise>
+        );
+      })}
     </View>
   );
 }
@@ -140,4 +198,6 @@ const styles = StyleSheet.create({
   glow: { shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } },
   sign: { borderRadius: 16, borderWidth: SIGN_LINE, paddingTop: 40, paddingBottom: 34, paddingHorizontal: 20, alignItems: 'center' },
   lboard: { borderWidth: 12, borderRadius: 6, backgroundColor: '#161616', paddingVertical: 16, paddingHorizontal: 14 },
+  lline: { height: 40, justifyContent: 'center', paddingHorizontal: 4 },
+  lhl: { ...StyleSheet.absoluteFillObject, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.07)' },
 });
