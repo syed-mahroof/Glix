@@ -20,6 +20,7 @@ import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
 import { cardLabel } from '../lib/endCreditsA11y';
 import { watcherType } from '../lib/endCredits';
+import { chartLabel } from '../components/endCredits/mixtape/MixtapeCards';
 import type { TheaterYear } from '../store/listsStore';
 import type { YearReview } from '../store/watchStore';
 
@@ -126,7 +127,17 @@ describe('Side B cards', () => {
     await goTo(SAMPLE_REVIEW, 'taste');
     expect(screen.getByText('Your taste,')).toBeTruthy();
     expect(screen.getAllByTestId('mx-seg-on', hidden)).toHaveLength(25); // Drama 65% -> 16, Sci-Fi 35% -> round(35/65*16) = 9
-    expect(screen.getByLabelText(/^Genre levels\. Drama 65%, 40 titles\. Sci-Fi 35%, 22 titles/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Genre levels\. Drama 65%, 40 plays\. Sci-Fi 35%, 22 plays/)).toBeTruthy();
+  });
+  it('taste: the chart note and label say plays, not titles', async () => {
+    await goTo(SAMPLE_REVIEW, 'taste');
+    expect(screen.getAllByLabelText(/Genre levels/, hidden).some((n) => /plays/.test(n.props.accessibilityLabel) && !/titles?\./.test(n.props.accessibilityLabel))).toBe(true);
+    expect(chartLabel('taste', SAMPLE_REVIEW)).not.toMatch(/titles?/);
+  });
+  it('movies: a film watched twice shows one viewing, not the sum', async () => {
+    const r: YearReview = { ...withFilms, watched_movies: [{ ...film(1, 322), watches: 2 }, ...withFilms.watched_movies!.slice(1)] };
+    await goTo(r, 'movies');
+    expect(screen.getByLabelText(/^Side B tracklist\. B1 Film 1, 2 h 41 min, /)).toBeTruthy();
   });
   it('taste: the card element carries the chart numbers for screen readers', async () => {
     await goTo(SAMPLE_REVIEW, 'taste');

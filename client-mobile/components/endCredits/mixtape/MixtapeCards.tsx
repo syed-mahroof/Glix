@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { daysAndHours, hourLabel, primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
+import { filmFact } from '../../../lib/endCreditsFacts';
 import { overlayAlphaForWhite } from '../../../lib/endCreditsTint';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview, YearReviewTitle } from '../../../store/watchStore';
@@ -151,7 +152,7 @@ function Plain({ head, big, word, small, size = 120, decor }: { head: string[]; 
 const lenWords = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
 
 const movieRows = (r: YearReview) => (r.top_movies?.length ? r.top_movies : r.watched_movies ?? []).slice(0, 5)
-  .map((t) => ({ title: t.title, poster: t.poster_path, minutes: t.minutes_watched, date: day(t.first_watched) }));
+  .map((t) => ({ title: t.title, poster: t.poster_path, minutes: filmFact(t).minutes, date: day(t.first_watched) }));
 const bigCols = (theater?: TheaterYear) => {
   const m = theater?.stats?.by_month ?? [];
   return m.some((n) => n > 0) ? MONTHS.map((mon, i) => ({ label: 'JFMAMJJASOND'[i], value: m[i] ?? 0, note: `${mon} · ${plural(m[i] ?? 0, 'trip')}` })) : null;
@@ -160,7 +161,7 @@ const tasteCols = (r: YearReview) => {
   const g = r.top_genres.slice(0, 5), sum = g.reduce((a, x) => a + x.count, 0);
   return sum ? g.map((x) => {
     const pct = Math.round((x.count / sum) * 100);
-    return { label: x.genre, value: pct, note: `${x.genre} · ${pct}% · ${plural(x.count, 'title')}`, text: `${x.genre} ${pct}%`, count: x.count };
+    return { label: x.genre, value: pct, note: `${x.genre} · ${pct}% · ${plural(x.count, 'play')}`, text: `${x.genre} ${pct}%`, count: x.count };
   }) : null;
 };
 
@@ -176,7 +177,7 @@ export function chartLabel(kind: CreditCard, r: YearReview, theater?: TheaterYea
   }
   if (kind === 'taste') {
     const cols = tasteCols(r);
-    return cols ? `Genre levels. ${cols.map((c) => `${c.text}, ${plural(c.count, 'title')}.`).join(' ')}` : '';
+    return cols ? `Genre levels. ${cols.map((c) => `${c.text}, ${plural(c.count, 'play')}.`).join(' ')}` : '';
   }
   if (kind === 'rhythm') {
     const t = primeTime(r.hour_counts);
