@@ -2,11 +2,18 @@
 // (letterbox, noir rain + blinds, technicolor curtains). Entrances replay when a card becomes active
 // and settle when it leaves; loops run only while active and never under Reduce Motion.
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { createContext, useContext, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { HoldPoster } from '../shells/hold';
 
 export type Look = 0 | 1 | 2;
+/** What a held line says: the subtitle text and, for a show or film, its poster path. */
+export interface Fact { text: string; poster?: string | null }
+/** A fact on screen: `bottom` is the held line's bottom edge in window points. */
+export interface Said extends Fact { bottom: number }
 export interface Pal { bg: string; ink: string; lead: string }
 // Premiere (sepia film), Noir (black and white), Technicolor (gold type on a deep red): the mockup's .rc, .rc.v2, .rc.v3.
 export const PALS: Record<Look, Pal> = {
@@ -15,7 +22,7 @@ export const PALS: Record<Look, Pal> = {
   2: { bg: '#14070a', ink: '#efe7d6', lead: '#ffd36b' },
 };
 
-export interface Rc { active: boolean; reduce: boolean; look: Look; font?: string; italic?: string; tint: string; pal: Pal }
+export interface Rc { active: boolean; reduce: boolean; look: Look; font?: string; italic?: string; tint: string; pal: Pal; say(s: Said | null): void }
 export const RcCtx = createContext<Rc>(null as unknown as Rc);
 export const useRc = () => useContext(RcCtx);
 
@@ -116,7 +123,57 @@ export const Cap = ({ text, style }: { text: string; style?: StyleProp<TextStyle
   return <Text numberOfLines={1} style={[styles.cap, { color: pal.ink }, style]}>{text}</Text>;
 };
 
+/** The line being said, kept outside the cards' state: a finger move re-renders only the Subtitle. */
+export function useSaid() {
+  return useMemo(() => {
+    let v: Said | null = null;
+    const subs = new Set<() => void>();
+    return { get: () => v, say: (s: Said | null) => { v = s; subs.forEach((f) => f()); }, subscribe: (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; } };
+  }, []);
+}
+
+/** Film subtitle fixed to the screen, above the shell: black backing, italic line, and a film frame for a poster. */
+export function Subtitle({ store, reduce, italic }: { store: ReturnType<typeof useSaid>; reduce: boolean; italic?: string }) {
+  const { top, bottom } = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [now, setNow] = useState(store.get());
+  const [shown, setShown] = useState(now); // stays while it fades out
+  const v = useSharedValue(0);
+  useEffect(() => store.subscribe(() => setNow(store.get())), [store]);
+  useEffect(() => {
+    if (now) { setShown(now); v.value = reduce ? 1 : withTiming(1, { duration: 190 }); return; }
+    v.value = reduce ? 0 : withTiming(0, { duration: 100 });
+    const t = setTimeout(() => setShown(null), reduce ? 0 : 110);
+    return () => clearTimeout(t);
+  }, [now, reduce, v]);
+  const st = useAnimatedStyle(() => ({ opacity: v.value }));
+  if (!shown) return null;
+  const low = shown.bottom > height - bottom - 212; // the frame would cover the held line: it goes under the chrome
+  return (
+    <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, st]}>
+      <LinearGradient colors={['rgba(0,0,0,0)', '#000']} style={[styles.sub, { height: bottom + 130 }]} />
+      {shown.poster ? (
+        <View style={[styles.frameRow, low ? { top: top + 62 } : { bottom: bottom + 80 }]}>
+          <View style={styles.frame}>
+            {(['left', 'right'] as const).map((side) => (
+              <View key={side} style={[styles.holes, side === 'left' ? { left: 0 } : { right: 0 }]}>{Array.from({ length: 6 }, (_, i) => <View key={i} style={styles.hole} />)}</View>
+            ))}
+            <HoldPoster path={shown.poster} w={72} />
+          </View>
+        </View>
+      ) : null}
+      {shown.text ? <Text numberOfLines={2} style={[serif({ italic }, 19, true, { color: '#fff', textAlign: 'center' }), styles.subText, { bottom: bottom + 22 }]}>{shown.text}</Text> : null}
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
+  sub: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  subText: { position: 'absolute', left: 24, right: 24 },
+  frameRow: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  frame: { width: 98, height: 116, backgroundColor: '#15120e', alignItems: 'center', justifyContent: 'center' },
+  holes: { position: 'absolute', top: 0, bottom: 0, width: 13, alignItems: 'center', justifyContent: 'space-evenly' },
+  hole: { width: 5, height: 7, borderRadius: 1.5, backgroundColor: '#d8cfba' },
   clip: { overflow: 'hidden' },
   rain: { overflow: 'hidden', opacity: 0.6, transform: [{ rotate: '14deg' }, { scale: 1.4 }] },
   streak: { position: 'absolute', top: 0, width: 1, height: 70, backgroundColor: 'rgba(255,255,255,0.25)' },

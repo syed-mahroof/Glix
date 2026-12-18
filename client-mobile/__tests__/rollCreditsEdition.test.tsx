@@ -1,6 +1,7 @@
 import React from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 
 let mockReduce = false;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
@@ -12,7 +13,8 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => mockReduce }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('lucide-react-native', () => ({ X: () => null }));
+jest.mock('lucide-react-native', () => ({ X: () => null, Pause: () => null, Play: () => null }));
+jest.mock('expo-image', () => ({ Image: Object.assign(require('react-native').View, { prefetch: jest.fn(() => Promise.resolve(true)) }) }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn(() => Promise.resolve('file://x.png')), releaseCapture: jest.fn() }));
@@ -22,7 +24,7 @@ jest.mock('../lib/useEditionFont', () => ({ useEditionFont: () => true }));
 import RollCreditsEdition from '../components/endCredits/rollcredits/RollCreditsEdition';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
-import { cardLabel } from '../lib/endCreditsA11y';
+import { spokenLabel as cardLabel } from '../lib/endCreditsA11y';
 import type { YearReview } from '../store/watchStore';
 
 beforeEach(() => {
@@ -124,6 +126,120 @@ describe('small screen (375 x 667)', () => {
     const col: any = n;
     const holds = (node: any, id: string): boolean => node.props?.testID === id || node.children?.some((c: any) => typeof c !== 'string' && holds(c, id));
     expect(holds(col, 'rc-billing')).toBe(true);
+  });
+});
+
+describe('hold to look closer', () => {
+  const H = 667;
+  const WITH_POSTER: YearReview = { ...SAMPLE_REVIEW, top_shows: SAMPLE_REVIEW.top_shows.map((s, i) => (i === 1 ? { ...s, poster_path: '/long.jpg' } : s)) };
+  const THEATER = { stats: { visits: 3, films: 3, minutes: 360, favorite_weekday: 'Friday' } };
+  /** Lines of every card sit at y = 200 + 100 n (40 high); the layer starts at 0. */
+  const layout = () => jest.spyOn(View.prototype as any, 'measureInWindow').mockImplementation(function (this: any, cb: any) {
+    const id = this?.props?.testID as string | undefined;
+    if (id?.startsWith('rc-line-')) cb(0, 200 + 100 * Number(id.slice(8)), 300, 40); else cb(0, 0, 375, H);
+  });
+  /** Steps to card `c`, presses on it (the touch decides the card), then slides the finger to line `n`. */
+  const hold = async (c: number, n: number) => {
+    await next(c);
+    const g = getByGestureTestId('hold') as any;
+    await act(async () => { g.handlers.onStart({ x: 10, y: H * c + 50 }); });
+    await act(async () => { g.handlers.onUpdate({ x: 10, y: 220 + 100 * n }); });
+    return g;
+  };
+  const say = (t: string) => screen.queryByText(t, hidden);
+  const frameStyle = () => {
+    let n: any = screen.getByTestId('hold-poster', hidden);
+    while (n && StyleSheet.flatten(n.props.style)?.position !== 'absolute') n = n.parent;
+    return StyleSheet.flatten(n.props.style);
+  };
+
+  it('Running time says how long that is, end to end', async () => {
+    layout();
+    await mount(SAMPLE_REVIEW);
+    await hold(1, 0);
+    expect(say('17 days and 4 hours, end to end.')).toBeTruthy();
+  });
+  it('a show line says its hours, episodes and dates, with its poster', async () => {
+    layout();
+    await mount(WITH_POSTER);
+    await hold(3, 0);
+    expect(say('34 hours, 52 episodes. January 10 to September 2.')).toBeTruthy();
+    expect(screen.getByTestId('hold-poster', hidden).props.source.uri).toBe('https://image.tmdb.org/t/p/w185/long.jpg');
+    expect(frameStyle().bottom).toBeDefined();
+  });
+  it('a show without a poster has no frame', async () => {
+    layout();
+    await mount(SAMPLE_REVIEW);
+    await hold(3, 0);
+    expect(say('34 hours, 52 episodes. January 10 to September 2.')).toBeTruthy();
+    expect(screen.queryByTestId('hold-poster', hidden)).toBeNull();
+  });
+  it('the frame moves under the chrome when the held line is low', async () => {
+    layout();
+    const r: YearReview = { ...WITH_POSTER, top_shows: [...WITH_POSTER.top_shows, { tmdb_id: 1004, title: 'Four', poster_path: '/four.jpg', episodes_watched: 9 }, { tmdb_id: 1005, title: 'Five', poster_path: '/five.jpg', episodes_watched: 8 }, { tmdb_id: 1006, title: 'Six', poster_path: '/six.jpg', episodes_watched: 7 }],
+      watched_shows: [...(WITH_POSTER.watched_shows ?? []), ...[1004, 1005, 1006].map((id) => ({ ...WITH_POSTER.watched_shows![0], tmdb_id: id, title: `T${id}`, minutes_watched: 600, first_watched: '2026-04-01', last_watched: '2026-04-09' }))] };
+    await mount(r);
+    await hold(3, 3); // line 3 sits at y 500 to 540: below height - 212
+    expect(frameStyle().top).toBe(62);
+    expect(frameStyle().bottom).toBeUndefined();
+  });
+  it('a genre says plays and share, and has no poster', async () => {
+    layout();
+    await mount(SAMPLE_REVIEW);
+    await hold(4, 0);
+    expect(say('65% of your top genres. 40 plays.')).toBeTruthy();
+    expect(screen.queryByTestId('hold-poster', hidden)).toBeNull();
+  });
+  it('a line without a fact says nothing; the next one does', async () => {
+    layout();
+    await mount(SAMPLE_REVIEW, 0, THEATER);
+    const g = await hold(4, 1); // Films
+    expect(say('About 2 h a trip.')).toBeNull();
+    await act(async () => { g.handlers.onUpdate({ x: 10, y: 420 }); }); // In the dark
+    expect(say('About 2 h a trip.')).toBeTruthy();
+  });
+  it('release clears it', async () => {
+    layout();
+    await mount(SAMPLE_REVIEW);
+    const g = await hold(1, 0);
+    expect(say('Across 31 shows.')).toBeNull();
+    await act(async () => { g.handlers.onUpdate({ x: 10, y: 320 }); });
+    expect(say('Across 31 shows.')).toBeTruthy();
+    await act(async () => { g.handlers.onFinalize({ x: 10, y: 320 }, true); });
+    await act(async () => { await new Promise((res) => setTimeout(res, 250)); });
+    expect(say('Across 31 shows.')).toBeNull();
+  });
+  it('the worst case holds without NaN or null', async () => {
+    layout();
+    await mount(WORST_CASE_REVIEW);
+    await hold(1, 0);
+    expect(screen.queryByText(/undefined|NaN|null/, hidden)).toBeNull();
+  });
+});
+
+describe('play / pause', () => {
+  it('pauses and plays', async () => {
+    await mount(SAMPLE_REVIEW);
+    await act(async () => { fireEvent.press(screen.getByLabelText('Pause')); });
+    expect(screen.getByLabelText('Play')).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Play')); });
+    expect(screen.getByLabelText('Pause')).toBeTruthy();
+  });
+  it('is hidden under Reduce Motion', async () => {
+    mockReduce = true;
+    await mount(SAMPLE_REVIEW);
+    expect(screen.queryByLabelText('Pause')).toBeNull();
+  });
+  it('is hidden with a screen reader on', async () => {
+    jest.spyOn(require('react-native').AccessibilityInfo, 'isScreenReaderEnabled').mockImplementation(() => Promise.resolve(true));
+    await mount(SAMPLE_REVIEW);
+    expect(screen.queryByLabelText('Pause')).toBeNull();
+  });
+  it('is hidden on the last card', async () => {
+    await mount(SAMPLE_REVIEW);
+    expect(screen.getByLabelText('Pause')).toBeTruthy();
+    await next(creditCards(SAMPLE_REVIEW, 0).length - 1);
+    expect(screen.queryByLabelText('Pause')).toBeNull();
   });
 });
 
