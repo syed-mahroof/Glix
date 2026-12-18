@@ -22,12 +22,15 @@ jest.mock('expo-blur', () => ({ BlurView: require('react-native').View }));
 jest.mock('expo-image', () => ({ Image: require('react-native').View }));
 
 import AuroraEdition from '../components/endCredits/aurora/AuroraEdition';
-import { PALS } from '../components/endCredits/aurora/auroraUi';
+import { AuroraCard, holds } from '../components/endCredits/aurora/AuroraCards';
+import { AuCtx, PALS } from '../components/endCredits/aurora/auroraUi';
+import { HoldCtx } from '../components/endCredits/shells/hold';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
-import { cardLabel } from '../lib/endCreditsA11y';
+import { cardLabel, spokenLabel } from '../lib/endCreditsA11y';
 import { contrastRatio } from '../lib/endCreditsTint';
 import type { YearReview } from '../store/watchStore';
+import { View } from 'react-native';
 
 // Walking all ten cards with their charts takes ~2 s alone; a busy parallel run can pass the 5 s default.
 jest.setTimeout(15000);
@@ -51,7 +54,7 @@ const mount = async (review: YearReview, look: 0 | 1 | 2 = 0, theater?: any) => 
 const next = async (k = 1) => {
   for (let i = 0; i < k; i++) {
     const kind = creditCards(cur.review, cur.theater?.stats?.visits ?? 0)[cur.at++];
-    await act(async () => { fireEvent(screen.getByLabelText(cardLabel(kind, cur.review, cur.theater), { includeHiddenElements: true }), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } }); });
+    await act(async () => { fireEvent(screen.getByLabelText(spokenLabel(kind, cur.review, cur.theater), { includeHiddenElements: true }), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } }); });
   }
 };
 const hidden = { includeHiddenElements: true };
@@ -238,5 +241,99 @@ describe('small screen (375 x 667)', () => {
     expect(st.bottom).toBeGreaterThan(0);
     expect(st.top).toBeUndefined();
     expect(walk(n).some((x) => x.props?.testID === 'au-type')).toBe(true);
+  });
+});
+
+describe('hold to look closer', () => {
+  type P = { x: number; y: number } | null;
+  /** One card, with a fake finger; items are laid out by testID in render order (bars side by side, rows and legend rows stacked). */
+  const card = async (kind: any, r: YearReview, theater?: any, bars = 12) => {
+    let p: P = null;
+    const subs = new Set<() => void>(), seen: Record<string, number> = {};
+    const source = { get: () => p, subscribe: (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; } };
+    jest.spyOn(View.prototype as any, 'measureInWindow').mockImplementation(function (this: any, cb: any) {
+      const id = this?.props?.testID as string | undefined, n = id === 'au-bar' ? bars : 3;
+      if (id === 'au-bar' || id === 'au-row' || id === 'au-leg') { const i = (seen[id] = (seen[id] ?? -1) + 1) % n; id === 'au-bar' ? cb(30 * i, 0, 20, 50) : cb(0, 40 * i, 200, 30); } else cb(0, 0, 400, 800);
+    });
+    await render(<HoldCtx.Provider value={source}><AuCtx.Provider value={{ active: true, reduce: true, look: 0, tint: '#3a6ea5', pal: PALS[0] }}>
+      <AuroraCard kind={kind} r={r} theater={theater} onBreakdown={() => {}} onShare={() => {}} sharing={false} /></AuCtx.Provider></HoldCtx.Provider>);
+    await act(async () => {});
+    return (q: P) => act(async () => { p = q; subs.forEach((f) => f()); });
+  };
+  const lit = () => screen.getAllByTestId('au-bar-peak', hidden);
+
+  it('time: holding June shows 28 and "hours in June"; releasing brings 412 back', async () => {
+    const hold = await card('time', SAMPLE_REVIEW);
+    expect(screen.getByText('412', hidden)).toBeTruthy();
+    await hold({ x: 30 * 5 + 5, y: 10 });
+    expect(screen.getByText('28', hidden)).toBeTruthy();
+    expect(screen.getByText('hours in June', hidden)).toBeTruthy();
+    expect(lit()).toHaveLength(1);
+    await hold(null);
+    expect(screen.getByText('412', hidden)).toBeTruthy();
+    expect(screen.getByText(/^hours · /, hidden)).toBeTruthy();
+  });
+  it('time: one hour is singular', async () => {
+    const r: YearReview = { ...SAMPLE_REVIEW, months: SAMPLE_REVIEW.months!.map((m) => (m.month === 6 ? { ...m, series_minutes: 60, movie_minutes: 0 } : m)) };
+    const hold = await card('time', r);
+    await hold({ x: 30 * 5 + 5, y: 10 });
+    expect(screen.getByText('hour in June', hidden)).toBeTruthy();
+  });
+  it('topShows: a held row shows its episodes and only that row is lit', async () => {
+    const hold = await card('topShows', SAMPLE_REVIEW);
+    await hold({ x: 5, y: 45 });
+    expect(screen.getByText('52 eps', hidden)).toBeTruthy();
+    expect(screen.getAllByTestId('au-lightbar', hidden)).toHaveLength(3);
+    await hold(null);
+    expect(screen.getByText('34 h', hidden)).toBeTruthy();
+  });
+  it('movies: a held row shows its short dates', async () => {
+    const f = { ...SAMPLE_REVIEW.watched_shows![0], media_type: 'movie' as const, first_watched: '2026-09-14', last_watched: '2026-09-14' };
+    const r: YearReview = { ...SAMPLE_REVIEW, top_movies: undefined, watched_movies: [f] };
+    const hold = await card('movies', r);
+    await hold({ x: 5, y: 5 });
+    expect(screen.getByText('Sep 14', hidden)).toBeTruthy();
+  });
+  it('bigScreen: holding July shows "4 trips in July", May shows "0 trips in May"', async () => {
+    const by = [0, 1, 2, 3, 0, 5, 4, 0, 0, 0, 0, 0];
+    const th: any = { stats: { visits: 15, films: 9, minutes: 900, favorite_weekday: 'Friday', by_month: by } };
+    const hold = await card('bigScreen', SAMPLE_REVIEW, th);
+    expect(screen.getByText('15 trips', hidden)).toBeTruthy();
+    await hold({ x: 30 * 6 + 5, y: 10 });
+    expect(screen.getByText('4 trips in July', hidden)).toBeTruthy();
+    await hold({ x: 30 * 4 + 5, y: 10 });
+    expect(screen.getByText('0 trips in May', hidden)).toBeTruthy();
+    await hold(null);
+    expect(screen.getByText('15 trips', hidden)).toBeTruthy();
+  });
+  it('taste: a held ring shows its genre, share and plays', async () => {
+    const r: YearReview = { ...SAMPLE_REVIEW, top_genres: [{ genre: 'Drama', count: 38 }, { genre: 'Crime', count: 22 }] };
+    const hold = await card('taste', r);
+    expect(screen.getByText('Mostly Drama', hidden)).toBeTruthy();
+    await hold({ x: 5, y: 45 });
+    expect(screen.queryByText('Mostly Drama', hidden)).toBeNull();
+    expect(screen.getByText('37% of your top genres · 22 plays', hidden)).toBeTruthy();
+    await hold(null);
+    expect(screen.getByText('of your top genres', hidden)).toBeTruthy();
+  });
+  it('rhythm: holding the 9 pm bar shows "9 pm · 48 plays"', async () => {
+    const hold = await card('rhythm', SAMPLE_REVIEW, undefined, 24);
+    await hold({ x: 30 * 21 + 5, y: 10 });
+    expect(screen.getByText('9 pm · 48 plays', hidden)).toBeTruthy();
+    expect(lit()).toHaveLength(1);
+    await hold(null);
+    expect(screen.getByText('8 pm', hidden)).toBeTruthy();
+  });
+  it('holds: not intro, type, finale, nor a card drawing its fallback; spoken label adds the details', () => {
+    const th: any = { stats: { visits: 3, films: 3, minutes: 360, by_month: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } };
+    for (const k of ['intro', 'type', 'finale', 'topShow'] as const) expect(holds(k, SAMPLE_REVIEW, th)).toBe(false);
+    for (const k of ['time', 'topShows', 'bigScreen', 'taste', 'rhythm'] as const) expect(holds(k, SAMPLE_REVIEW, th)).toBe(true);
+    expect(holds('movies', SAMPLE_REVIEW, th)).toBe(false);
+    expect(holds('time', { ...SAMPLE_REVIEW, months: undefined }, th)).toBe(false);
+    expect(holds('bigScreen', SAMPLE_REVIEW, undefined)).toBe(false);
+    expect(holds('taste', { ...SAMPLE_REVIEW, top_genres: [] }, th)).toBe(false);
+    expect(holds('rhythm', { ...SAMPLE_REVIEW, hour_counts: undefined }, th)).toBe(false);
+    expect(holds('topShows', { ...SAMPLE_REVIEW, top_shows: [] }, th)).toBe(false);
+    expect(spokenLabel('time', SAMPLE_REVIEW).length).toBeGreaterThan(cardLabel('time', SAMPLE_REVIEW).length);
   });
 });

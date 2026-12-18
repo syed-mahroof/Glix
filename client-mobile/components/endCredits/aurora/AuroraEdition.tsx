@@ -6,13 +6,13 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { creditCards, LOOK_NAMES } from '../../../lib/endCredits';
-import { cardLabel } from '../../../lib/endCreditsA11y';
+import { spokenLabel } from '../../../lib/endCreditsA11y';
 import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
 import ScrollShell from '../shells/ScrollShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
 import type { EditionProps } from '../types';
-import { AuroraCard } from './AuroraCards';
+import { AuroraCard, holds } from './AuroraCards';
 import { ShareFrame, useAuroraShare } from './AuroraShare';
 import { AuCtx, Glass, PALS, Sky, useAu } from './auroraUi';
 
@@ -36,7 +36,7 @@ export default function AuroraEdition({ review: r, theater, year, vol, look, tin
   return (
     <View style={[styles.root, { backgroundColor: pal.bg }]}>
       <Sky look={look} tint={tint} />
-      <ScrollShell mode="parallax" cards={cards} labelFor={(k) => cardLabel(k, r, theater)} onIndexChange={setIndex}
+      <ScrollShell mode="parallax" cards={cards} labelFor={(k) => spokenLabel(k, r, theater)} holdable={(k) => holds(k, r, theater)} onIndexChange={setIndex}
         renderCard={(kind, _i, active) => (
           <AuCtx.Provider value={{ active, reduce: reduceMotion, look, tint, pal }}>
             <AuroraCard kind={kind} r={r} theater={theater} onBreakdown={onBreakdown} onShare={share.share} sharing={share.capturing} />
