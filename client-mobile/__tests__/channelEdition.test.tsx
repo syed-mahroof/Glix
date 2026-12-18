@@ -183,6 +183,7 @@ describe('hold to look closer', () => {
     expect(screen.getByText('61 hours · 86 episodes', hidden)).toBeTruthy();
     expect(screen.getByText('Mar 3 → Nov 28', hidden)).toBeTruthy();
     expect(screen.getByText('INFO', hidden)).toBeTruthy();
+    for (const t of ['NIGHT SHIFT', '61 hours · 86 episodes']) expect(screen.getByText(t, hidden).props).toMatchObject({ adjustsFontSizeToFit: true, minimumFontScale: 0.75 });
     expect(StyleSheet.flatten(info()!.props.style).bottom).toBe(20);
     expect(info()!.props.accessibilityElementsHidden).toBe(true);
   });

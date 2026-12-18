@@ -308,6 +308,17 @@ describe('hold to look closer', () => {
     expect(card.queryByTestId('mq-frame', hidden)).toBeNull();
   });
 
+  it('a long held fact tightens its spacing so it fits a 360 pt phone; the resting title keeps its own', async () => {
+    mockReduce = true;
+    layout();
+    const film = { tmdb_id: 900, title: 'Orbit', poster_path: null, media_type: 'movie' as const, rewatches: 1, rating: null, episodes_watched: 0, minutes_watched: 338, watches: 2, first_watched: '2026-03-13', last_watched: '2026-11-28' };
+    const spacing = (t: string) => StyleSheet.flatten(screen.getByText(t, hidden).props.style).letterSpacing;
+    await onCard({ ...SAMPLE_REVIEW, top_movies: [film], watched_movies: [film] }, 'movies');
+    expect(spacing('1 ORBIT')).toBe(3);
+    await start(0);
+    expect(spacing('2 H 49 M × 2 · MAR 13 → NOV 28')).toBe(1);
+  });
+
   it('a row with no second fact never changes', async () => {
     mockReduce = true;
     layout();

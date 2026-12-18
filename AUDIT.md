@@ -1,5 +1,26 @@
 > **Current documentation (2026-09-24):** For the live route, feature, architecture, and model inventory, read [CONTEXT.md](CONTEXT.md). For the complete product and visual guide, read [DESIGN.md](DESIGN.md). This file remains the historical audit and verification log.
 
+## 2026-12-18 — End Credits: hold to look closer in every edition (no device build)
+
+**What changed.** Mixtape already had hold-to-inspect. The other five editions now have it too, each in its own style. You press and hold a card and slide your finger: the nearest item shows a second fact, with its poster when it is a show or film. Letting go puts everything back. Spec: `docs/superpowers/specs/2026-12-18-editions-hold-design.md`. Plan: `docs/superpowers/plans/2026-12-18-editions-hold.md`.
+- **Terrain:** a crosshair and a flag on the peak, month, plateau or hour.
+- **Roll Credits:** a film subtitle under the held line, plus a play/pause button.
+- **Box Office:** the row flips like a departure board to its second fact, with a framed poster.
+- **Late Night:** a TV info banner that moves to the top when it would cover the held row.
+- **Aurora:** the light moves to the held bar, row or ring, and its number replaces an existing one.
+- **Shared parts:** `shells/hold.tsx` (gesture, nearest-item picking, posters) and `lib/endCreditsFacts.ts` (the facts). Missing data leaves the part out.
+- **Mixtape figures:** genre counts now say "plays", and a film's length is one viewing.
+
+**Found in the browser check and fixed.**
+- Box Office: `2 H 49 M × 2 · MAR 13 → NOV 28` needed 362 pt and had 209 pt on a 360 pt phone, past the 60% shrink limit. A long held fact now uses tighter letter spacing (`marquee/marqueeUi.tsx`). Resting titles are unchanged.
+- Late Night: long titles and lines in the banner were cut. They now shrink to 75% before they are cut (`channel/channelUi.tsx`).
+
+**Checks.** `npm run typecheck` is clean; `npx jest` passes 86 suites / 599 tests. In a desktop browser, holding and sliding on the cards found no broken values, nothing off screen, no overlaps, no scrolling while held, and everything restored on release. Covered: Roll Credits, Box Office, Late Night and Aurora in all three looks with full data plus worst-case data in the first look; Terrain in two looks with full data; Mixtape in one look, where only a still press was possible. Sizes were a mix of 360×640, 390×844 and 430×932; not every card in every look and size.
+
+**Not verified.**
+- Anything on a real phone: scrolling staying locked during a hold, smoothness, haptics.
+- The two text fixes on screen. Browsers do not shrink text to fit, so they rest on measured widths and unit tests.
+
 ## 2026-12-18 — End Credits: tapping back from the last card works (Mixtape, Terrain; no device build)
 
 - **Bug.** On Mixtape's last card, tapping the left side did nothing, and the tape deck is hidden there, so there was no way back by touch. On Terrain's last card, taps and swipes that started on the headline or the summary card were ignored (the page dots still worked).

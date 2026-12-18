@@ -159,7 +159,7 @@ function LineRow({ text, alt, on, color }: { text: string; alt?: string | null; 
   const style = useAnimatedStyle(() => ({ transform: [{ scaleY: v.value }] }));
   return (
     <Animated.View style={style}>
-      <Text testID="mq-lrow" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[bebas(font, 27, { letterSpacing: 3, lineHeight: 36, color })]}>{shown}</Text>
+      <Text testID="mq-lrow" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[bebas(font, 27, { letterSpacing: shown === alt && shown.length > 24 ? 1 : 3, lineHeight: 36, color })]}>{shown}</Text>
     </Animated.View>
   );
 }

@@ -157,12 +157,12 @@ export function InfoBanner({ info, up }: { info: Info | null; up: boolean }) {
     <Animated.View testID="ch-info" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={[styles.info, { borderColor: pal.osd }, shown.up ? { top: top + 58 } : { bottom: bottom + 20 }, a]}>
       <View style={[styles.infoBar, { backgroundColor: pal.osd }]}>
-        <Text numberOfLines={1} style={[k, { flex: 1, minWidth: 0 }]}>{shown.info.title.toUpperCase()}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[k, { flex: 1, minWidth: 0 }]}>{shown.info.title.toUpperCase()}</Text>
         <Text style={k}>INFO</Text>
       </View>
       <View style={styles.infoBody}>
         <HoldPoster path={shown.info.poster} w={46} style={{ marginRight: 10 }} />
-        <View style={{ flex: 1, minWidth: 0 }}>{shown.info.lines.map((l, i) => <Text key={i} numberOfLines={1} style={vt(font, 20, { color: '#fff' })}>{l}</Text>)}</View>
+        <View style={{ flex: 1, minWidth: 0 }}>{shown.info.lines.map((l, i) => <Text key={i} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={vt(font, 20, { color: '#fff' })}>{l}</Text>)}</View>
       </View>
     </Animated.View>
   );
