@@ -4,12 +4,14 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { daysAndHours, watcherType, type CreditCard } from '../../../lib/endCredits';
+import { daysAndHours, plural, watcherType, type CreditCard } from '../../../lib/endCredits';
+import { filmFact, genreFacts, hm, showFact, showText } from '../../../lib/endCreditsFacts';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
 import { ChannelFinale } from './ChannelFinale';
-import { Guide } from './ChannelGuide';
-import { Body, Jitter, Scene, useCh, vt } from './channelUi';
+import { Guide, guideRows } from './ChannelGuide';
+import { usePosters } from '../shells/hold';
+import { Body, Fade, InfoBanner, Jitter, Scene, useCh, useInfo, vt, type Info } from './channelUi';
 
 export interface CardProps { r: YearReview; tint: string; theater?: TheaterYear; ch: number; onBreakdown(): void; onShare(): void; sharing: boolean }
 const up = (s: string) => s.toUpperCase();
@@ -48,44 +50,55 @@ function Hero({ ch, n, label, meta }: { ch: number; n: string; label: string; me
   );
 }
 
-/** Titled list page: ratings ticker (rows) or any "head + lines". */
-function Lines({ ch, head, lines, tickers }: { ch: number; head: string; lines: string[]; tickers?: string[] }) {
-  const { pal, font } = useCh();
+/** Titled list page: ratings ticker (rows) or any "head + lines". `infos[i]` is what holding row i says (none: not holdable). */
+function Lines({ ch, head, lines, tickers, infos }: { ch: number; head: string; lines: string[]; tickers?: string[]; infos?: (Info | null)[] }) {
+  const { pal, font, active } = useCh();
+  const { refs, picked, info, up } = useInfo(infos ?? []);
+  usePosters(active, (infos ?? []).map((x) => x?.poster));
   return (
-    <Scene ch={ch}>
-      <Body>
-        <Text numberOfLines={1} style={vt(font, 22, { color: pal.k, letterSpacing: 3, marginBottom: 10 })}>{head}</Text>
-        <View style={[styles.box, { borderColor: pal.boxLine }]}>
-          {lines.map((t, i) => (
-            <View key={i} style={styles.line}>
-              <Text testID="ch-line" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={vt(font, 26, { color: pal.boxInk })}>{t}</Text>
-              {tickers?.[i] ? <Text numberOfLines={1} style={vt(font, 22, { color: pal.meta })}>{tickers[i]}</Text> : null}
-            </View>
-          ))}
-        </View>
-      </Body>
-    </Scene>
+    <>
+      <Scene ch={ch}>
+        <Body>
+          <Text numberOfLines={1} style={vt(font, 22, { color: pal.k, letterSpacing: 3, marginBottom: 10 })}>{head}</Text>
+          <View style={[styles.box, { borderColor: pal.boxLine }]}>
+            {lines.map((t, i) => (
+              <View key={i} ref={refs[i]} collapsable={false} testID={`ch-row-${i}`} style={styles.line}>
+                <Fade on={picked === i} style={[StyleSheet.absoluteFill, { backgroundColor: pal.osd }]} />
+                <Text testID="ch-line" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={vt(font, 26, { color: picked === i ? '#000' : pal.boxInk })}>{t}</Text>
+                {tickers?.[i] ? <Text numberOfLines={1} style={vt(font, 22, { color: picked === i ? '#000' : pal.meta })}>{tickers[i]}</Text> : null}
+              </View>
+            ))}
+          </View>
+        </Body>
+      </Scene>
+      <InfoBanner info={info} up={up} />
+    </>
   );
 }
 
 /** Weather-map style genre map: each genre is a front whose bar length is its share of the top genre. */
-function GenreMap({ ch, genres }: { ch: number; genres: { genre: string; count: number }[] }) {
+function GenreMap({ ch, genres, infos }: { ch: number; genres: { genre: string; count: number }[]; infos: (Info | null)[] }) {
   const { pal, font } = useCh();
+  const { refs, picked, info, up: high } = useInfo(infos);
   const max = Math.max(1, ...genres.map((g) => g.count));
   return (
-    <Scene ch={ch}>
-      <Body>
-        <Text numberOfLines={1} style={vt(font, 22, { color: pal.k, letterSpacing: 3, marginBottom: 10 })}>GENRE FORECAST</Text>
-        <View style={[styles.box, { borderColor: pal.boxLine }]}>
-          {genres.map((g, i) => (
-            <View key={g.genre} style={styles.gm}>
-              <Text testID="ch-line" numberOfLines={1} style={vt(font, 24, { color: pal.boxInk })}>{`${i + 1} ${up(g.genre)}`}</Text>
-              <View style={[styles.bar, { backgroundColor: pal.gdBg }]}><View style={{ width: `${Math.max(6, Math.round((g.count / max) * 100))}%`, height: '100%', backgroundColor: pal.hero }} /></View>
-            </View>
-          ))}
-        </View>
-      </Body>
-    </Scene>
+    <>
+      <Scene ch={ch}>
+        <Body>
+          <Text numberOfLines={1} style={vt(font, 22, { color: pal.k, letterSpacing: 3, marginBottom: 10 })}>GENRE FORECAST</Text>
+          <View style={[styles.box, { borderColor: pal.boxLine }]}>
+            {genres.map((g, i) => (
+              <View key={g.genre} ref={refs[i]} collapsable={false} testID={`ch-row-${i}`} style={styles.gm}>
+                <Fade on={picked === i} style={[StyleSheet.absoluteFill, { backgroundColor: pal.osd }]} />
+                <Text testID="ch-line" numberOfLines={1} style={vt(font, 24, { color: picked === i ? '#000' : pal.boxInk })}>{`${i + 1} ${up(g.genre)}`}</Text>
+                <View style={[styles.bar, { backgroundColor: pal.gdBg }]}><View style={{ width: `${Math.max(6, Math.round((g.count / max) * 100))}%`, height: '100%', backgroundColor: picked === i ? '#000' : pal.hero }} /></View>
+              </View>
+            ))}
+          </View>
+        </Body>
+      </Scene>
+      <InfoBanner info={info} up={high} />
+    </>
   );
 }
 
@@ -100,9 +113,29 @@ function Clock({ ch, r }: { ch: number; r: YearReview }) {
   );
 }
 
+const topMovies = (r: YearReview) => (r.top_movies ?? r.watched_movies ?? []).slice(0, 5);
+
+/** What holding each row of a card says; empty for a card with nothing to hold. */
+export function infosFor(kind: CreditCard, r: YearReview): (Info | null)[] {
+  switch (kind) {
+    case 'topShow': return guideRows(r).map((x) => x.info ?? null);
+    case 'topShows': return r.top_shows.slice(0, 5).map((s) => {
+      const f = showFact(r, s), lines = [showText(f), f.dates].filter(Boolean) as string[];
+      return lines.length ? { title: f.title, lines, poster: f.poster } : null;
+    });
+    case 'movies': return topMovies(r).map((m) => {
+      const f = filmFact(m), lines = [f.minutes && `${hm(f.minutes)} long`, f.dates && `Watched ${f.dates}`].filter(Boolean) as string[];
+      return lines.length ? { title: f.title, lines, poster: f.poster } : null;
+    });
+    case 'taste': { const g = genreFacts(r); return r.top_genres.slice(0, 5).map((_, i) => (g[i] ? { title: g[i].genre, lines: [`${g[i].pct}% of your top genres`, plural(g[i].plays, 'play')] } : null)); }
+    default: return [];
+  }
+}
+
 export function ChannelCard({ kind, ...p }: CardProps & { kind: CreditCard }) {
   const { r, theater, ch } = p;
   const h = Math.round(r.hours_watched || 0);
+  const infos = infosFor(kind, r);
   const mins = new Map((r.watched_shows ?? []).map((s) => [s.tmdb_id, s.minutes_watched]));
   switch (kind) {
     case 'intro': return <Intro {...p} />;
@@ -110,11 +143,11 @@ export function ChannelCard({ kind, ...p }: CardProps & { kind: CreditCard }) {
     case 'topShow': return <Guide r={r} tint={p.tint} ch={ch} />;
     case 'topShows': {
       const xs = r.top_shows.slice(0, 5);
-      return <Lines ch={ch} head="RATINGS TICKER" lines={xs.map((s, i) => `${i + 1} ${up(s.title)}`)} tickers={xs.map((s) => `▲ ${s.episodes_watched} EPS${mins.get(s.tmdb_id) != null ? ` · ${Math.round(mins.get(s.tmdb_id)! / 60)} H` : ''}`)} />;
+      return <Lines ch={ch} head="RATINGS TICKER" lines={xs.map((s, i) => `${i + 1} ${up(s.title)}`)} tickers={xs.map((s) => `▲ ${s.episodes_watched} EPS${mins.get(s.tmdb_id) != null ? ` · ${Math.round(mins.get(s.tmdb_id)! / 60)} H` : ''}`)} infos={infos} />;
     }
-    case 'movies': return <Lines ch={ch} head="FILM RATINGS TICKER" lines={(r.top_movies ?? r.watched_movies ?? []).slice(0, 5).map((m, i) => `${i + 1} ${up(m.title)}`)} />;
+    case 'movies': return <Lines ch={ch} head="FILM RATINGS TICKER" lines={topMovies(r).map((m, i) => `${i + 1} ${up(m.title)}`)} infos={infos} />;
     case 'bigScreen': return <Hero ch={ch} n={String(theater?.stats?.visits ?? 0)} label="THEATER TRIPS" meta={['THE BIG SCREEN']} />;
-    case 'taste': return <GenreMap ch={ch} genres={r.top_genres.slice(0, 5)} />;
+    case 'taste': return <GenreMap ch={ch} genres={r.top_genres.slice(0, 5)} infos={infos} />;
     case 'rhythm': return <Clock ch={ch} r={r} />;
     case 'type': {
       const w = watcherType(r);

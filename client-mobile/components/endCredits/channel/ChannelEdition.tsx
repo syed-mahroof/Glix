@@ -5,14 +5,15 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { creditCards, LOOK_NAMES } from '../../../lib/endCredits';
-import { cardLabel } from '../../../lib/endCreditsA11y';
+import { cardLabel, detailLabel, spokenLabel } from '../../../lib/endCreditsA11y';
 import { useEditionFont } from '../../../lib/useEditionFont';
 import Snackbar from '../../Snackbar';
 import { CloseButton } from '../EditionChrome';
 import PagerShell from '../shells/PagerShell';
 import { useEndCreditsEnv } from '../shells/useCardChange';
 import type { EditionProps } from '../types';
-import { ChannelCard } from './ChannelCards';
+import { ChannelCard, infosFor } from './ChannelCards';
+import { guideRows } from './ChannelGuide';
 import { ShareFrame, useChannelShare } from './ChannelShare';
 import { ChCtx, palFor } from './channelUi';
 
@@ -26,7 +27,10 @@ export default function ChannelEdition({ review: r, theater, year, vol, look, ti
   if (!cards.length) return null;
   return (
     <View style={[styles.root, { backgroundColor: pal.bg }]}>
-      <PagerShell axis="y" cards={cards} labelFor={(k) => cardLabel(k, r, theater)}
+      <PagerShell axis="y" cards={cards} labelFor={(k) => (k === 'topShow'
+          ? [cardLabel(k, r, theater), detailLabel('topShows', r, theater), guideRows(r).flatMap((x) => x.info?.lines ?? []).find((l) => l.startsWith('Longest:'))].filter(Boolean).join(' ')
+          : spokenLabel(k, r, theater))}
+        holdable={(k) => infosFor(k, r).some(Boolean)}
         renderCard={(kind, i, active) => (
           <ChCtx.Provider value={{ look, pal, font, active, reduce: reduceMotion, year: r.year }}>
             <View testID={`ch-card-${kind}`} style={styles.fill}>

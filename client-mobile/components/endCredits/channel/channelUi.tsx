@@ -1,10 +1,11 @@
 // Late Night building blocks: look context, CRT scene overlays, static burst, RGB-split number.
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { HoldPoster, useHoldPick } from '../shells/hold';
 import { BURST_MS, JITTER_PERIOD_MS, PALS, ROLL_MS, TRACK_MS, type Pal } from './channelLook';
 
 export interface Ch { look: 0 | 1 | 2; pal: Pal; font?: string; active: boolean; reduce: boolean; year: number }
@@ -113,6 +114,60 @@ export function Jitter({ text, size, color }: { text: string; size: number; colo
   );
 }
 
+/** What a held row says: a title and up to two lines, with a poster for shows and films. */
+export interface Info { title: string; lines: string[]; poster?: string | null }
+const BANNER_H = (n: number) => 28 + Math.max(52, 12 + n * 22); // estimate, to decide up or down
+
+/** Hold picking for a list of rows (`null` = nothing to say). `refs[i]` goes on row i; `picked` is -1 for a row without info.
+ *  `up`: the held row would sit under the banner, so the banner moves to the top. */
+export function useInfo(infos: (Info | null)[]) {
+  const { refs, picked: p } = useHoldPick(infos.length, 'y');
+  const { height } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
+  const info = infos[p] ?? null, picked = info ? p : -1, n = info?.lines.length ?? 0;
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    if (picked >= 0) refs[picked].current?.measureInWindow((_x, y, _w, h) => setUp(y + h > height - bottom - 20 - BANNER_H(n)));
+  }, [picked, refs, height, bottom, n]);
+  return { refs, picked, info, up };
+}
+
+/** A row's highlight: fades in over 120 ms (instant under Reduce Motion). Decorative. */
+export function Fade({ on, style }: { on: boolean; style: object }) {
+  const { reduce } = useCh();
+  const o = useSharedValue(0);
+  useEffect(() => { o.value = reduce ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: 120 }); }, [on, reduce, o]);
+  const a = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[style, a]} />;
+}
+
+/** OSD info box for the held row. Draw it after `Scene` so the CRT shading does not darken it. Never shown before the first hold. */
+export function InfoBanner({ info, up }: { info: Info | null; up: boolean }) {
+  const { pal, font, reduce } = useCh();
+  const { top, bottom } = useSafeAreaInsets();
+  const last = useRef<{ info: Info; up: boolean } | null>(null);
+  if (info) last.current = { info, up };
+  const shown = last.current, dir = shown?.up ? -24 : 24, on = !!info;
+  const p = useSharedValue(0);
+  useEffect(() => { p.value = reduce ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: on ? 180 : 120 }); }, [on, reduce, p]);
+  const a = useAnimatedStyle(() => ({ opacity: p.value, transform: [{ translateY: (1 - p.value) * dir }] }));
+  if (!shown || (reduce && !on)) return null;
+  const k = vt(font, 20, { color: '#000' });
+  return (
+    <Animated.View testID="ch-info" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={[styles.info, { borderColor: pal.osd }, shown.up ? { top: top + 58 } : { bottom: bottom + 20 }, a]}>
+      <View style={[styles.infoBar, { backgroundColor: pal.osd }]}>
+        <Text numberOfLines={1} style={[k, { flex: 1, minWidth: 0 }]}>{shown.info.title.toUpperCase()}</Text>
+        <Text style={k}>INFO</Text>
+      </View>
+      <View style={styles.infoBody}>
+        <HoldPoster path={shown.info.poster} w={46} style={{ marginRight: 10 }} />
+        <View style={{ flex: 1, minWidth: 0 }}>{shown.info.lines.map((l, i) => <Text key={i} numberOfLines={1} style={vt(font, 20, { color: '#fff' })}>{l}</Text>)}</View>
+      </View>
+    </Animated.View>
+  );
+}
+
 /** Content column that clears the chrome (top) and the finale buttons / stamp (bottom). */
 export function Body({ children, bottomPad = 72 }: { children: React.ReactNode; bottomPad?: number }) {
   const { top, bottom } = useSafeAreaInsets();
@@ -128,5 +183,8 @@ const styles = StyleSheet.create({
   vhsText: { textShadowColor: '#ff2bd6', textShadowRadius: 0, textShadowOffset: { width: 2, height: 0 } },
   stampShadow: { textShadowColor: '#000', textShadowRadius: 0, textShadowOffset: { width: 2, height: 2 } },
   layer: { position: 'absolute', left: 0, right: 0 },
+  info: { position: 'absolute', left: 14, right: 14, borderWidth: 2 },
+  infoBar: { flexDirection: 'row', gap: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  infoBody: { flexDirection: 'row', alignItems: 'center', minHeight: 52, padding: 6, backgroundColor: '#05060c' },
   body: { ...StyleSheet.absoluteFillObject, paddingHorizontal: 16, justifyContent: 'center' },
 });

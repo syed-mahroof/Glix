@@ -1,5 +1,7 @@
 import React from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
+import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
+import { State } from 'react-native-gesture-handler';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockReduce = false;
@@ -11,7 +13,7 @@ jest.mock('lucide-react-native', () => ({ X: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn(() => Promise.resolve('file://x.png')), releaseCapture: jest.fn() }));
-jest.mock('expo-image', () => ({ Image: require('react-native').View }));
+jest.mock('expo-image', () => ({ Image: Object.assign(require('react-native').View, { prefetch: jest.fn(() => Promise.resolve(true)) }) }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: require('react-native').View }));
 jest.mock('../lib/useEditionFont', () => ({ useEditionFont: () => true }));
 
@@ -146,5 +148,84 @@ describe('fix round 1', () => {
     const stamp = screen.getAllByText(/DEC 31 2026 11:59 PM/, hidden)[0];
     expect(stamp.props.accessibilityElementsHidden).toBe(true);
     expect(stamp.props.importantForAccessibility).toBe('no-hide-descendants');
+  });
+});
+
+describe('hold to look closer', () => {
+  const orbit = { tmdb_id: 3001, title: 'Orbit', poster_path: '/orbit.jpg', episodes_watched: 0, media_type: 'movie' as const, minutes_watched: 161, watches: 1, rewatches: 0, first_watched: '2026-03-02', last_watched: '2026-03-02', rating: null };
+  const brief = { ...orbit, tmdb_id: 3002, title: 'Brief', poster_path: null, minutes_watched: 95 };
+  const FILMS: YearReview = { ...SAMPLE_REVIEW, top_movies: [orbit, brief], watched_movies: [orbit, brief] };
+  // Rows are 60 apart (50 high), starting `base` down the window; the hold layer starts 20 down.
+  const layout = (base = 0) => jest.spyOn(View.prototype as any, 'measureInWindow').mockImplementation(function (this: any, cb: any) {
+    const id = this?.props?.testID as string | undefined;
+    if (id?.startsWith('ch-row-')) cb(0, 20 + base + 60 * Number(id.slice(7)), 300, 50); else cb(0, 20, 400, 800);
+  });
+  const gesture = () => getByGestureTestId('hold') as any;
+  const hold = async (row: number, base = 0) => {
+    await act(async () => { gesture().handlers.onStart({ state: State.ACTIVE, x: 10, y: base + 60 * row + 25 }); });
+    await act(async () => {});
+  };
+  const release = () => act(async () => { gesture().handlers.onFinalize({ state: State.END, x: 10, y: 0 }, true); });
+  const open = async (review: YearReview, kind: 'topShow' | 'movies' | 'taste') => {
+    mockReduce = true;
+    layout();
+    await mount(review);
+    const cards = creditCards(review, 0);
+    await goTo(cards.indexOf(kind), cards.length);
+  };
+  const info = () => screen.queryByTestId('ch-info', hidden);
+
+  it('guide: holding the hot row shows the show, its hours, episodes and dates', async () => {
+    await open(SAMPLE_REVIEW, 'topShow');
+    expect(info()).toBeNull();
+    await hold(2);
+    expect(screen.getByText('NIGHT SHIFT', hidden)).toBeTruthy();
+    expect(screen.getByText('61 hours · 86 episodes', hidden)).toBeTruthy();
+    expect(screen.getByText('Mar 3 → Nov 28', hidden)).toBeTruthy();
+    expect(screen.getByText('INFO', hidden)).toBeTruthy();
+    expect(StyleSheet.flatten(info()!.props.style).bottom).toBe(20);
+    expect(info()!.props.accessibilityElementsHidden).toBe(true);
+  });
+  it('guide: Movie night shows its totals, the longest film and its poster; Off air shows nothing', async () => {
+    await open(FILMS, 'topShow');
+    await hold(3);
+    expect(screen.getByText('24 films · 52 hours', hidden)).toBeTruthy();
+    expect(screen.getByText('Longest: Orbit, 2 h 41 min', hidden)).toBeTruthy();
+    expect(screen.getByTestId('hold-poster', hidden)).toBeTruthy();
+    await release();
+    await hold(4);
+    expect(info()).toBeNull();
+  });
+  it('a film shows how long it is and when it was watched, with its poster', async () => {
+    await open(FILMS, 'movies');
+    await hold(0);
+    expect(screen.getByText('2 h 41 min long', hidden)).toBeTruthy();
+    expect(screen.getByText('Watched Mar 2', hidden)).toBeTruthy();
+    expect(screen.getByTestId('hold-poster', hidden)).toBeTruthy();
+  });
+  it('a genre shows its share and plays, and no poster', async () => {
+    await open(SAMPLE_REVIEW, 'taste');
+    await hold(0);
+    expect(screen.getByText('65% of your top genres', hidden)).toBeTruthy();
+    expect(screen.getByText('40 plays', hidden)).toBeTruthy();
+    expect(screen.queryByTestId('hold-poster', hidden)).toBeNull();
+  });
+  it('the banner goes up when the held row is low, and release clears it', async () => {
+    await open(FILMS, 'topShow');
+    layout(400);
+    await hold(3, 400); // Movie night, 3 rows down: its bottom is under the bottom banner
+    expect(StyleSheet.flatten(info()!.props.style)).toEqual(expect.objectContaining({ top: 58 }));
+    await release();
+    expect(info()).toBeNull();
+  });
+  it('the guide card speaks the longest film', async () => {
+    await open(FILMS, 'topShow');
+    expect(screen.getAllByLabelText(/Longest: Orbit, 2 h 41 min/, hidden).length).toBeGreaterThan(0);
+  });
+  it('worst case: a long Japanese title holds with no NaN or null', async () => {
+    await open(WORST_CASE_REVIEW, 'topShow');
+    await hold(0);
+    expect(info()).toBeTruthy();
+    expect(screen.queryByText(/undefined|NaN|null/, hidden)).toBeNull();
   });
 });
