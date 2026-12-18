@@ -5,22 +5,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hourLabel, primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
 import { filmFact, genreFacts } from '../../../lib/endCreditsFacts';
-import { CRATER, MOVIE_XY, PLATEAU_XY, RHYTHM, rhythmHourXY, yScale } from '../../../lib/terrain/fields';
+import { ECLIPSE, HOUR_H, HOUR_Y, hourX, MOVIE_XY, PLATEAU_XY, yScale } from '../../../lib/terrain/fields';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
 import { usePosters } from '../shells/hold';
-import { TimeCard, TopShowCard, TopShowsCard, type DataCardProps } from './TerrainDataCards';
+import { axisText, TimeCard, TopShowCard, TopShowsCard, type DataCardProps } from './TerrainDataCards';
 import { Marker, useSpot, type Spot } from './TerrainMarker';
 import { BottomRise, Eyebrow, Legend, Pin, pinOpacity, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
 
 type P = DataCardProps & { theater?: TheaterYear };
+const NUMBER = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function Head({ pal, reduce, top, eyebrow, title }: { pal: Pal; reduce: boolean; top: number; eyebrow: string; title: string }) {
   return (
     <Rise reduce={reduce} style={[styles.top, { top }]}>
       <Eyebrow pal={pal} text={eyebrow} />
-      <Text numberOfLines={2} style={[s.title, { color: pal.ink }]}>{title}</Text>
+      <Text numberOfLines={2} style={[s.title, { color: pal.ink, textShadowColor: pal.halo }]}>{title}</Text>
     </Rise>
   );
 }
@@ -32,9 +33,9 @@ function Intro({ r, pal, reduce }: P) {
   return (
     <BottomRise reduce={reduce} delay={200}>
       <Eyebrow pal={pal} text="GLIX END CREDITS" />
-      <Text style={[styles.line, { color: pal.ink }]}>Your</Text>
+      <Text style={[styles.line, { color: pal.ink, textShadowColor: pal.halo }]}>Your</Text>
       <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.year, { color: pal.accent }]}>{r.year}</Text>
-      <Text style={[styles.line, { color: pal.ink }]}>mapped.</Text>
+      <Text style={[styles.line, { color: pal.ink, textShadowColor: pal.halo }]}>mapped.</Text>
       <Text style={[styles.sub, { color: pal.sub }]}>Every peak is something you couldn't stop watching.</Text>
     </BottomRise>
   );
@@ -43,19 +44,20 @@ function Intro({ r, pal, reduce }: P) {
 function Movies({ r, pal, reduce, live, top }: P) {
   const { width: W, height: H } = useWindowDimensions(), k = yScale(W, H);
   const movies = (r.watched_movies ?? []).slice(0, MOVIE_XY.length);
+  const films = r.unique_movies ?? r.watched_movies?.length ?? 0, n = movies.length; // movies_watched counts rewatches, and a film has one peak
   const facts = movies.map(filmFact);
   usePosters(live, facts.map((f) => f.poster));
   const spots: Spot[] = facts.map((f, i) => ({ x: MOVIE_XY[i][0] * W, y: MOVIE_XY[i][1] * k * W, title: f.title, lines: [f.length ?? '', f.dates ? `Watched ${f.dates}` : ''], poster: f.poster }));
   const picked = useSpot(spots, 'xy');
   return (
     <>
-      <Head pal={pal} reduce={reduce} top={top} eyebrow="ON THE BIG AND SMALL SCREEN" title={`${plural(r.movies_watched ?? 0, 'film')}, one cone each.`} />
+      <Head pal={pal} reduce={reduce} top={top} eyebrow="ON THE BIG AND SMALL SCREEN" title={films > n ? `${plural(films, 'film')}. Your top ${NUMBER[n]}.` : `${plural(n, 'film')}, one peak${n === 1 ? '' : ' each'}.`} />
       {movies.map((m, i) => (
         <Rise key={m.tmdb_id} reduce={reduce} delay={400 + i * 120} pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Pin pal={pal} x={MOVIE_XY[i][0]} y={MOVIE_XY[i][1]} text={m.title} value={`${Math.round(m.minutes_watched / 60)} h`} opacity={spots[i].lines.some(Boolean) ? pinOpacity(picked, i) : picked < 0 ? 1 : 0.28} />
         </Rise>
       ))}
-      <Key pal={pal} reduce={reduce} text={`${Math.round(r.movie_hours ?? 0)} h of film · taller cone = more hours`} />
+      <Key pal={pal} reduce={reduce} text={`${Math.round(r.movie_hours ?? 0)} h of film · bigger peak = more hours`} />
       <Marker pal={pal} reduce={reduce} spot={spots[picked]} headBottom={top + 105} />
     </>
   );
@@ -67,11 +69,11 @@ function BigScreen({ pal, reduce, top, theater }: P) {
   return (
     <>
       <Head pal={pal} reduce={reduce} top={top} eyebrow="THE BIG SCREEN" title="Seats in the dark." />
-      <Rise reduce={reduce} delay={500} pointerEvents="none" style={[styles.center, { top: CRATER.y * yScale(W, H) * W - 44, width: W }]}>
+      <Rise reduce={reduce} delay={500} pointerEvents="none" style={[styles.center, { top: ECLIPSE.y * yScale(W, H) * W - 44, width: W }]}>
         <Text style={[styles.craterNum, { color: pal.ink }]}>{visits}</Text>
         <Text style={[styles.craterSub, { color: pal.sub }]}>{visits === 1 ? 'cinema visit' : 'cinema visits'}</Text>
       </Rise>
-      <Key pal={pal} reduce={reduce} text={`The ring = your cinema visits · ${plural(theater?.stats?.films ?? 0, 'film')}`} />
+      <Key pal={pal} reduce={reduce} text={`The eclipse = your cinema visits · ${plural(theater?.stats?.films ?? 0, 'film')}`} />
     </>
   );
 }
@@ -90,7 +92,7 @@ function Taste({ r, pal, reduce, top }: P) {
           <Pin pal={pal} x={PLATEAU_XY[i][0]} y={PLATEAU_XY[i][1]} rank={String(i + 1)} text={x.genre} value={`${Math.round((x.count / total) * 100)}%`} opacity={spots[i].lines.length ? pinOpacity(picked, i) : picked < 0 ? 1 : 0.28} />
         </Rise>
       ))}
-      <Key pal={pal} reduce={reduce} text="Bigger plateau = bigger share of your watching" />
+      <Key pal={pal} reduce={reduce} text="Wider plateau = bigger share of your watching" />
       <Marker pal={pal} reduce={reduce} spot={spots[picked]} headBottom={top + 105} />
     </>
   );
@@ -98,23 +100,27 @@ function Taste({ r, pal, reduce, top }: P) {
 
 function Rhythm({ r, pal, reduce, top }: P) {
   const hc = r.hour_counts ?? [], hour = hc.some((n) => n > 0) ? hc.indexOf(Math.max(...hc)) : -1;
-  const { width: W, height: H } = useWindowDimensions(), k = yScale(W, H);
-  const [px, py] = rhythmHourXY(Math.max(0, hour), k);
-  const spots: Spot[] = hour < 0 ? [] : hc.slice(0, 24).map((n, h) => { const [x, y] = rhythmHourXY(h, k); return { x: x * W, y: y * W, title: hourLabel(h), lines: [plural(n, 'play')] }; });
-  const picked = useSpot(spots, 'xy');
+  const { width: W, height: H } = useWindowDimensions(), k = yScale(W, H), most = Math.max(1, ...hc);
+  const spots: Spot[] = hour < 0 ? [] : hc.slice(0, 24).map((n, h) => ({ x: hourX(h) * W, y: (HOUR_Y - (HOUR_H * n) / most) * k * W, title: hourLabel(h), lines: [plural(n, 'play')] }));
+  const picked = useSpot(spots, 'x');
   return (
     <>
-      <Head pal={pal} reduce={reduce} top={top} eyebrow="YOUR RHYTHM" title={hour >= 0 ? `You peak around ${primeTime(hc)}.` : 'Your day, mapped.'} />
-      {hour >= 0 ? <Rise reduce={reduce} delay={600} pointerEvents="none" style={StyleSheet.absoluteFill}><Pin pal={pal} x={px} y={py / k} rank="★" text="Prime time" value={primeTime(hc) ?? undefined} opacity={picked < 0 ? 1 : 0} /></Rise> : null}
+      <Head pal={pal} reduce={reduce} top={top} eyebrow="YOUR RHYTHM" title={hour >= 0 ? `You peak around ${primeTime(hc)?.replace(' ', '\u00a0')}.` : 'Your day, mapped.'} />
+      {hour >= 0 ? (
+        <Rise reduce={reduce} delay={600} pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Pin pal={pal} x={hourX(hour)} y={HOUR_Y - HOUR_H - 0.06} rank="★" text="Prime time" value={primeTime(hc) ?? undefined} opacity={picked < 0 ? 1 : 0} />
+          {[0, 6, 12, 18].map((h) => <Text key={h} style={[axisText, styles.hour, { color: pal.sub, left: hourX(h) * W - 24, top: (HOUR_Y * k + 0.03) * W }]}>{hourLabel(h)}</Text>)}
+        </Rise>
+      ) : null}
       <BottomRise reduce={reduce} delay={1000}>
         <Tiles>
           {r.longest_streak > 1 ? <Tile pal={pal} big={`${r.longest_streak} days`} small="longest streak" /> : null}
           <Tile pal={pal} big={String(r.active_days ?? 0)} small={r.active_days === 1 ? 'active day' : 'active days'} />
           {r.biggest_month ? <Tile pal={pal} big={r.biggest_month} small="biggest month" /> : null}
         </Tiles>
-        <Legend pal={pal} style={{ marginTop: 10 }} text="24 bumps = 24 hours · taller = more watches" />
+        {hour >= 0 ? <Legend pal={pal} style={{ marginTop: 10 }} text="24 hours, left to right · taller = more watches" /> : null}
       </BottomRise>
-      <Marker pal={pal} reduce={reduce} spot={spots[picked]} headBottom={0} centre={{ x: RHYTHM.x * W, y: RHYTHM.y * k * W }} />
+      <Marker pal={pal} reduce={reduce} spot={spots[picked]} headBottom={top + 105} />
     </>
   );
 }
@@ -142,8 +148,8 @@ function Finale({ r, pal, reduce, top, onBreakdown, onShare, sharing }: P & { on
   return (
     <>
       <Rise reduce={reduce} delay={200} pointerEvents="none" style={[styles.top, { top }]}>
-        <Text style={[styles.line, { color: pal.ink }]}>That's a wrap</Text>
-        <Text style={[styles.line, { color: pal.ink }]}>{`on ${r.year}.`}</Text>
+        <Text style={[styles.line, { color: pal.ink, textShadowColor: pal.halo }]}>That's a wrap</Text>
+        <Text style={[styles.line, { color: pal.ink, textShadowColor: pal.halo }]}>{`on ${r.year}.`}</Text>
       </Rise>
       <Rise reduce={reduce} delay={600} pointerEvents="none" style={[styles.card, { backgroundColor: pal.glass, borderColor: pal.border }]}>
         <Eyebrow pal={pal} text={`YOUR MAP · ${r.year}`} />
@@ -182,10 +188,11 @@ export function TerrainCard({ kind, theater, onBreakdown, onShare, sharing, ...p
 
 const styles = StyleSheet.create({
   top: { position: 'absolute', left: 22, right: 22 },
-  line: { fontSize: 48, fontWeight: '800', letterSpacing: -2.5, lineHeight: 50, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 12 },
+  line: { fontSize: 48, fontWeight: '800', letterSpacing: -2.5, lineHeight: 50, textShadowRadius: 12 },
   year: { fontSize: 110, fontWeight: '800', letterSpacing: -7, lineHeight: 112 },
   sub: { fontSize: 14, fontWeight: '500', lineHeight: 20, marginTop: 12, maxWidth: 280 },
   big: { fontSize: 38, fontWeight: '800', letterSpacing: -1.5, marginBottom: 8 },
+  hour: { position: 'absolute', width: 48, textAlign: 'center' },
   center: { position: 'absolute', left: 0, alignItems: 'center' },
   craterNum: { fontSize: 64, fontWeight: '800', letterSpacing: -3 },
   craterSub: { fontSize: 13, fontWeight: '600' },

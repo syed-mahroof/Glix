@@ -8,11 +8,12 @@ import { usePrefersReducedMotion } from '../../../lib/motion';
 import { yScale } from '../../../lib/terrain/fields';
 import { X_DOTS_BOTTOM } from '../EditionChrome';
 
-export type Pal = { ink: string; sub: string; accent: string; glass: string; border: string; onAccent: string };
-const DARK: Pal = { ink: '#fff', sub: 'rgba(255,255,255,0.78)', accent: '#E4FA1A', glass: 'rgba(8,8,12,0.55)', border: 'rgba(255,255,255,0.2)', onAccent: '#111' };
+export type Pal = { ink: string; sub: string; accent: string; glass: string; border: string; onAccent: string; /** Soft backing behind big titles. */ halo: string };
+const CONTOUR: Pal = { ink: '#fff', sub: 'rgba(255,255,255,0.78)', accent: '#E4FA1A', glass: 'rgba(8,8,16,0.7)', border: 'rgba(255,255,255,0.18)', onAccent: '#111', halo: 'rgba(0,0,0,0.35)' };
+const HEAT: Pal = { ...CONTOUR, accent: '#ffc83d', glass: 'rgba(12,6,12,0.7)' };
 // Atlas look: the mockup's .tr.v3 paper colours.
-const PAPER: Pal = { ink: '#2a1d12', sub: 'rgba(42,29,18,0.78)', accent: '#9a3b1c', glass: 'rgba(255,250,240,0.72)', border: 'rgba(42,29,18,0.2)', onAccent: '#fff' };
-export const palFor = (look: 0 | 1 | 2): Pal => (look === 2 ? PAPER : DARK);
+const PAPER: Pal = { ink: '#2a1d12', sub: 'rgba(42,29,18,0.78)', accent: '#832f15', glass: 'rgba(255,250,240,0.88)', border: 'rgba(42,29,18,0.2)', onAccent: '#fff', halo: 'rgba(243,234,216,0.9)' };
+export const palFor = (look: 0 | 1 | 2): Pal => [CONTOUR, HEAT, PAPER][look];
 
 /** Entrance: a short rise, or nothing under Reduce Motion. */
 export function Rise({ reduce, delay = 0, style, pointerEvents, children }: {
@@ -79,7 +80,7 @@ export const s = StyleSheet.create({
   legend: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingLeft: 7, paddingRight: 11, borderRadius: 999, borderWidth: 1, maxWidth: '100%' },
   ring: { width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
   legendText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
-  title: { fontSize: 30, fontWeight: '800', letterSpacing: -1, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 12 },
+  title: { fontSize: 30, fontWeight: '800', letterSpacing: -1, textShadowRadius: 12 },
   tiles: { flexDirection: 'row', gap: 8 },
   tile: { flex: 1, padding: 10, borderRadius: 14, borderWidth: 1 },
   tileBig: { fontSize: 17, fontWeight: '800', letterSpacing: -0.5 },

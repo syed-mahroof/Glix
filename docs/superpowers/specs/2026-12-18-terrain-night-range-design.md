@@ -82,7 +82,7 @@ With no month or hour data, the card keeps today's fallback text over scenery an
 - **Speed:** draw at no more than 2 pixels per point and 30 pictures a second at rest (full speed while swiping). Pause when hidden or in the background, as today. While held, the drift stops and only the glow under the finger moves. Look the chart up once per pixel, not once per range.
 - **If the shader can't start on a phone:** a plain gradient in the look's colours, with every number still there.
 - **Short phones:** positions scale by `yScale`, as today.
-- **Share image:** the finale picture, still, in the same look.
+- **Share image:** the finale picture, still, in the same look, with the words in the sky above the ridges.
 - **Screen readers:** nothing changes; spoken labels already carry every number.
 
 ## Left to the builder

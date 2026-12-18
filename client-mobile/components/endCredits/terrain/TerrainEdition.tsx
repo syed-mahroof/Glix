@@ -1,16 +1,16 @@
-// Terrain: a fly-over across one live contour map, one landscape per credit card.
-// Drag tracks the finger 1:1 (cam = start - dx / (W * 0.75)) and springs to the nearest card.
+// Terrain: a walk past one live mountain range at night, one landscape per credit card.
+// Drag tracks the finger (a full width is one card; near ranges move faster than far ones) and springs to the nearest card.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS, useSharedValue, withSpring } from 'react-native-reanimated';
+import { runOnJS, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { creditCards, LOOK_NAMES, type CreditCard } from '../../../lib/endCredits';
 import type { YearReview } from '../../../store/watchStore';
 import { spokenLabel } from '../../../lib/endCreditsA11y';
 import { genreFacts, monthFacts } from '../../../lib/endCreditsFacts';
-import { LANDS, PAN, yScale } from '../../../lib/terrain/fields';
+import { LANDS, monthHeight, yScale } from '../../../lib/terrain/fields';
 import { packLand } from '../../../lib/terrain/shader';
 import Snackbar from '../../Snackbar';
 import { CardA11y, CloseButton, PageDots, PlayPause } from '../EditionChrome';
@@ -19,7 +19,8 @@ import { useCardChange, useShellState, windowOf } from '../shells/useCardChange'
 import type { EditionProps } from '../types';
 import { TerrainCanvas } from './TerrainCanvas';
 import { TerrainCard } from './TerrainCards';
-import { canvasLook } from './terrainLook';
+import { TIME_HEAD } from './TerrainDataCards';
+import { RANGE_COLORS } from './terrainLook';
 import { ShareFrame, useTerrainShare } from './TerrainShare';
 import { palFor } from './terrainUi';
 
@@ -50,7 +51,7 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
   useCardChange(index, label(cards[index]));
   const share = useTerrainShare(year);
 
-  const cam = useSharedValue(0), startCam = useSharedValue(0), idx = useSharedValue(0);
+  const cam = useSharedValue(0), startCam = useSharedValue(0), idx = useSharedValue(0), finger = useSharedValue(0), glow = useSharedValue(0);
   const [held, setHeld] = useState(false), [dragging, setDragging] = useState(false), [playing, setPlaying] = useState(true);
   const store = useHoldStore(), canHold = useRef(false);
   canHold.current = holdable(cards[index], r);
@@ -69,13 +70,13 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
     return () => { clearTimeout(t); remaining.current = Math.max(0, rem - (Date.now() - startedAt.current)); };
   }, [running, index, go]);
 
-  const lands = useMemo(() => cards.map((k) => packLand(LANDS[k](r, yScale(W, H)))), [cards, r, W, H]);
+  const lands = useMemo(() => cards.map((k) => packLand(LANDS[k](r, monthHeight(insets.top + TIME_HEAD, W, yScale(W, H))))), [cards, r, W, H, insets.top]);
 
   const gesture = useMemo(() => Gesture.Race(
     Gesture.Pan().activeOffsetX([-8, 8]).failOffsetY([-24, 24])
       .onBegin(() => { startCam.value = cam.value; })
       .onStart(() => { runOnJS(setDragging)(true); })
-      .onUpdate((e) => { cam.value = clamp(startCam.value - e.translationX / (W * PAN), -0.3, n - 0.7); })
+      .onUpdate((e) => { if (!reduceMotion) cam.value = clamp(startCam.value - e.translationX / W, -0.3, n - 0.7); })
       .onEnd((e) => {
         const near = Math.round(clamp(cam.value, 0, n - 1));
         const to = near === idx.value ? clamp(idx.value + (e.translationX < -40 ? 1 : e.translationX > 40 ? -1 : 0), 0, n - 1) : near;
@@ -83,18 +84,18 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
         runOnJS(setIndex)(to); // a new card: the index effect springs the camera
       })
       .onFinalize(() => { runOnJS(setDragging)(false); }),
-    // Hold 220 ms: pauses the timer and map on every card; on a card with something to look at it also feeds the marker.
+    // Hold 220 ms: pauses the timer and drift and lights the crests under the finger; on a card with something to look at it also feeds the marker.
     Gesture.Pan().withTestId('hold').maxPointers(1).activateAfterLongPress(220).runOnJS(true)
-      .onStart((e) => { setHeld(true); if (canHold.current) store.set({ x: e.x, y: e.y }); })
-      .onUpdate((e) => { if (store.get()) store.set({ x: e.x, y: e.y }); })
-      .onFinalize(() => { setHeld(false); store.set(null); }),
+      .onStart((e) => { setHeld(true); finger.value = e.x / W; glow.value = withTiming(1, { duration: 180 }); if (canHold.current) store.set({ x: e.x, y: e.y }); })
+      .onUpdate((e) => { finger.value = e.x / W; if (store.get()) store.set({ x: e.x, y: e.y }); })
+      .onFinalize(() => { setHeld(false); glow.value = withTiming(0, { duration: 250 }); store.set(null); }),
     Gesture.Tap().maxDistance(10).runOnJS(true).onEnd((e, ok) => { if (ok) go(e.x < W / 3 ? -1 : 1); }),
-  ), [W, n, reduceMotion, go, setIndex, cam, startCam, idx, store]);
+  ), [W, n, reduceMotion, go, setIndex, cam, startCam, idx, finger, glow, store]);
 
   if (!n) return null;
   return (
-    <View style={styles.root}>
-      <TerrainCanvas lands={lands} look={canvasLook(look)} tint={tint} camera={cam} paused={!active || reduceMotion || held} />
+    <View style={[styles.root, { backgroundColor: RANGE_COLORS[look][0] }]}>
+      <TerrainCanvas lands={lands} look={look} camera={cam} finger={finger} glow={glow} paused={!active || held} still={reduceMotion} />
       <GestureDetector gesture={gesture}>
         <View style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no-hide-descendants" />
       </GestureDetector>
@@ -123,7 +124,7 @@ export default function TerrainEdition({ review: r, theater, year, vol, look, ti
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#060408' },
+  root: { flex: 1 },
   chrome: { position: 'absolute', left: 22, right: 8, zIndex: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   btns: { flexDirection: 'row', alignItems: 'center' },
   vol: { fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },

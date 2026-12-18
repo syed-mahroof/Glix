@@ -1,8 +1,8 @@
-// Finale share: a 9:16 still of the map (finale landmark, paused) with the vol label and tint.
+// Finale share: a 9:16 still of the finale's sunrise with the vol label and tint.
 // The frame mounts only while capturing, so no second Skia canvas lives on the finale.
 import * as Sharing from 'expo-sharing';
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { PixelRatio, StyleSheet, Text, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
@@ -13,18 +13,18 @@ import { packLand } from '../../../lib/terrain/shader';
 import type { YearReview } from '../../../store/watchStore';
 import { SHARE_H, SHARE_W } from '../../EndCreditsShareImage';
 import { TerrainCanvas } from './TerrainCanvas';
-import { canvasLook } from './terrainLook';
+import { RANGE_COLORS } from './terrainLook';
+
+const SIZE = { width: SHARE_W, height: SHARE_H };
 
 export function ShareFrame({ r, look, vol, tint, frameRef }: { r: YearReview; look: 0 | 1 | 2; vol: number; tint: string; frameRef: React.RefObject<View | null> }) {
-  const { width: W } = useWindowDimensions();
   const cam = useSharedValue(0);
-  const lands = React.useMemo(() => [packLand(LANDS.finale(r, 1))], [r]);
+  const lands = React.useMemo(() => [packLand(LANDS.finale(r))], [r]);
   const ink = look === 2 ? '#2a1d12' : '#fff';
   return (
-    <View ref={frameRef} collapsable={false} style={styles.frame}>
-      <View style={{ width: W, transform: [{ scale: SHARE_W / W }], transformOrigin: 'top left' }}>
-        <TerrainCanvas lands={lands} look={canvasLook(look)} tint={tint} camera={cam} paused />
-      </View>
+    <View ref={frameRef} collapsable={false} style={[styles.frame, { backgroundColor: RANGE_COLORS[look][0] }]}>
+      {/* Drawn at the picture's own size and full density: Android's capture misplaces a scaled view. */}
+      <TerrainCanvas lands={lands} look={look} camera={cam} still density={PixelRatio.get()} size={SIZE} />
       <View style={styles.text}>
         <Text style={[styles.vol, { color: ink }]}>{`GLIX END CREDITS · VOL. ${vol} · ${LOOK_NAMES.terrain[look].toUpperCase()}`}</Text>
         <Text style={[styles.hours, { color: ink }]}>{Math.round(r.hours_watched || 0)}</Text>
@@ -61,10 +61,10 @@ export function useTerrainShare(year: number) {
 }
 
 const styles = StyleSheet.create({
-  frame: { position: 'absolute', left: -10000, top: 0, width: SHARE_W, height: SHARE_H, overflow: 'hidden', backgroundColor: '#060408' },
-  text: { position: 'absolute', left: 24, right: 24, bottom: 56 },
+  frame: { position: 'absolute', left: -10000, top: 0, width: SHARE_W, height: SHARE_H, overflow: 'hidden' },
+  text: { position: 'absolute', left: 24, right: 24, top: 28 } /* in the sky: the ridges below are too bright for small words */,
   vol: { fontSize: 11, fontWeight: '700', letterSpacing: 2 },
-  hours: { fontSize: 96, fontWeight: '800', letterSpacing: -6 },
+  hours: { fontSize: 96, fontWeight: '800', letterSpacing: -6, lineHeight: 104 },
   sub: { fontSize: 16, fontWeight: '600' },
   chip: { width: 48, height: 6, borderRadius: 3, marginTop: 14 },
 });

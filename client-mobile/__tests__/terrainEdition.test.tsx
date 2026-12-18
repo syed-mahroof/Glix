@@ -4,7 +4,8 @@ import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => ({ width: 375, height: 667, scale: 2, fontScale: 1 }) }));
-jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => false }));
+let mockReduce = false;
+jest.mock('../lib/motion', () => ({ usePrefersReducedMotion: () => mockReduce }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('lucide-react-native', () => ({ X: () => null, Share2: () => null, Pause: () => null, Play: () => null }));
@@ -12,12 +13,13 @@ jest.mock('expo-image', () => ({ Image: Object.assign(require('react-native').Vi
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn(() => Promise.resolve('file://x.png')), releaseCapture: jest.fn() }));
-jest.mock('../components/endCredits/terrain/TerrainCanvas', () => ({ TerrainCanvas: () => null }));
+jest.mock('../components/endCredits/terrain/TerrainCanvas', () => ({ TerrainCanvas: (p: any) => { mockCanvas = p; return null; } }));
+let mockCanvas: any;
 
 import TerrainEdition from '../components/endCredits/terrain/TerrainEdition';
 import { SAMPLE_REVIEW, WORST_CASE_REVIEW } from '../fixtures/endCreditsSample';
 import { creditCards } from '../lib/endCredits';
-import { monthX, PEAK_XY, rhythmHourXY } from '../lib/terrain/fields';
+import { hourX, monthX, PEAK_XY } from '../lib/terrain/fields';
 import type { YearReview } from '../store/watchStore';
 
 beforeEach(() => {
@@ -48,7 +50,7 @@ describe('SAMPLE', () => {
     await goTo(cards.indexOf('topShows'), cards.length);
     expect(screen.getByText('Night Shift')).toBeTruthy();
     expect(screen.getByText('61 h')).toBeTruthy();
-    expect(screen.getByText('Bigger mountain = more hours · each ring ≈ 3 h')).toBeTruthy();
+    expect(screen.getByText('Bigger mountain = more hours')).toBeTruthy();
   });
   it.each([1, 2] as const)('look %i renders every card', async (look) => {
     await mount(SAMPLE_REVIEW, look);
@@ -85,10 +87,10 @@ describe('small screen (375 x 667)', () => {
     expect(key.top).toBeUndefined();
     expect(tile).toEqual(key);
   });
-  it('topShows ring key anchors to the bottom', async () => {
+  it('topShows key anchors to the bottom', async () => {
     await mount(SAMPLE_REVIEW);
     await goTo(cards.indexOf('topShows'), cards.length);
-    const key = anchor('Bigger mountain = more hours · each ring ≈ 3 h');
+    const key = anchor('Bigger mountain = more hours');
     expect(key.bottom).toBeGreaterThan(0);
     expect(key.top === undefined || key.top <= 667).toBe(true);
   });
@@ -137,12 +139,11 @@ describe('hold to look closer', () => {
   it('rhythm: the hour and its plays, even when it is zero', async () => {
     await mount(SAMPLE_REVIEW);
     await goTo(cards.indexOf('rhythm'), N);
-    const [x, y] = rhythmHourXY(21, k);
-    await press('onStart', x * W, y * W);
+    expect(screen.getByText('12 am')).toBeTruthy();
+    await press('onStart', hourX(21) * W);
     expect(flagHas('9 pm')).toBe(true);
     expect(flagHas('48 plays')).toBe(true);
-    const [x4, y4] = rhythmHourXY(4, k);
-    await press('onUpdate', x4 * W, y4 * W);
+    await press('onUpdate', hourX(4) * W, 600); // only left to right counts
     expect(flagHas('0 plays')).toBe(true);
   });
   it('a card with nothing to point at shows no flag, and the intro still pauses the timer', async () => {
@@ -186,6 +187,75 @@ describe('hold to look closer', () => {
       expect(screen.queryAllByText(/NaN|null|undefined/, { includeHiddenElements: true })).toHaveLength(0);
       await release();
     }
+  });
+});
+
+describe('Night range words', () => {
+  const at = async (review: YearReview, kind: 'movies' | 'rhythm' | 'taste' | 'time' | 'bigScreen' | 'topShow' | 'topShows', visits = 0) => {
+    const cards = creditCards(review, visits);
+    await render(<TerrainEdition review={review} theater={{ stats: { visits, films: 8 } } as any} year={2027} vol={1} look={0} tint="#3a6ea5" onClose={() => {}} onBreakdown={() => {}} />);
+    await act(async () => {});
+    await goTo(cards.indexOf(kind), cards.length);
+  };
+  const films = (n: number, watched = n): YearReview => ({
+    ...SAMPLE_REVIEW, movies_watched: watched, unique_movies: n,
+    watched_movies: Array.from({ length: n }, (_, i) => ({ ...SAMPLE_REVIEW.watched_shows![0], media_type: 'movie' as const, tmdb_id: 5000 + i, title: `Film ${i}` })),
+  });
+  it.each([
+    [1, 3, '1 film, one peak.'], // two rewatches add no peak
+    [5, 5, '5 films, one peak each.'],
+    [6, 9, '6 films, one peak each.'],
+    [24, 30, '24 films. Your top six.'],
+  ])('%i films (%i plays): %s', async (n, plays, words) => {
+    await at(films(n, plays), 'movies');
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.getByText(/bigger peak = more hours/)).toBeTruthy();
+  });
+  it('the other keys describe mountains', async () => {
+    await at(SAMPLE_REVIEW, 'rhythm');
+    expect(screen.getByText('24 hours, left to right · taller = more watches')).toBeTruthy();
+    await goTo(creditCards(SAMPLE_REVIEW, 0).indexOf('taste'), creditCards(SAMPLE_REVIEW, 0).length);
+    expect(screen.getByText('Wider plateau = bigger share of your watching')).toBeTruthy();
+  });
+  it('big screen: the eclipse holds the visits', async () => {
+    await at(SAMPLE_REVIEW, 'bigScreen', 9);
+    expect(screen.getByText('The eclipse = your cinema visits · 8 films')).toBeTruthy();
+  });
+  it('no hour data: no key and no hour labels for a chart that is not there', async () => {
+    await at({ ...SAMPLE_REVIEW, hour_counts: [] }, 'rhythm');
+    expect(screen.getByText('Your day, mapped.')).toBeTruthy();
+    expect(screen.queryByText(/24 hours/)).toBeNull();
+    expect(screen.queryByText('12 am')).toBeNull();
+  });
+  it('short phone: the summit poster ends above the words, even under a two-line title', async () => {
+    await at({ ...SAMPLE_REVIEW, watched_shows: [{ ...SAMPLE_REVIEW.watched_shows![0], poster_path: '/p.jpg' }] }, 'topShow');
+    const find = (n: any): any => (typeof n !== 'object' || !n ? null : n.props?.source?.uri?.endsWith('/p.jpg') ? { img: n } : (n.children ?? []).reduce((hit: any, c: any) => { if (hit) return hit; const f = find(c); return f && !f.box ? { ...f, box: n } : f; }, null));
+    const { img, box } = find({ children: [screen.toJSON()].flat() });
+    const { height } = StyleSheet.flatten(img.props.style) as any, { top } = StyleSheet.flatten(box.props.style) as any;
+    expect(height).toBeGreaterThan(120);
+    expect(top + height).toBeLessThanOrEqual(667 - 322);
+  });
+  it.each([[2, 'YOUR PEAKS'], [5, 'YOUR FIVE PEAKS']])('%i top shows: %s', async (n, words) => {
+    const one = SAMPLE_REVIEW.watched_shows![0];
+    await at({ ...SAMPLE_REVIEW, watched_shows: Array.from({ length: n }, (_, i) => ({ ...one, tmdb_id: 7000 + i, title: `Show ${i}` })) }, 'topShows');
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+  it('every month rounds to 0 hours: no chart, so no pin floats over a flat line', async () => {
+    await at({ ...SAMPLE_REVIEW, months: SAMPLE_REVIEW.months!.map((m) => ({ ...m, series_minutes: 10, movie_minutes: 0 })) }, 'time');
+    expect(screen.queryByText('Taller = more hours that month')).toBeNull();
+  });
+  it('Reduce Motion: the mountains stand still', async () => {
+    await at(SAMPLE_REVIEW, 'time');
+    expect(mockCanvas.still).toBe(false);
+    await screen.unmount();
+    mockReduce = true;
+    try { await at(SAMPLE_REVIEW, 'time'); expect(mockCanvas.still).toBe(true); } finally { mockReduce = false; }
+  });
+  it('a January peak: its pin opens to the right, so it stays on screen', async () => {
+    await at({ ...SAMPLE_REVIEW, months: SAMPLE_REVIEW.months!.map((m) => (m.month === 1 ? { ...m, series_minutes: 99 * 60 } : m)) }, 'time');
+    const pin = screen.getAllByText('January').map((n: any) => { while (n && StyleSheet.flatten(n.props.style)?.position !== 'absolute') n = n.parent; return StyleSheet.flatten(n?.props.style); }).find((s) => s?.maxWidth);
+    expect(pin!.right).toBeUndefined();
+    expect(pin!.left).toBeGreaterThan(0);
   });
 });
 

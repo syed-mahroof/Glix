@@ -23,7 +23,7 @@ export function useSpot(spots: { x: number; y: number }[], axis: 'x' | 'xy'): nu
 
 const GAP = 24, EDGE = 10;
 
-export function Marker({ pal, reduce, spot, headBottom, centre }: { pal: Pal; reduce: boolean; spot?: Spot; headBottom: number; centre?: { x: number; y: number } }) {
+export function Marker({ pal, reduce, spot, headBottom }: { pal: Pal; reduce: boolean; spot?: Spot; headBottom: number }) {
   const { width: W, height: H } = useWindowDimensions();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => { if (!spot) setSize(null); }, [spot]);
@@ -31,9 +31,9 @@ export function Marker({ pal, reduce, spot, headBottom, centre }: { pal: Pal; re
   const lines = spot.lines.filter(Boolean);
   if (!lines.length) return null;
   const { x, y } = spot, w = size?.w ?? 0, h = size?.h ?? 0;
-  let left = Math.max(EDGE, Math.min(W - EDGE - w, x - w / 2)), top = y - GAP - h;
+  const left = Math.max(EDGE, Math.min(W - EDGE - w, x - w / 2));
+  let top = y - GAP - h;
   if (top < headBottom) top = y + GAP;
-  if (centre) { left = centre.x - w / 2; top = centre.y - h / 2; }
   return (
     <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}
       entering={reduce ? undefined : FadeIn.duration(180)} exiting={reduce ? undefined : FadeOut.duration(120)}>
