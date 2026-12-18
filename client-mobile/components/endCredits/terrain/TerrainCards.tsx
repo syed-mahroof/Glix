@@ -3,12 +3,15 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
-import { CRATER, MOVIE_XY, PLATEAU_XY, rhythmHourXY, yScale } from '../../../lib/terrain/fields';
+import { hourLabel, primeTime, watcherType, type CreditCard } from '../../../lib/endCredits';
+import { filmFact, genreFacts } from '../../../lib/endCreditsFacts';
+import { CRATER, MOVIE_XY, PLATEAU_XY, RHYTHM, rhythmHourXY, yScale } from '../../../lib/terrain/fields';
 import type { TheaterYear } from '../../../store/listsStore';
 import type { YearReview } from '../../../store/watchStore';
+import { usePosters } from '../shells/hold';
 import { TimeCard, TopShowCard, TopShowsCard, type DataCardProps } from './TerrainDataCards';
-import { BottomRise, Eyebrow, Legend, Pin, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
+import { Marker, useSpot, type Spot } from './TerrainMarker';
+import { BottomRise, Eyebrow, Legend, Pin, pinOpacity, Rise, s, Tile, Tiles, type Pal } from './terrainUi';
 
 type P = DataCardProps & { theater?: TheaterYear };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -37,17 +40,23 @@ function Intro({ r, pal, reduce }: P) {
   );
 }
 
-function Movies({ r, pal, reduce, top }: P) {
+function Movies({ r, pal, reduce, live, top }: P) {
+  const { width: W, height: H } = useWindowDimensions(), k = yScale(W, H);
   const movies = (r.watched_movies ?? []).slice(0, MOVIE_XY.length);
+  const facts = movies.map(filmFact);
+  usePosters(live, facts.map((f) => f.poster));
+  const spots: Spot[] = facts.map((f, i) => ({ x: MOVIE_XY[i][0] * W, y: MOVIE_XY[i][1] * k * W, title: f.title, lines: [f.length ?? '', f.dates ? `Watched ${f.dates}` : ''], poster: f.poster }));
+  const picked = useSpot(spots, 'xy');
   return (
     <>
       <Head pal={pal} reduce={reduce} top={top} eyebrow="ON THE BIG AND SMALL SCREEN" title={`${plural(r.movies_watched ?? 0, 'film')}, one cone each.`} />
       {movies.map((m, i) => (
         <Rise key={m.tmdb_id} reduce={reduce} delay={400 + i * 120} pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Pin pal={pal} x={MOVIE_XY[i][0]} y={MOVIE_XY[i][1]} text={m.title} value={`${Math.round(m.minutes_watched / 60)} h`} />
+          <Pin pal={pal} x={MOVIE_XY[i][0]} y={MOVIE_XY[i][1]} text={m.title} value={`${Math.round(m.minutes_watched / 60)} h`} opacity={spots[i].lines.some(Boolean) ? pinOpacity(picked, i) : picked < 0 ? 1 : 0.28} />
         </Rise>
       ))}
       <Key pal={pal} reduce={reduce} text={`${Math.round(r.movie_hours ?? 0)} h of film · taller cone = more hours`} />
+      <Marker pal={pal} reduce={reduce} spot={spots[picked]} headBottom={top + 105} />
     </>
   );
 }
@@ -68,16 +77,21 @@ function BigScreen({ pal, reduce, top, theater }: P) {
 }
 
 function Taste({ r, pal, reduce, top }: P) {
+  const { width: W, height: H } = useWindowDimensions(), k = yScale(W, H);
   const g = r.top_genres.slice(0, PLATEAU_XY.length), total = Math.max(1, r.top_genres.reduce((a, x) => a + x.count, 0));
+  const facts = genreFacts(r);
+  const spots: Spot[] = g.map((x, i) => ({ x: PLATEAU_XY[i][0] * W, y: PLATEAU_XY[i][1] * k * W, title: x.genre, lines: facts[i] ? [`${facts[i].pct}% of your top genres`, plural(facts[i].plays, 'play')] : [] }));
+  const picked = useSpot(spots, 'xy');
   return (
     <>
       <Head pal={pal} reduce={reduce} top={top} eyebrow="YOUR TASTE" title={g[0] ? `${g[0].genre} held the high ground.` : 'Your taste, mapped.'} />
       {g.map((x, i) => (
         <Rise key={x.genre} reduce={reduce} delay={400 + i * 150} pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Pin pal={pal} x={PLATEAU_XY[i][0]} y={PLATEAU_XY[i][1]} rank={String(i + 1)} text={x.genre} value={`${Math.round((x.count / total) * 100)}%`} />
+          <Pin pal={pal} x={PLATEAU_XY[i][0]} y={PLATEAU_XY[i][1]} rank={String(i + 1)} text={x.genre} value={`${Math.round((x.count / total) * 100)}%`} opacity={spots[i].lines.length ? pinOpacity(picked, i) : picked < 0 ? 1 : 0.28} />
         </Rise>
       ))}
       <Key pal={pal} reduce={reduce} text="Bigger plateau = bigger share of your watching" />
+      <Marker pal={pal} reduce={reduce} spot={spots[picked]} headBottom={top + 105} />
     </>
   );
 }
@@ -86,10 +100,12 @@ function Rhythm({ r, pal, reduce, top }: P) {
   const hc = r.hour_counts ?? [], hour = hc.some((n) => n > 0) ? hc.indexOf(Math.max(...hc)) : -1;
   const { width: W, height: H } = useWindowDimensions(), k = yScale(W, H);
   const [px, py] = rhythmHourXY(Math.max(0, hour), k);
+  const spots: Spot[] = hour < 0 ? [] : hc.slice(0, 24).map((n, h) => { const [x, y] = rhythmHourXY(h, k); return { x: x * W, y: y * W, title: hourLabel(h), lines: [plural(n, 'play')] }; });
+  const picked = useSpot(spots, 'xy');
   return (
     <>
       <Head pal={pal} reduce={reduce} top={top} eyebrow="YOUR RHYTHM" title={hour >= 0 ? `You peak around ${primeTime(hc)}.` : 'Your day, mapped.'} />
-      {hour >= 0 ? <Rise reduce={reduce} delay={600} pointerEvents="none" style={StyleSheet.absoluteFill}><Pin pal={pal} x={px} y={py / k} rank="★" text="Prime time" value={primeTime(hc) ?? undefined} /></Rise> : null}
+      {hour >= 0 ? <Rise reduce={reduce} delay={600} pointerEvents="none" style={StyleSheet.absoluteFill}><Pin pal={pal} x={px} y={py / k} rank="★" text="Prime time" value={primeTime(hc) ?? undefined} opacity={picked < 0 ? 1 : 0} /></Rise> : null}
       <BottomRise reduce={reduce} delay={1000}>
         <Tiles>
           {r.longest_streak > 1 ? <Tile pal={pal} big={`${r.longest_streak} days`} small="longest streak" /> : null}
@@ -98,6 +114,7 @@ function Rhythm({ r, pal, reduce, top }: P) {
         </Tiles>
         <Legend pal={pal} style={{ marginTop: 10 }} text="24 bumps = 24 hours · taller = more watches" />
       </BottomRise>
+      <Marker pal={pal} reduce={reduce} spot={spots[picked]} headBottom={0} centre={{ x: RHYTHM.x * W, y: RHYTHM.y * k * W }} />
     </>
   );
 }

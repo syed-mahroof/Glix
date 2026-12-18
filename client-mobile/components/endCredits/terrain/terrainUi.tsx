@@ -1,9 +1,10 @@
 // Small shared pieces for the Terrain cards: palette, pins, key, tiles, entrance.
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { usePrefersReducedMotion } from '../../../lib/motion';
 import { yScale } from '../../../lib/terrain/fields';
 import { X_DOTS_BOTTOM } from '../EditionChrome';
 
@@ -48,21 +49,27 @@ export const Tile = ({ pal, big, small }: { pal: Pal; big: string; small: string
 export const Tiles = ({ children }: { children: React.ReactNode }) => <View style={s.tiles}>{children}</View>;
 
 /** A label pinned to a landmark at land coords (x, y). It grows towards the side with more room (or left with `rev`), and `value` is never cut. */
-export function Pin({ pal, x, y, rank, text, value, rev = x > 0.5 }: { pal: Pal; x: number; y: number; rank?: string; text: string; value?: string; rev?: boolean }) {
+export function Pin({ pal, x, y, rank, text, value, rev = x > 0.5, opacity = 1 }: { pal: Pal; x: number; y: number; rank?: string; text: string; value?: string; rev?: boolean; opacity?: number }) {
   const { width: W, height: H } = useWindowDimensions();
+  const reduce = usePrefersReducedMotion(), o = useSharedValue(opacity);
+  useEffect(() => { o.value = reduce ? opacity : withTiming(opacity, { duration: 120 }); }, [opacity, reduce, o]);
+  const fade = useAnimatedStyle(() => ({ opacity: o.value }));
   const px = x * W;
   const maxWidth = Math.max(120, rev ? px + 11 - 8 : W - px - 8);
   return (
-    <View pointerEvents="none" style={[s.pin, { backgroundColor: pal.glass, borderColor: pal.border, top: y * yScale(W, H) * W - 15, maxWidth },
-      rev ? { right: W - px - 11, flexDirection: 'row-reverse', paddingLeft: 11, paddingRight: 5 } : { left: px - 11 }]}>
+    <Animated.View pointerEvents="none" style={[s.pin, { backgroundColor: pal.glass, borderColor: pal.border, top: y * yScale(W, H) * W - 15, maxWidth },
+      rev ? { right: W - px - 11, flexDirection: 'row-reverse', paddingLeft: 11, paddingRight: 5 } : { left: px - 11 }, fade]}>
       <View style={[s.pinDot, { backgroundColor: pal.accent }]}>
         <Text style={[s.pinDotText, { color: pal.onAccent }]}>{rank ?? '•'}</Text>
       </View>
       <Text numberOfLines={1} style={[s.pinText, { color: pal.ink }]}>{text}</Text>
       {value ? <Text numberOfLines={1} style={[s.pinText, { color: pal.accent, flexShrink: 0 }]}>{value}</Text> : null}
-    </View>
+    </Animated.View>
   );
 }
+
+/** While a spot is held the others dim and the held one gives way to its marker. */
+export const pinOpacity = (picked: number, i: number) => (picked < 0 ? 1 : picked === i ? 0 : 0.28);
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
