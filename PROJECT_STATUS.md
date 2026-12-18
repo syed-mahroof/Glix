@@ -1,5 +1,24 @@
 # Glix — Project Status
 
+## 2026-12-19 — End Credits: the last page is the picture you share; Night range; new year order; AGENTS.md
+
+**Share pages (all six editions, three looks each).** The last page now shows the exact 360 x 640 picture that "Share" sends, at 1080 x 1920, with the year's posters and up to five top titles. Before, the picture had no poster and named one show at most. Spec: `docs/superpowers/specs/2026-12-18-end-credits-share-page-design.md`.
+- **Terrain:** posters stand as a mountain range in front of the sunrise. **Mixtape:** a record sleeve and track list. **Roll Credits:** a film one-sheet with "The End", a film strip and the cast. **Box Office:** a lit sign, three framed posters, a letterboard and the ticket. **Late Night:** the #1 show on a TV and the programme guide. **Aurora:** posters fanned out in the light over glass.
+- **Shared parts:** `components/endCredits/shareKit.tsx` (page frame, poster, names, one share action that replaces six copies) and `topTitles` / `yearTotals` in `lib/endCreditsFacts.ts`. Fewer than five shows: films fill the places, marked "+". No poster: a tile with the title, in black or white by contrast. One to four titles: the names, posters and TV grow, so a thin year fills the picture too.
+- **Posters on Android:** the pictures use React Native's `Image`, not `expo-image`, because the capture draws in software and cannot draw the hardware bitmaps Glide hands out. Share waits up to 4 s for posters.
+- **Box Office, last page:** its cards are narrower than the screen, so the last one could never scroll into place (47 px short on a 390 px phone) and stayed tilted and off centre. `shells/PagerShell.tsx` now makes the last page as wide as the screen; new test, red before and green after. Late Night uses the same pager without `peek` and is unchanged.
+- Found on the way: in Mixtape the picture's entrance wrapper swallowed taps, so "back" stopped working on the last page. Fixed, covered by the existing test.
+
+**Terrain, Night range.** The mountains were redrawn as a layered night range in Skia, with a drag to look around (`components/endCredits/terrain/`, `lib/terrain/`). Spec and plan: `docs/superpowers/{specs,plans}/2026-12-18-terrain-night-range*.md`.
+
+**Which year gets which edition** (`EDITIONS` in `lib/endCredits.ts`): 2027 Box Office, 2028 Aurora, 2029 Mixtape, 2030 Late Night, 2031 Terrain, 2032 Roll Credits, then 2033 Terrain, 2034 Roll Credits, 2035 Aurora, 2036 Box Office, 2037 Mixtape, 2038 Late Night.
+
+**Guides for coding agents.** `AGENTS.md` (root, `backend/`, `client-mobile/`) holds the shared rules for Codex and any other agent; `CLAUDE.md` imports it and adds only what is specific to Claude Code.
+
+**Checks.** `npm run typecheck` clean; `npx jest` 88 suites, 656 tests, all pass (new: `__tests__/endCreditsSharePage.test.tsx`). In a browser: the pictures of all six editions in all three looks with full, thin (one, two or three titles) and worst-case data, a very light poster colour, and the real last page at 390 x 844 and 360 x 640.
+
+**Not verified.** Nothing was run on a phone. Still to check there: the shared image on Android and iOS (posters and mountains present), smoothness and heat of Terrain, haptics. `EndCreditsShareImage` and `ReviewShareImage` still capture `expo-image` posters, so they may have the Android problem too; not changed here.
+
 ## 2026-12-18 — End Credits: hold to look closer in every edition (no device build)
 
 **What changed.** Mixtape already had hold-to-inspect. The other five editions now have it too, each in its own style. You press and hold a card and slide your finger: the nearest item shows a second fact, with its poster when it is a show or film. Letting go puts everything back. Spec: `docs/superpowers/specs/2026-12-18-editions-hold-design.md`. Plan: `docs/superpowers/plans/2026-12-18-editions-hold.md`.

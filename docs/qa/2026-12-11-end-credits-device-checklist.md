@@ -1,5 +1,15 @@
 # End Credits: Terrain device checklist (2026-12-11)
 
+## Share page, every edition (2026-12-18; replaces the "Share" lines further down)
+
+The last page shows the picture itself. For each edition, on an iPhone and on an Android phone:
+
+- [ ] The picture sits clear of the top labels and of the two buttons, also on a small phone, and the posters load.
+- [ ] "Share" opens the sheet with the same picture, 9:16 and sharp. **On Android check that every poster is there and none is black or missing**; in Terrain, that the mountains are there too.
+- [ ] Press Share right after opening the last page on a slow connection: it waits (4 s at most) and the posters are in the picture.
+- [ ] In flight mode: titles replace the missing posters, and sharing still works.
+- [ ] "Full breakdown" opens the breakdown; a tap beside the picture still goes back or forward as on the other cards.
+
 ## 1. 60 fps gate (the user runs this)
 
 Open `watchtracker://end-credits?edition=terrain&sample=1` on a mid-range Android and on an iPhone with the perf monitor on. It must hold 60 fps for 30 s while dragging. While paused (hold), drag the camera: terrain repaints.
