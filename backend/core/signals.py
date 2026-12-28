@@ -49,7 +49,6 @@ from core.badge_constants import (
     BADGE_MOVIE_LOVER,
     BADGE_SCI_FI_GURU,
     BADGE_SERIES_ADDICT,
-    BADGE_TIME_TITAN,
     BADGE_THOUSAND_EPISODES,
     BADGE_WEEKEND_BINGE,
     BADGE_WEEKLY_STREAK_4,
@@ -60,12 +59,12 @@ from core.badge_constants import (
     GENRE_COLLECTOR_THRESHOLD,
     GENRE_FAN_THRESHOLD,
     HORROR_GENRES,
+    HOUR_BADGES,
     HUNDRED_CLUB_THRESHOLD,
     HUNDRED_SHOWS_THRESHOLD,
     MOVIE_LOVER_THRESHOLD,
     SCI_FI_GENRES,
     SERIES_ADDICT_THRESHOLD,
-    TIME_TITAN_MINUTES,
     THOUSAND_EPISODES_THRESHOLD,
 )
 from core.models import (
@@ -188,11 +187,9 @@ def evaluate_badges(sender, instance, created, **kwargs):
     # ── Time badges ──────────────────────────────────────────────────
     # views.py increments total_time_watched BEFORE creating the WatchState
     # row so this check sees the post-increment total on the same request.
-    if (
-        profile.total_time_watched >= TIME_TITAN_MINUTES
-        and BADGE_TIME_TITAN not in profile.earned_badges
-    ):
-        newly_earned.append(BADGE_TIME_TITAN)
+    for badge, minutes in HOUR_BADGES:
+        if profile.total_time_watched >= minutes and badge not in profile.earned_badges:
+            newly_earned.append(badge)
 
     # ── Show-count milestones ────────────────────────────────────────
     if watchlist_count >= HUNDRED_SHOWS_THRESHOLD and BADGE_HUNDRED_SHOWS not in profile.earned_badges:

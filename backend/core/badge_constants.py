@@ -50,6 +50,15 @@ THOUSAND_EPISODES_THRESHOLD = 1_000
 TIME_TITAN_MINUTES = 6_000           # ~100 h
 FIVE_HUNDRED_HOURS_MINUTES = 30_000
 THOUSAND_HOURS_MINUTES = 60_000
+
+# Every hours-watched badge and the minutes it needs. signals.py and tasks.py
+# both award from this list, so a badge shown here can always be earned.
+HOUR_BADGES = (
+    (BADGE_TIME_TITAN, TIME_TITAN_MINUTES),
+    (BADGE_HUNDRED_HOURS, TIME_TITAN_MINUTES),
+    (BADGE_FIVE_HUNDRED_HOURS, FIVE_HUNDRED_HOURS_MINUTES),
+    (BADGE_THOUSAND_HOURS, THOUSAND_HOURS_MINUTES),
+)
 GENRE_COLLECTOR_THRESHOLD = 5        # distinct genres
 HUNDRED_SHOWS_THRESHOLD = 100        # distinct shows tracked
 SERIES_ADDICT_THRESHOLD = 5          # shows in watchlist

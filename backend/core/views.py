@@ -280,7 +280,7 @@ class DiscoverFeedView(APIView):
 
 class DiscoverFilterView(APIView):
     """
-    GET /api/discover/filter/?type=tv|movie&genre=<tmdb_genre_id>&sort=trending|popular|top_rated|critically_acclaimed&language=<iso_639_1>&anime=true|false&page=<int>
+    GET /api/discover/filter/?type=tv|movie&genre=<tmdb_genre_id>&sort=trending|popular|top_rated|critically_acclaimed&language=<iso_639_1>&anime=true|false&runtime_min=<minutes>&runtime_max=<minutes>&page=<int>
 
     Backs the Discover Hub's "Filter & Sort" bottom sheet. DiscoverFeedView
     returns a fixed set of curated sections with no genre/sort awareness —
@@ -352,9 +352,11 @@ class DiscoverFilterView(APIView):
         provider_ids = availability.get("providers", ())
         availability_active = bool(provider_ids or "monetization" in request.query_params or recent_releases)
         page = max(1, min(page, 500))
+        # /trending carries no length, so a length always goes to /discover.
+        runtime = {key: availability[key] for key in ("runtime_min", "runtime_max") if key in availability}
 
         try:
-            if sort_key == "trending" and not availability_active:
+            if sort_key == "trending" and not availability_active and not runtime:
                 trending = tmdb.get_trending(
                     media_type=media_type,
                     time_window="week",
@@ -414,6 +416,7 @@ class DiscoverFilterView(APIView):
                     min_vote_count=min_vote_count,
                     original_language=language,
                     require_anime=anime,
+                    **runtime,
                 )
                 if availability_active:
                     discover_kwargs.update(provider_ids=provider_ids, watch_region=availability["region"], monetization=availability["monetization"])

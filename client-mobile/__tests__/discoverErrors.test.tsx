@@ -170,3 +170,18 @@ it('removes a provider and its implicit sort without clearing other filters or t
   }));
   expect(screen.getByLabelText('Remove Japanese filter')).toBeTruthy();
 });
+
+it('shows the length as a chip that can be removed on its own', async () => {
+  useDiscoverStore.setState({ activeSegment: 'movie' });
+  useDiscoverStore.getState().applyFilters({ selectedRuntime: '90-120', selectedLanguage: 'ja' });
+  await render(<DiscoverScreen />);
+  await fireEvent.press(screen.getByLabelText('Remove 1h 30m – 2h filter'));
+  expect(useDiscoverStore.getState()).toMatchObject({ selectedRuntime: null, selectedLanguage: 'ja' });
+});
+
+it('has no glass strip behind the header, only glass on the controls themselves', async () => {
+  await render(<DiscoverScreen />);
+  const glass = screen.container.queryAll((node) => node.props.intensity !== undefined);
+  expect(glass.length).toBeGreaterThan(0);
+  expect(glass.map((node) => node.props.intensity)).not.toContain(80);
+});

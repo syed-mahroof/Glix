@@ -75,6 +75,8 @@ import { buildWidgetPayload } from '../lib/widgetPayload';
 import { writeWidgetSnapshot } from '../lib/widgetStorage';
 import { WatchlistWidget as AndroidWatchlistWidget } from '../widgets/android/WatchlistWidget';
 import { UpcomingWidget as AndroidUpcomingWidget } from '../widgets/android/UpcomingWidget';
+import { themed } from '../widgets/android/theme';
+import { clearMovieWidget, followMovies } from '../lib/movieWidgetSync';
 
 // iOS widgets (expo-widgets) push data via Widget.updateSnapshot() rather
 // than shared file storage — this only resolves on iOS after a native
@@ -2184,7 +2186,7 @@ export const useWatchStore = create<WatchStoreState>()(
         }).catch(() => {});
         requestWidgetUpdate({
           widgetName: 'UpcomingWidget',
-          renderWidget: () => React.createElement(AndroidUpcomingWidget, { data: widgetData }),
+          renderWidget: ({ width }) => themed(widgetData.upcoming.length, (palette) => React.createElement(AndroidUpcomingWidget, { data: widgetData, palette, width })),
           widgetNotFound: () => {},
         }).catch(() => {});
       } else if (Platform.OS === 'ios') {
@@ -2219,7 +2221,7 @@ export const useWatchStore = create<WatchStoreState>()(
         }).catch(() => {});
         requestWidgetUpdate({
           widgetName: 'UpcomingWidget',
-          renderWidget: () => React.createElement(AndroidUpcomingWidget, { data: emptyData }),
+          renderWidget: () => themed(0, (palette) => React.createElement(AndroidUpcomingWidget, { data: emptyData, palette })),
           widgetNotFound: () => {},
         }).catch(() => {});
       } else if (Platform.OS === 'ios') {
@@ -2229,6 +2231,7 @@ export const useWatchStore = create<WatchStoreState>()(
     } catch (error) {
       console.warn('Failed to clear widget data', error);
     }
+    await clearMovieWidget();
   },
     }),
     {
@@ -2288,6 +2291,8 @@ export const useWatchStore = create<WatchStoreState>()(
     }
   )
 );
+
+followMovies(useWatchStore);
 
 // useLayoutFor / LayoutMode / LayoutScope moved to store/preferencesStore.ts
 // (2026-08-21) — see that file's header for why.

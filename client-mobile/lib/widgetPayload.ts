@@ -26,6 +26,8 @@ export interface WidgetUpcomingItem {
   title: string;
   poster_path: string | null;
   next_episode: string;
+  /** The episode's name. Absent from data saved by an older app version. */
+  episode_title?: string;
   air_date: string;
   /** Exact UTC instant, from CachedEpisode.air_datetime /
    *  CachedShow.next_episode_air_datetime — the most precise source the
@@ -131,6 +133,7 @@ export function buildWidgetPayload(
         title: item.showTitle,
         poster_path: item.posterPath,
         next_episode: `S${item.seasonNumber} E${item.episodeNumber}`,
+        episode_title: item.episodeTitle,
         air_date: item.airDate,
         air_datetime: item.airDateTime,
         airs_time: item.airsTime,

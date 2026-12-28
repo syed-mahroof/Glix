@@ -118,6 +118,7 @@ export default function ProfileAnimeScreen() {
       onTab={setShowFilter}
       items={shownShows}
       shelves={showRows}
+      blank={!watchlist.to_watch.results.length && !watchlist.up_to_date.results.length && !watchlist.archived.results.length}
       renderRow={(entry) => <LibraryShowRow entry={entry} />}
       renderCard={(entry) => <ShelfShow entry={entry} />}
       refreshing={loadingShows}
@@ -132,6 +133,7 @@ export default function ProfileAnimeScreen() {
       onTab={setMovieFilter}
       items={shownMovies}
       shelves={movieRows}
+      blank={!movieWatchlist.watch_next.length && !movieWatchlist.watched.length}
       renderRow={(item) => <LibraryMovieRow item={item} onWatched={toggle} />}
       renderCard={(item) => <ShelfMovie item={item} onToggle={toggle} />}
       refreshing={loadingMovies}

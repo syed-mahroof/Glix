@@ -144,3 +144,30 @@ it('My Anime: holds only anime, and each side keeps its own tab', async () => {
   expect(screen.getByText('Spirited Away')).toBeTruthy();
   expect(screen.queryByText('Past Lives')).toBeNull();
 });
+
+it.each([['My Shows', ShowsScreen, 'No shows here yet'], ['My Movies', MoviesScreen, 'No movies here yet'], ['My Anime', AnimeScreen, 'No anime shows tracked yet']])(
+  '%s: a first load shows loading, a failed one a retry, and only an answer says it is empty', async (_name, Page, empty) => {
+    fill([]);
+    await act(() => useWatchStore.setState({ isLoadingWatchlist: true, isLoadingMovies: true, error: null }));
+    await render(<Page />);
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    expect(screen.queryByText(empty)).toBeNull();
+    await act(() => useWatchStore.setState({ isLoadingWatchlist: false, isLoadingMovies: false, error: 'No connection.' }));
+    expect(screen.getByText('No connection.')).toBeTruthy();
+    expect(screen.queryByText(empty)).toBeNull();
+    const { fetchWatchlist, fetchMovieWatchlist } = useWatchStore.getState();
+    const loads = () => (fetchWatchlist as jest.Mock).mock.calls.length + (fetchMovieWatchlist as jest.Mock).mock.calls.length;
+    const before = loads();
+    await fireEvent.press(screen.getByText('Retry'));
+    expect(loads()).toBe(before + 1);
+    await act(() => useWatchStore.setState({ error: null }));
+    expect(screen.getByText(empty)).toBeTruthy();
+  });
+
+it('keeps "No matches" while a library with titles refreshes', async () => {
+  fill([show('Silo', 30, 26)]);
+  await render(<ShowsScreen />);
+  await act(() => useWatchStore.setState({ isLoadingWatchlist: true }));
+  await fireEvent.changeText(screen.getByLabelText('Search 1 show'), 'zzz');
+  expect(screen.getByText('No matches')).toBeTruthy();
+});

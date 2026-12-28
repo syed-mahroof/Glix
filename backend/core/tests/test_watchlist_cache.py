@@ -313,3 +313,28 @@ def test_library_query_count_does_not_grow_with_ratings(api_client, create_user)
     for n in range(2, 8):
         add(n)
     assert count() == one
+
+
+@pytest.mark.django_db
+def test_never_started_shows_cost_no_extra_queries(api_client, create_user):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    user = create_user()
+    api_client.force_authenticate(user=user)
+
+    def count():
+        cache.clear()
+        with CaptureQueriesContext(connection) as seen:
+            body = api_client.get(reverse("watchlist") + "?page_size=all").data
+        assert all(row["last_watched_at"] is None for row in body["to_watch"]["results"])
+        return len(seen)
+
+    def add(n):
+        Watchlist.objects.create(user=user, show=CachedShow.objects.create(tmdb_id=5500 + n, title=str(n)))
+
+    add(1)
+    one = count()
+    for n in range(2, 8):
+        add(n)
+    assert count() == one

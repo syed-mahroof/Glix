@@ -23,6 +23,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from core.models import ImportJob, Watchlist, WatchState
+from core.services import TMDBService
 from core.tasks import IMPORT_CHUNK_SIZE, run_tvtime_import
 from core.views import _payload_fingerprint, _sorted_import_payload
 
@@ -320,3 +321,12 @@ def test_view_starts_fresh_job_when_failed_job_payload_differs(user):
     assert new_job.processed == 0
     assert new_job.status == ImportJob.Status.PENDING
     mock_delay.assert_called_once_with(str(new_job.id))
+
+
+@pytest.mark.django_db
+def test_import_waits_for_tmdb_instead_of_skipping_titles(user):
+    """A page request gives up on a TMDB limit at once; the import must not."""
+    job = ImportJob.objects.create(user=user, payload={"shows": [_show_item(1)], "movies": []}, total=1)
+    with patch("core.tasks.TMDBService", wraps=TMDBService) as service:
+        run_tvtime_import(str(job.id))
+    service.assert_called_once_with(wait_on_rate_limit=True)

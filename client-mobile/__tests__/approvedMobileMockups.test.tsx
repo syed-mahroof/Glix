@@ -66,6 +66,8 @@ it('opens movie analytics on the current month and reaches any month with bars o
   expect(screen.getByLabelText('June 2026, 1 movie')).toBeTruthy();
   expect(screen.getByText('12')).toBeTruthy();
   expect(screen.getByText('July · 11')).toBeTruthy();
+  // 12 movies in the six months so far, not in twelve.
+  expect(screen.getByText('2 movies')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Next month' }));
   expect(screen.getByRole('button', { name: 'July, 11 movies', selected: true })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'December, 0 movies' }));

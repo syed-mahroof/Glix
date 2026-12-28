@@ -38,9 +38,6 @@ import TourScreen from '../app/tour';
 import { GUIDE, HUBS, STEPS } from '../components/tour/content';
 import { api } from '../lib/api';
 
-// Walking through 44 buttons is slow when the whole suite runs at once.
-jest.setTimeout(30000);
-
 const mockRouter = { replace: jest.fn(), back: jest.fn(), push: jest.fn(), canGoBack: () => true };
 let mockParams: Record<string, string> = {};
 

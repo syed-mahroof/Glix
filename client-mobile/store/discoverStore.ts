@@ -85,14 +85,17 @@ export interface DiscoverFilters {
   selectedProviderIds: number[];
   monetization: Monetization;
   recentReleases: boolean;
+  /** Minutes as "min-max" ("151-" has no upper limit); for shows, of one episode. */
+  selectedRuntime: string | null;
 }
 export function getDiscoverSort(filters: DiscoverFilters): SortOrder {
-  const usesAvailability = filters.selectedProviderIds.length > 0 || filters.monetization !== 'flatrate|free|ads' || filters.recentReleases;
-  return usesAvailability && filters.sortOrder === 'trending' ? 'popular' : filters.sortOrder;
+  // TMDB's trending list knows neither platforms, release windows nor lengths.
+  const leavesTrending = filters.selectedProviderIds.length > 0 || filters.monetization !== 'flatrate|free|ads' || filters.recentReleases || filters.selectedRuntime !== null;
+  return leavesTrending && filters.sortOrder === 'trending' ? 'popular' : filters.sortOrder;
 }
 
 export function hasDiscoverFilters(state: DiscoverFilters): boolean {
-  return state.selectedGenreId !== null || state.sortOrder !== 'trending' || state.selectedLanguage !== null || state.animeOnly || state.selectedProviderIds.length > 0 || state.monetization !== 'flatrate|free|ads' || state.recentReleases;
+  return state.selectedGenreId !== null || state.sortOrder !== 'trending' || state.selectedLanguage !== null || state.animeOnly || state.selectedProviderIds.length > 0 || state.monetization !== 'flatrate|free|ads' || state.recentReleases || state.selectedRuntime !== null;
 }
 function filterParams(state: DiscoverState, page = 1): Record<string, string> {
   const params: Record<string, string> = { type: state.activeSegment, sort: getDiscoverSort(state), page: String(page) };
@@ -100,6 +103,11 @@ function filterParams(state: DiscoverState, page = 1): Record<string, string> {
   if (state.selectedLanguage) params.language = state.selectedLanguage;
   if (state.animeOnly) params.anime = 'true';
   if (state.recentReleases) params.recent = 'true';
+  if (state.selectedRuntime) {
+    const [min, max] = state.selectedRuntime.split('-');
+    params.runtime_min = min;
+    if (max) params.runtime_max = max;
+  }
   if (state.selectedProviderIds.length || state.monetization !== 'flatrate|free|ads' || state.recentReleases) {
     params.providers = state.selectedProviderIds.join(',');
     params.region = state.watchRegion;
@@ -282,6 +290,7 @@ export const useDiscoverStore = create<DiscoverState>()(
   selectedProviderIds: [],
   monetization: 'flatrate|free|ads',
   recentReleases: false,
+  selectedRuntime: null,
   watchRegion: 'IN',
   providerOptions: [],
   availableRegions: [],
@@ -346,7 +355,8 @@ export const useDiscoverStore = create<DiscoverState>()(
   setActiveSegment: (segment) => {
     if (segment !== get().activeSegment) {
       cancelForYouRequest();
-      set({ isLoadingForYou: false, forYouError: null });
+      // Movies and shows offer different lengths.
+      set({ isLoadingForYou: false, forYouError: null, selectedRuntime: null });
     }
     const genres = segment === 'tv' ? TV_GENRES : MOVIE_GENRES;
     const selectedGenreId = get().selectedGenreId;
@@ -637,7 +647,7 @@ export const useDiscoverStore = create<DiscoverState>()(
     }
   },
 
-  resetFilters: () => get().applyFilters({ selectedGenreId: null, sortOrder: 'trending', selectedLanguage: null, animeOnly: false, selectedProviderIds: [], monetization: 'flatrate|free|ads', recentReleases: false }),
+  resetFilters: () => get().applyFilters({ selectedGenreId: null, sortOrder: 'trending', selectedLanguage: null, animeOnly: false, selectedProviderIds: [], monetization: 'flatrate|free|ads', recentReleases: false, selectedRuntime: null }),
 
   fetchGenreCovers: async (segment) => {
     // Skip if already fetched live this session — same C13 reasoning as

@@ -6,7 +6,7 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { pad } from '../lib/dateFormat';
 import { usePrefersReducedMotion } from '../lib/motion';
-import { useAppTheme } from '../lib/theme';
+import type { ThemeColors } from '../lib/theme';
 import type { Episode } from '../store/watchStore';
 import PressableScale from './PressableScale';
 
@@ -14,14 +14,15 @@ const GAP = 6;
 const CHIP = 44;
 const CURRENT = 60;
 
-export default function EpisodeRail({ episodes, currentId, isWatched, hasAired, onOpen }: {
+export default function EpisodeRail({ episodes, currentId, isWatched, hasAired, onOpen, colors: c }: {
   episodes: Episode[];
   currentId: number;
   isWatched: (episode: Episode) => boolean;
   hasAired: (episode: Episode) => boolean;
   onOpen: (episode: Episode) => void;
+  /** The strip lies on the photo, so the page picks its colours. */
+  colors: ThemeColors;
 }) {
-  const { theme: { colors: c } } = useAppTheme();
   const still = usePrefersReducedMotion();
   const list = useRef<FlatList<Episode>>(null);
   const index = Math.max(0, episodes.findIndex((ep) => ep.tmdb_id === currentId));

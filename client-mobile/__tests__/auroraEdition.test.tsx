@@ -32,9 +32,6 @@ import { contrastRatio } from '../lib/endCreditsTint';
 import type { YearReview } from '../store/watchStore';
 import { View } from 'react-native';
 
-// Walking all ten cards with their charts takes ~2 s alone; a busy parallel run can pass the 5 s default.
-jest.setTimeout(15000);
-
 beforeEach(() => {
   mockReduce = false;
   (Reanimated.withRepeat as jest.Mock).mockClear();

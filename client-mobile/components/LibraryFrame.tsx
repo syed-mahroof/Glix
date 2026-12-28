@@ -12,9 +12,12 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { shelfRows, type Shelf, type ShelfRow } from '../lib/libraryShelves';
 import { useAppTheme } from '../lib/theme';
 import { useLayoutFor, type LayoutScope } from '../store/preferencesStore';
+import { useWatchStore } from '../store/watchStore';
+import ErrorState from './ErrorState';
 import HaloGlow from './HaloGlow';
 import IconTabs, { type IconTab } from './IconTabs';
 import PressableScale from './PressableScale';
+import RowSkeleton from './RowSkeleton';
 import ViewToggle from './ViewToggle';
 
 interface Props<T extends { id: number }, F extends string> {
@@ -33,6 +36,8 @@ interface Props<T extends { id: number }, F extends string> {
   filtersOn: boolean;
   items: T[];
   shelves: Shelf<T>[];
+  /** Nothing saved from an earlier load: say so while loading or after an error, not "no shows". */
+  blank: boolean;
   renderRow: (item: T) => React.ReactElement;
   renderCard: (item: T) => React.ReactElement;
   empty: { Icon: LucideIcon | React.ComponentType<{ color: string; size: number; strokeWidth: number }>; title: string; text: string };
@@ -48,12 +53,13 @@ type Line<T> = ShelfRow<T> | { kind: 'item'; key: string; item: T };
 
 export default function LibraryFrame<T extends { id: number }, F extends string>({
   title, scope, noun, searchLabel, query, onQuery, tabs, tab, onTab, onFilters, filtersOn,
-  items, shelves, renderRow, renderCard, empty, refreshing, onRefresh, above, children,
+  items, shelves, blank, renderRow, renderCard, empty, refreshing, onRefresh, above, children,
 }: Props<T, F>) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { theme: { colors: c } } = useAppTheme();
   const grid = useLayoutFor(scope) === 'grid';
+  const error = useWatchStore((s) => s.error);
   const glass = { backgroundColor: c.glassFill, borderColor: c.hairline };
 
   const data = useMemo<Line<T>[]>(
@@ -103,7 +109,11 @@ export default function LibraryFrame<T extends { id: number }, F extends string>
         <IconTabs items={tabs} value={tab} onChange={onTab} />
       </View>
 
-      {data.length === 0 ? (
+      {blank && refreshing ? (
+        <RowSkeleton />
+      ) : blank && error ? (
+        <ErrorState message={error} onRetry={onRefresh} />
+      ) : data.length === 0 ? (
         <View style={styles.empty}>
           <empty.Icon color={c.textTertiary} size={48} strokeWidth={1.25} />
           <Text style={[styles.emptyTitle, { color: c.textSecondary }]}>{empty.title}</Text>

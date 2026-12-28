@@ -214,7 +214,10 @@ function ArtworkWash({ path, artHeight, washHeight }: Props) {
     <View pointerEvents="none" style={[styles.root, { height: artHeight + washHeight }]}>
       {artHeight > 0 && (
         <>
-          <BlurBand uri={uri} bottom={artHeight} band={band} layerH={layerH} curve={wash.curve} recyclingKey={key} />
+          {/* 1 px longer, under the layer below: with no overlap a hairline can
+              show at the photo's edge on uneven screen densities. The colour layer
+              ends 1 px before the fade over it, for the same reason. */}
+          <BlurBand uri={uri} bottom={artHeight + 1} band={band + 1} layerH={layerH} curve={wash.curve} recyclingKey={key} />
           {/* Ends on the fade's first stop, so the photo meets the wash with
               no step (dark: 14% black; light: clear). */}
           <LinearGradient
@@ -223,7 +226,7 @@ function ArtworkWash({ path, artHeight, washHeight }: Props) {
           />
         </>
       )}
-      <BlurLayer uri={uri} top={artHeight} h={washHeight} layerH={layerH} recyclingKey={key} />
+      <BlurLayer uri={uri} top={artHeight} h={washHeight - 1} layerH={layerH} recyclingKey={key} />
       {wash.sheen && (
         <LinearGradient
           colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)']}

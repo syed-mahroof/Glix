@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Light theme: readable titles</title>
+<style>
+:root{--paper:#EDEEEA;--ink:#111308;--ink2:rgba(17,19,8,.72);--acc:#434F08;--lime:#E4FA1A;--z:.72}
+*{box-sizing:border-box;margin:0}
+body{background:#d9dad5;color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif;padding:20px}
+h1{font-size:22px;letter-spacing:-.4px}
+.lead{color:var(--ink2);max-width:70ch;margin:4px 0 18px}
+table{border-spacing:14px 18px;margin:0 -14px}
+th{width:calc(360px*var(--z));text-align:left;vertical-align:top;font-weight:400;font-size:13px;line-height:1.35;color:var(--ink2)}
+th b{display:block;font-size:17px;color:var(--ink);letter-spacing:-.2px}
+.box{width:calc(360px*var(--z));height:calc(620px*var(--z));overflow:hidden;border-radius:22px;box-shadow:0 8px 26px rgba(0,0,0,.18)}
+.ph{position:relative;width:360px;height:620px;background:var(--paper);overflow:hidden;transform:scale(var(--z));transform-origin:0 0}
+.abs{position:absolute;left:0;right:0;overflow:hidden}
+.abs img{position:absolute;object-fit:cover}
+.blur img{left:-40px;width:440px;filter:blur(20px)}
+.btns{position:absolute;top:10px;left:14px;right:14px;display:flex;justify-content:space-between}
+.btns i{width:36px;height:36px;border-radius:18px;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center;font-style:normal;font-size:17px}
+.row{position:absolute;left:20px;right:20px;display:flex;gap:14px}
+.poster{width:110px;height:165px;border-radius:14px;border:2px solid rgba(251,251,248,.95);object-fit:cover;flex:none}
+.meta{padding-top:60px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.t{font-size:20px;line-height:1.3;font-weight:800;letter-spacing:-.3px}
+.m{font-size:12px;font-weight:600;color:var(--ink2)} .m s{text-decoration:none;color:var(--acc)}
+.chips{display:flex;gap:6px}.chips span{font-size:11px;font-weight:600;color:var(--ink2);background:rgba(251,251,248,.88);border:1px solid rgba(17,19,8,.1);border-radius:10px;padding:3px 8px}
+.btn{align-self:flex-start;background:var(--lime);color:#14170A;font-size:12px;font-weight:700;border-radius:10px;padding:8px 12px}
+.card{position:absolute;left:0;right:0;background:rgba(251,251,248,.96);border-radius:20px;padding:16px;border:1px solid rgba(17,19,8,.08)}
+.card small{font-size:10.5px;font-weight:900;letter-spacing:1.6px;color:var(--acc)}.stars{font-size:32px;letter-spacing:5px;color:#c4c5bf;line-height:1.3}
+.glass{position:absolute;background:linear-gradient(rgba(255,255,255,.94),rgba(248,248,244,.88));border:1px solid rgba(17,19,8,.1);box-shadow:0 8px 22px rgba(20,22,9,.12)}
+.ep{position:absolute;left:20px;right:20px;top:240px;display:flex;flex-direction:column;gap:3px}
+.k{font-size:13px;font-weight:700;color:var(--acc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.et{font-size:28px;line-height:33px;font-weight:800;letter-spacing:-.6px}
+.wide{position:absolute;left:20px;right:20px;height:50px;border-radius:16px;background:rgba(251,251,248,.88);border:1px solid rgba(17,19,8,.1);display:grid;place-items:center;font-weight:700;font-size:14px}
+.white .card .m{color:var(--ink2)}
+.white .t,.white .et{color:#fff}.white .m:not(.card .m){color:rgba(255,255,255,.78)}.white .m s,.white .k{color:var(--lime)}
+</style></head><body>
+<h1>Light theme: titles you can read on any artwork</h1>
+<p class="lead">Real artwork, real page sizes. The dark theme stays as it is.</p>
+<table id="t"></table>
+<script>
+const P='https://image.tmdb.org/t/p/';
+const ART=[
+ {n:'Oppenheimer',b:'/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg',p:'/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg',m:'8.1 · 2023 · 3h 1m',g:['Drama','History']},
+ {n:'Dune: Part Two',b:'/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg',p:'/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',m:'8.2 · 2024 · 2h 47m',g:['Sci-Fi','Adventure']},
+ {n:'Deadpool & Wolverine',b:'/yDHYTfA3R0jFYba16jBB1ef8oIt.jpg',p:'/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg',m:'7.6 · 2024 · 2h 8m',g:['Action','Comedy']},
+ {ep:1,k:'Interstellar · Season 1',n:'The One Where Time Runs Out',b:'/xJHokMbljvjADYdit5fK5VQsXEG.jpg',m:'Episode 6 of 10 · Jul 30, 2026 · 52 min'}];
+const LOOKS=[['Today','The colour starts straight under the title.'],['A · Paper rise','The page colour rises before the title starts. A soft tint of the artwork stays.'],['B · White on the picture','The picture runs on behind the title, shaded. The words turn white, then the page begins.'],['C · Glass card','The colour stays strong. The words sit on a light glass card.']];
+const pp=a=>`rgba(237,238,234,${a})`,bk=a=>`rgba(0,0,0,${a})`;
+const grad=(f,as,ss)=>`linear-gradient(${as.map((a,i)=>`${f(a)} ${ss[i]*100}%`).join(',')})`;
+const px=(h,st)=>`linear-gradient(${st.map(([y,c])=>`${c} ${y}px`).join(',')})`;
+const TODAY=[[0,.06,.2,.42,.66,.84,.96,1],[0,.14,.3,.46,.62,.78,.92,1]];
+function wash(a,H,W,look){
+ const lh=H+W+60,band=Math.min(170,H*.5),u=P+'w300'+a.b;
+ const mask=`linear-gradient(${Array.from({length:17},(_,i)=>`rgba(0,0,0,${Math.pow(i/16,1.15)}) ${i/16*100}%`).join(',')})`;
+ let h=`<div class="abs blur" style="top:${H-band}px;height:${band+1}px;-webkit-mask-image:${mask};mask-image:${mask}"><img src="${u}" style="top:${band-H}px;height:${lh}px"></div>
+ <div class="abs blur" style="top:${H}px;height:${W}px"><img src="${u}" style="top:${-H}px;height:${lh}px"></div>`;
+ if(look==1){ // veil is full 24px above the photo's edge, eased
+  h+=`<div class="abs" style="top:${H-130}px;height:${W+130}px;background:${px(W+130,[[0,pp(0)],[21,pp(.05)],[42,pp(.2)],[69,pp(.46)],[92,pp(.7)],[106,pp(.8)],[250,pp(.8)],[320,pp(.86)],[390,pp(.95)],[W+130,pp(1)]])}"></div>`;
+ }else if(look==2){
+  const s=a.ep?205:195;
+  h+=`<div class="abs" style="top:${H-130}px;height:${s+106}px;background:${px(s+106,[[0,bk(0)],[26,bk(.12)],[58,bk(.38)],[85,bk(.58)],[106,bk(.66)],[106+s*.82,bk(.66)],[106+s,bk(0)]])}"></div>
+  <div class="abs" style="top:${H+s-80}px;height:${W-s+80}px;background:${grad(pp,[0,.12,.5,.86,1],[0,.12,.3,.55,.8])}"></div>`;
+ }else h+=`<div class="abs" style="top:${H}px;height:${W}px;background:${grad(pp,...TODAY)}"></div>`;
+ return h;
+}
+function phone(a,look){
+ const H=a.ep?262:300,W=a.ep?420:340;
+ let h=`<div class="ph ${look==2?'white':''}"><div class="abs" style="top:0;height:${H}px"><img src="${P}w780${a.b}" style="width:360px;height:${H}px"></div>
+ <div class="abs" style="top:0;height:${H}px;background:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.12) 50%,transparent)"></div>${wash(a,H,W,look)}`;
+ if(a.ep){
+  if(look==0)h+=`<div class="abs" style="top:180px;height:230px;background:${grad(pp,[0,.5,.5,0],[0,.4,.75,1])}"></div>`;
+  if(look==3)h+=`<div class="glass" style="left:10px;right:10px;top:228px;height:126px;border-radius:18px"></div>`;
+  h+=`<div class="ep"><div class="k">${a.k}</div><div class="et">${a.n}</div><div class="m">${a.m}</div></div>
+  <div class="wide" style="top:376px">✓&nbsp; Watched Dec 16</div><div class="wide" style="top:438px;height:84px;background:var(--lime)">Next episode · Pilot</div>
+  <div style="position:absolute;left:20px;right:20px;top:538px;font-size:14px;color:var(--ink2)">A crew leaves a dying Earth to look for a new home among the stars.</div>`;
+ }else{
+  if(look==3)h+=`<div class="glass" style="left:10px;right:10px;top:${H-10}px;height:${a.n.length>18?172:146}px;border-radius:20px"></div>`;
+  h+=`<div class="row" style="top:${H-60}px"><img class="poster" src="${P}w342${a.p}"><div class="meta"><div class="t">${a.n}</div><div class="m"><s>★</s> ${a.m}</div><div class="chips">${a.g.map(g=>`<span>${g}</span>`).join('')}</div><div class="btn">✓ Watched</div></div></div>
+  <div class="card" style="top:${H+176}px"><small>YOUR REVIEW</small><div class="stars">★★★★★</div><div class="m">Tap or drag to rate</div></div>`;
+ }
+ return h+`<div class="btns"><i>←</i><i>⤴</i></div></div>`;
+}
+document.getElementById('t').innerHTML='<tr>'+LOOKS.map(l=>`<th><b>${l[0]}</b>${l[1]}</th>`).join('')+'</tr>'+ART.map(a=>'<tr>'+LOOKS.map((_,i)=>`<td><div class="box">${phone(a,i)}</div></td>`).join('')+'</tr>').join('');
+</script></body></html>

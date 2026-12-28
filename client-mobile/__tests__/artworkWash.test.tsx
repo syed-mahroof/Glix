@@ -79,3 +79,15 @@ it('the band fades in through a smooth mask: transparent at the top, opaque at t
     expect(a[i] - a[i - 1]).toBeLessThan(0.12);
   }
 });
+
+it('the blur band runs under the layer below it, so no hairline shows at its edges', async () => {
+  mockThemeName = 'light';
+  await render(<ArtworkWash path="/b.jpg" artHeight={262} washHeight={420} />);
+  const clips = collect((n) => (n.children ?? []).some((k) => k.props?.blurRadius === 20)).map((n) => StyleSheet.flatten(n.props!.style));
+  const below = clips.find((s) => s.top === 262)!;
+  const band = StyleSheet.flatten(collect((n) => StyleSheet.flatten(n.props?.style)?.top === 262 - 131)[0].props!.style);
+  expect(below).toBeTruthy();
+  expect(band.top + band.height).toBeGreaterThan(below.top);
+  // And the colour stops before the fade that covers it, so its end cannot show either.
+  expect(below.top + below.height).toBeLessThan(262 + 420);
+});

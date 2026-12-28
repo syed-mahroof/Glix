@@ -1,5 +1,67 @@
 > **Current documentation (2026-09-24):** For the live route, feature, architecture, and model inventory, read [CONTEXT.md](CONTEXT.md). For the complete product and visual guide, read [DESIGN.md](DESIGN.md). This file remains the historical audit and verification log.
 
+## 2026-12-29 — Discover: no glass strip behind the header (dark)
+
+- Asked for: remove the full-width glass that faded in behind the search bar and the Shows / Movies tabs while scrolling. Light theme lost it on 1 December; dark theme now matches.
+- `app/(tabs)/discover.tsx`: the strip, its bottom line and the scroll listener that only served it are gone. The search bar, the filter button and the tabs keep their own glass.
+- Tests: one added to `discoverErrors.test.tsx`; it failed before the change. Seen in the browser at 360 × 740 in dark theme, at the top and scrolled.
+- Also fixed: `profileCoverPicker.test.tsx` left a delayed store save waiting, which fired after the file ended and made a random other test fail in full runs. It now flushes it, like the other test files that write to a saved store.
+- Not verified: a real phone.
+
+## 2026-12-29 — Discover: filter by length
+
+- Asked for: an hour and minute filter for movies and shows in the Discover filter sheet. The user picked quick choices over typed or stepped lengths and approved the mockup (`docs/prototypes/2026-12-29-discover-length-filter.html`; spec in `docs/superpowers/specs/2026-12-29-discover-length-filter-design.md`).
+- App: `components/DiscoverFilterSheet.tsx` has a new group between Sort by and Genre. Movies, "Length": Any length, Under 1h 30m, 1h 30m – 2h, 2h – 2h 30m, Over 2h 30m. Shows, "Episode length": Any length, Under 30m, 30 – 45m, 45m – 1h, Over 1h. `app/(tabs)/discover.tsx` shows the choice as a chip that can be removed. `store/discoverStore.ts` keeps it as `selectedRuntime` and drops it when switching between shows and movies, because the choices differ.
+- API: `GET /api/discover/filter/` takes optional `runtime_min` and `runtime_max` in minutes (0 to 1000, otherwise 400) and passes them to TMDB as `with_runtime.gte` and `with_runtime.lte` (`core/views.py`, `core/serializers.py`, `core/services.py`). Without them nothing changes, so older app builds keep working. The response shape is unchanged.
+- TMDB's trending list cannot filter by length, so Trending becomes Popular while a length is picked, as it already did for platforms and New releases. For shows, TMDB filters by the length of one episode.
+- Tests: new `discoverLength.test.tsx`; additions to `discoverErrors.test.tsx` and `test_discover_availability.py`. Each new test failed before the change.
+- Checks: API `pytest`, whole suite in four parts: 386 passed. App `npx jest`: 956 of 956 passed in 121 files. `npm run typecheck`: no errors. Seen in the browser at 360 × 740 with sample titles in place of TMDB: movies in light theme and shows in dark theme, the chip, removing it, and the switch from movies to shows.
+- Not verified: live results from TMDB (this computer has no key) and a real phone. The API must be deployed before the app update: an older API ignores the length and returns unfiltered titles.
+
+## 2026-12-29 — Light theme: white titles on the picture
+
+- Asked for: titles you can read in the light theme. Three looks were shown in `docs/prototypes/2026-12-29-light-titles.html`; the user picked B, "White on the picture". Design note: `docs/superpowers/specs/2026-12-29-light-titles-design.md`.
+- Cause: in the light theme the blurred artwork starts right under the photo with no page colour over it, so near-black titles lay on dark artwork (about 1.1:1 on black).
+- App: new `components/TitleShade.tsx`. It draws one dark gradient behind the title block (72% black behind the words, then page colour), and `titleInk()` gives the light-on-dark colours for the words on it. Used by `app/show/[id].tsx`, `app/movie/[id].tsx` and `app/episode/[id].tsx`. `components/EpisodeRail.tsx` now takes its colours from the page, because the number strip lies on the photo too. Dark theme and pages without artwork are unchanged.
+- Also fixed, after the user saw a thin line in the mockup: `components/ArtworkWash.tsx` could show a hairline at the photo's edge and at the end of the colour on uneven scales. Its layers now overlap by 1 px. This applies to every screen that uses it, in both themes.
+- Tests: new `titleShade.test.tsx` (12) and one more in `artworkWash.test.tsx`. Each new behaviour failed before its change.
+- Checks: `npx jest`: 948 of 948 passed in 120 files. `npm run typecheck`: no errors. In the browser at 360x740: the three pages in light theme with real artwork, the movie page on pure black and pure white artwork, a show without artwork, and the episode page in dark theme. No API code changed, so the API tests were not run again.
+- Not checked: a real phone, the "Rewatching" line on the episode page, and larger system text.
+- Found, not changed: the season page's small subtitle is still weak in the light theme over dark artwork (about 2.7:1 on black). The comments and list pages share that background.
+
+## 2026-12-29 — Full check of the 28 December work: seven bugs fixed
+
+- Asked for: one last check of everything committed and uncommitted since the last update: tests, bugs, UI and UX, performance and memory. Covered: commit `5cb4fd7` and the uncommitted widget work.
+- Fixed on the server:
+  - TV Time import (`core/services.py`, `core/tasks.py`): when TMDB answered 429 the import skipped the title for good. The import now waits and tries again, at most twice and 10 seconds each time. Page requests still fail at once.
+  - Badges (`core/badge_constants.py`, `core/signals.py`, `core/tasks.py`): Century Hours, Marathon Runner and Hall of Fame were on the achievements page but no code awarded them. All hour badges now come from one list, `HOUR_BADGES`. Users who are already past the hours get them with their next watched episode.
+  - Watchlist (`core/serializers.py`): every show that was never started cost two extra queries. The sample library went from 22 queries to 8, and the number no longer grows with the library.
+- Fixed in the app:
+  - `components/LibraryFrame.tsx` and My Shows, My Movies and My Anime: with nothing saved yet, the page said "No shows here yet" while loading and after an error. It now shows the loading rows, or the error with a retry.
+  - `components/ProfileCoverPicker.tsx`: "My library" drew every title at once (400 cards for 400 titles). It is now a list that draws only what is near the screen.
+  - `components/MonthlyBarStrip.tsx`: the monthly average divided the running year by 12. It now divides by the months so far.
+  - `components/GenreGrid.tsx`: a genre name on two lines ("Action & Adventure") sat against the left edge of its tile. It is centred now.
+- Tests: new `test_hour_badges.py` and `profileCoverPicker.test.tsx`; additions to `test_rate_limit_diagnostics.py`, `test_tvtime_import.py`, `test_watchlist_cache.py`, `libraryPages.test.tsx` and `approvedMobileMockups.test.tsx`. Each failed before its fix. The genre tile was compared on screen before and after instead. `jest.config.js` allows 60 seconds per test, because the default of 5 seconds failed the frame-by-frame animation tests whenever the computer was busy; `tour.test.tsx` and `auroraEdition.test.tsx` lost their own, now lower, limits.
+- Checks: API `pytest`, whole suite in four parts: 380 passed. App `npx jest`: 935 of 935 passed in 119 files. `npm run typecheck`: no errors. `makemigrations --check`: no changes. `manage.py check`: no issues. An earlier Jest run at the same time as the API suite had 4 timeouts; the same tests pass alone.
+- Looked at in the browser at 360 × 740 with made-up data (20 shows, 60 movies, very long names, an empty account): the four tabs, My Shows (list and grid), My Movies, show, season, episode, movie, comments, community, public profile, analytics, achievements, year in review, End Credits, lists, tour, settings and the profile editor, most of them in dark and light.
+- Performance and memory: timers, listeners and endless animations in the changed screens are cleaned up; no leak found by reading the code. Endpoints take 0.02 to 0.54 seconds on the sample data once Redis is connected.
+- Found, not changed:
+  - Light theme: on the show, movie and episode pages the title lies on the blurred artwork, so with dark artwork it is dark text on a dark picture and hard to read. Older than this commit (`ArtworkWash`, 1 December). Needs a design decision.
+  - The bottom sheets for profile, avatar, "add to list" and "copy to list" do not move up for the keyboard, so on an iPhone it can cover the fields and Save. Only `DiscoverFilterSheet` handles it.
+  - A preset avatar shows on the profile pages only; comments, community and connections show the initials. Needs one more optional field from the API.
+- Not verified: a real phone, the iPhone keyboard, frame rate and memory on a device, and pages that need TMDB (this computer has no key, so Discover's titles, cast and similar titles did not load). The Movie watchlist widget still needs a new Android build. Not committed, pushed or released.
+
+## 2026-12-28 — Home screen widgets: polished Airing soon, new Movie watchlist
+
+- Asked for: the Android Upcoming widget as it is but refined, and a new widget with the movies saved to watch, last added first. The working widget must not break. Spec: `docs/superpowers/specs/2026-12-28-home-widgets-design.md`; plan: `docs/superpowers/plans/2026-12-28-home-widgets.md`.
+- Airing soon (`widgets/android/UpcomingWidget.tsx`): larger posters and text, the episode name, the date beside the day, "N this week", brighter times, "…" on cut text. Episodes, order, days left, times, tap targets, limits and messages are unchanged. Below 250 dp wide the poster and row text stay as small as before, without the episode name.
+- Movie watchlist (`widgets/android/MovieWatchlistWidget.tsx`, `movieWidgetTask.ts`, `lib/movieWidget.ts`, `lib/movieWidgetSync.ts`): up to 20 unwatched movies in the groups Added today, This week and Earlier, with length and rating; a tap opens the movie. Below 250 dp wide it shows only the last added movie. It has its own saved data (`glix-movie-widget`) and its own request to `/movies/watchlist/`, and it redraws when the movie list in the store changes. Sign-out clears it after the other two widgets.
+- Light and dark (`widgets/android/theme.ts`): both follow the phone's theme, not the one chosen in Glix. Up to 25 rows are drawn in both themes; a longer list is drawn once, in the phone's theme at that moment, because the library downloads every poster again for each theme and Android stops a refresh after about 30 seconds.
+- Other files: one optional field, `episode_title`, in `lib/widgetPayload.ts`; the draw calls, the listener and the sign-out line in `store/watchStore.ts`; one early branch in `WidgetProvider.tsx`; one new entry in `app.json`. Next up, the iPhone drawings and the server are not edited.
+- Checks: what the old widget showed was recorded in `upcomingWidgetFacts.test.tsx` before the first edit, and the same test passes after it. New tests: `upcomingWidgetLook`, `movieWidget`, `movieWidgetTask` (also run in Los Angeles and Auckland time). `widgetProvider.test.tsx` now looks inside the light and dark pair; its checks are the same. Full jest: 929 of 930 pass; the one failure, `skippedFrames` › "series complete", is a 5 second timeout that also happens on the code before this change. Typecheck clean. Both widgets were drawn from the real code in a browser, light and dark, at several sizes and with large text.
+- Found on the way: a test that changes the store must end with `flushPersist()`. Otherwise its delayed write fails the first test of the next file on the same worker.
+- Not verified: a real phone. The Movie watchlist widget needs a new Android build, because Android learns about widgets from `app.json` at build time. Not committed, pushed or released.
+
 ## 2026-12-28 — App refinement: library, Upcoming, episode, Discover, Profile, Analytics, Community and sign-in
 
 - Asked for: every approved mockup built (Upcoming A "Colour rows", Profile A refined, Discover B and the rest), with a lighter version for slow phones. Spec: `docs/superpowers/specs/2026-12-28-app-refinement-design.md`; plan: `docs/superpowers/plans/2026-12-28-app-refinement.md`.

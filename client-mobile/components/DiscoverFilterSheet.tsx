@@ -11,7 +11,7 @@ import { type ActiveSegment, type DiscoverFilters, type Monetization, type SortO
 import { LANGUAGE_NAMES, languageDisplayName } from './LanguageFilterModal';
 import PressableScale from './PressableScale';
 
-const DEFAULT_FILTERS: DiscoverFilters = { selectedGenreId: null, sortOrder: 'trending', selectedLanguage: null, animeOnly: false, selectedProviderIds: [], monetization: 'flatrate|free|ads', recentReleases: false };
+const DEFAULT_FILTERS: DiscoverFilters = { selectedGenreId: null, sortOrder: 'trending', selectedLanguage: null, animeOnly: false, selectedProviderIds: [], monetization: 'flatrate|free|ads', recentReleases: false, selectedRuntime: null };
 export const SORTS: { key: SortOrder; label: string }[] = [
   { key: 'trending', label: 'Trending' }, { key: 'popular', label: 'Popular' },
   { key: 'top_rated', label: 'Top Rated' }, { key: 'critically_acclaimed', label: 'Critically Acclaimed' },
@@ -21,6 +21,17 @@ export const ACCESS: { key: Monetization; label: string }[] = [
   { key: 'free|ads', label: 'Free / Ads' }, { key: 'rent|buy', label: 'Rent / Buy' },
   { key: 'flatrate|free|ads|rent|buy', label: 'Any access' },
 ];
+// Keys are minutes, "min-max". The lowest starts at 1: TMDB counts an unknown length as 0.
+export const LENGTHS: Record<ActiveSegment, { key: string; label: string }[]> = {
+  movie: [
+    { key: '1-89', label: 'Under 1h 30m' }, { key: '90-120', label: '1h 30m – 2h' },
+    { key: '121-150', label: '2h – 2h 30m' }, { key: '151-', label: 'Over 2h 30m' },
+  ],
+  tv: [
+    { key: '1-29', label: 'Under 30m' }, { key: '30-45', label: '30 – 45m' },
+    { key: '46-60', label: '45m – 1h' }, { key: '61-', label: 'Over 1h' },
+  ],
+};
 
 function Pill({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   const { theme: { colors: c } } = useAppTheme();
@@ -86,7 +97,7 @@ export default function DiscoverFilterSheet({ activeSegment }: { activeSegment: 
   useEffect(() => {
     if (!visible) { setPicker(null); return; }
     const state = useDiscoverStore.getState();
-    setDraft({ selectedGenreId: state.selectedGenreId, sortOrder: state.sortOrder, selectedLanguage: state.selectedLanguage, animeOnly: state.animeOnly, selectedProviderIds: state.selectedProviderIds, monetization: state.monetization, recentReleases: state.recentReleases });
+    setDraft({ selectedGenreId: state.selectedGenreId, sortOrder: state.sortOrder, selectedLanguage: state.selectedLanguage, animeOnly: state.animeOnly, selectedProviderIds: state.selectedProviderIds, monetization: state.monetization, recentReleases: state.recentReleases, selectedRuntime: state.selectedRuntime });
     void fetchProviders(activeSegment);
   }, [visible, activeSegment, fetchProviders]);
   const genres = activeSegment === 'tv' ? TV_GENRES : MOVIE_GENRES;
@@ -128,6 +139,8 @@ export default function DiscoverFilterSheet({ activeSegment }: { activeSegment: 
             {draft.recentReleases && <Text style={[styles.note, { color: c.textSecondary }]}>{activeSegment === 'movie' ? 'Digital releases in the last 30 days.' : 'Series with episodes released in the last 30 days.'}</Text>}
             <Text style={labelStyle}>Sort by</Text>
             <View style={styles.pills}>{sortOptions.map((item) => <Pill key={item.key} label={item.label} selected={selectedSort === item.key} onPress={() => update({ sortOrder: item.key })} />)}</View>
+            <Text style={labelStyle}>{activeSegment === 'movie' ? 'Length' : 'Episode length'}</Text>
+            <View style={styles.pills}><Pill label="Any length" selected={draft.selectedRuntime === null} onPress={() => update({ selectedRuntime: null })} />{LENGTHS[activeSegment].map((item) => <Pill key={item.key} label={item.label} selected={draft.selectedRuntime === item.key} onPress={() => update({ selectedRuntime: item.key })} />)}</View>
             <Text style={labelStyle}>Genre</Text>
             <View style={styles.pills}><Pill label="Any genre" selected={draft.selectedGenreId === null} onPress={() => update({ selectedGenreId: null })} />{genres.map((genre) => <Pill key={genre.id} label={genre.name} selected={draft.selectedGenreId === genre.id} onPress={() => update({ selectedGenreId: draft.selectedGenreId === genre.id ? null : genre.id })} />)}</View>
             <Text style={labelStyle}>Language</Text>

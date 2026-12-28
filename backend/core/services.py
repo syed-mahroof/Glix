@@ -10,6 +10,7 @@ API key comfortably under rate limits regardless of user count.
 import logging
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
@@ -198,7 +199,11 @@ class TMDBService:
         show = tmdb.get_show_details(1396)
     """
 
-    def __init__(self, api_key: Optional[str] = None, timeout: int = 4):
+    # A background job's patience with TMDB's rate limit, per request.
+    RATE_LIMIT_WAITS = 2
+    RATE_LIMIT_MAX_WAIT_SECONDS = 10
+
+    def __init__(self, api_key: Optional[str] = None, timeout: int = 4, wait_on_rate_limit: bool = False):
         self.api_key = api_key or getattr(settings, "TMDB_API_KEY", None)
         if not self.api_key:
             logger.warning(
@@ -206,6 +211,9 @@ class TMDBService:
                 "serve from local cache and will raise on cache misses."
             )
         self.timeout = timeout
+        # Off for page requests: waiting would hold a web worker. The TV Time
+        # import turns it on, because it skips a title for good on an error.
+        self.rate_limit_waits = self.RATE_LIMIT_WAITS if wait_on_rate_limit else 0
         # Every view/task instantiates `TMDBService()` fresh per call (by
         # design — it's a thin, stateless-except-for-the-session wrapper).
         # Building a brand new `requests.Session` + `HTTPAdapter` each time
@@ -243,8 +251,10 @@ class TMDBService:
 
         url = f"{TMDB_BASE_URL}{path}"
         try:
-            response = self.session.get(url, params=query, timeout=self.timeout)
-            if response.status_code == 429:
+            for waits_left in range(self.rate_limit_waits, -1, -1):
+                response = self.session.get(url, params=query, timeout=self.timeout)
+                if response.status_code != 429:
+                    break
                 hint = response.headers.get("Retry-After", "")
                 retry_at = parse_http_date_safe(hint)
                 if retry_at is not None:
@@ -252,7 +262,9 @@ class TMDBService:
                 else:
                     retry_after = hint if re.fullmatch(r"[0-9]{1,10}", hint) else None
                 logger.warning("tmdb_429 endpoint=%s retry_after=%s", path, retry_after or "-")
-                raise TMDBRateLimitError("TMDB rate limit exceeded.", retry_after=retry_after)
+                if not waits_left:
+                    raise TMDBRateLimitError("TMDB rate limit exceeded.", retry_after=retry_after)
+                time.sleep(min(int(retry_after or 1), self.RATE_LIMIT_MAX_WAIT_SECONDS))
             response.raise_for_status()
             data = response.json()
             if use_cache and cache_key:
@@ -766,6 +778,8 @@ class TMDBService:
         watch_region: Optional[str] = None,
         monetization: str = "flatrate|free|ads",
         recent_releases: bool = False,
+        runtime_min: Optional[int] = None,
+        runtime_max: Optional[int] = None,
     ) -> dict[str, Any]:
         """
         GET /discover/tv — genre + sort browsing for the Discover Hub's
@@ -798,6 +812,10 @@ class TMDBService:
         if recent_releases:
             today = timezone.now().date()
             params.update({"air_date.gte": (today - timedelta(days=30)).isoformat(), "air_date.lte": today.isoformat()})
+        if runtime_min is not None:
+            params["with_runtime.gte"] = runtime_min
+        if runtime_max is not None:
+            params["with_runtime.lte"] = runtime_max
         genre_ids = [str(genre_id)] if genre_id else []
         if require_anime:
             genre_ids.append(str(ANIME_GENRE_ID))
@@ -848,6 +866,8 @@ class TMDBService:
         watch_region: Optional[str] = None,
         monetization: str = "flatrate|free|ads",
         recent_releases: bool = False,
+        runtime_min: Optional[int] = None,
+        runtime_max: Optional[int] = None,
     ) -> dict[str, Any]:
         """GET /discover/movie — movie counterpart to discover_tv(). Same
         `min_vote_count`/`original_language`/`require_anime` reasoning."""
@@ -858,6 +878,10 @@ class TMDBService:
             # Type 4 is digital. Regional release dates can differ from the
             # original theatrical date and must use release_date, not year.
             params.update({"region": watch_region, "with_release_type": "4", "release_date.gte": (today - timedelta(days=30)).isoformat(), "release_date.lte": today.isoformat()})
+        if runtime_min is not None:
+            params["with_runtime.gte"] = runtime_min
+        if runtime_max is not None:
+            params["with_runtime.lte"] = runtime_max
         genre_ids = [str(genre_id)] if genre_id else []
         if require_anime:
             genre_ids.append(str(ANIME_GENRE_ID))

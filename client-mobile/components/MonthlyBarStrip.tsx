@@ -19,7 +19,8 @@ export default function MonthlyBarStrip({ data, year, initialMonth }: { data: Mo
   const counts = MONTHS.map((_, index) => data.find((entry) => entry.month === index + 1)?.count ?? 0);
   const peak = Math.max(...counts);
   const total = counts.reduce((sum, count) => sum + count, 0);
-  const average = Math.round(total / MONTHS.length * 10) / 10;
+  // Over the months so far: the year is still running.
+  const average = Math.round(total / initialMonth * 10) / 10;
 
   return (
     <View style={styles.section}>

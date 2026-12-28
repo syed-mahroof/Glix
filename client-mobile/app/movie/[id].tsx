@@ -52,6 +52,7 @@ import TitlePeekPressable from '../../components/TitlePeekPressable';
 import { ProviderBadge } from '../../components/ProviderBadge';
 import RatingReviewCard from '../../components/RatingReviewCard';
 import Snackbar from '../../components/Snackbar';
+import TitleShade, { titleInk } from '../../components/TitleShade';
 import TrailerButton from '../../components/TrailerButton';
 import { useDiscoverStore } from '../../store/discoverStore';
 import { api } from '../../lib/api';
@@ -425,6 +426,8 @@ export default function MovieDetailScreen() {
   }
 
   const d = displayMovie!;
+  /** Colours for the words that lie on the artwork. */
+  const ink = titleInk(theme, d.backdrop_path);
   // Read from the string: `new Date('YYYY-01-01')` is the previous year west of UTC.
   const year = d.release_date ? Number(d.release_date.slice(0, 4)) : null;
   // Only locks the WATCH direction once already tracked — adding an
@@ -562,27 +565,28 @@ export default function MovieDetailScreen() {
 
         {/* ── Hero metadata row ──────────────────────────────────────── */}
         <View style={styles.heroRow}>
+          <TitleShade path={d.backdrop_path} start={36} />
           {/* Poster lifts into place on open (see show/[id].tsx). */}
           <Animated.View entering={POSTER_ENTER}>
             <EditablePoster kind="movie" id={tmdbId} original={d.poster_path ?? null}
               saved={isInWatchlist} style={styles.poster} />
           </Animated.View>
           <View style={styles.heroMeta}>
-            <Text style={[styles.movieTitle, { color: c.textPrimary }]} numberOfLines={3}>{d.title}</Text>
+            <Text style={[styles.movieTitle, { color: ink.textPrimary }]} numberOfLines={3}>{d.title}</Text>
             <View style={styles.metaRow}>
-              <Star color={c.accentInk} size={13} fill={c.accentInk} />
-              <Text style={[styles.metaText, { color: c.textSecondary }]}>{d.vote_average.toFixed(1)}</Text>
+              <Star color={ink.accentInk} size={13} fill={ink.accentInk} />
+              <Text style={[styles.metaText, { color: ink.textSecondary }]}>{d.vote_average.toFixed(1)}</Text>
               {year && (
                 <>
-                  <Text style={[styles.metaDot, { color: c.textTertiary }]}>·</Text>
-                  <Text style={[styles.metaText, { color: c.textSecondary }]}>{year}</Text>
+                  <Text style={[styles.metaDot, { color: ink.textTertiary }]}>·</Text>
+                  <Text style={[styles.metaText, { color: ink.textSecondary }]}>{year}</Text>
                 </>
               )}
               {d.runtime_minutes > 0 && (
                 <>
-                  <Text style={[styles.metaDot, { color: c.textTertiary }]}>·</Text>
-                  <Clock color={c.textSecondary} size={12} />
-                  <Text style={[styles.metaText, { color: c.textSecondary }]}>{formatRuntime(d.runtime_minutes)}</Text>
+                  <Text style={[styles.metaDot, { color: ink.textTertiary }]}>·</Text>
+                  <Clock color={ink.textSecondary} size={12} />
+                  <Text style={[styles.metaText, { color: ink.textSecondary }]}>{formatRuntime(d.runtime_minutes)}</Text>
                 </>
               )}
             </View>
@@ -603,7 +607,7 @@ export default function MovieDetailScreen() {
               <PressableScale
                 style={[
                   styles.watchBtn,
-                  { backgroundColor: c.accentDim, borderColor: c.accentInk },
+                  { backgroundColor: ink.accentDim, borderColor: ink.accentInk },
                   isWatched && { backgroundColor: c.accentFill, borderColor: c.accentFill },
                   lockedUnreleased && styles.watchBtnDisabled,
                 ]}
@@ -611,13 +615,13 @@ export default function MovieDetailScreen() {
                 disabled={isTogglingWatch || isAddingToWatchlist || lockedUnreleased}
               >
                 {isTogglingWatch || isAddingToWatchlist ? (
-                  <ActivityIndicator color={isWatched ? c.onAccent : c.accentInk} size="small" />
+                  <ActivityIndicator color={isWatched ? c.onAccent : ink.accentInk} size="small" />
                 ) : isWatched ? (
                   <CheckCircle color={c.onAccent} size={15} strokeWidth={2.5} />
                 ) : (
-                  <BookmarkPlus color={c.accentInk} size={15} strokeWidth={2.5} />
+                  <BookmarkPlus color={ink.accentInk} size={15} strokeWidth={2.5} />
                 )}
-                <Text style={[styles.watchBtnText, { color: c.accentInk }, isWatched && { color: c.onAccent }]}>
+                <Text style={[styles.watchBtnText, { color: ink.accentInk }, isWatched && { color: c.onAccent }]}>
                   {!isInWatchlist
                     ? 'Add to Watchlist'
                     : isWatched

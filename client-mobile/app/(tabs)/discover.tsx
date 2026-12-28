@@ -21,16 +21,11 @@ import {
   Text,
   TextInput,
   View,
-  ViewStyle,
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
-  AnimatedStyle,
-  Extrapolation,
   FadeIn,
   FadeOut,
-  interpolate,
-  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -38,7 +33,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 
-import DiscoverFilterSheet, { ACCESS, SORTS } from '../../components/DiscoverFilterSheet';
+import DiscoverFilterSheet, { ACCESS, LENGTHS, SORTS } from '../../components/DiscoverFilterSheet';
 import GenreGrid from '../../components/GenreGrid';
 import GlassBlur from '../../components/GlassBlur';
 import GlassSurface from '../../components/GlassSurface';
@@ -310,6 +305,7 @@ function ActiveFilterChips({ segment }: { segment: ActiveSegment }) {
   const animeOnly = useDiscoverStore((s) => s.animeOnly);
   const monetization = useDiscoverStore((s) => s.monetization);
   const recent = useDiscoverStore((s) => s.recentReleases);
+  const runtime = useDiscoverStore((s) => s.selectedRuntime);
   const { applyFilters, resetFilters } = useDiscoverStore.getState();
   const genre = (segment === 'movie' ? MOVIE_GENRES : TV_GENRES).find((item) => item.id === selectedGenreId);
   const chips: { key: string; label: string; reset: Partial<DiscoverFilters> }[] = [];
@@ -317,6 +313,7 @@ function ActiveFilterChips({ segment }: { segment: ActiveSegment }) {
   if (language) chips.push({ key: 'language', label: languageDisplayName(language), reset: { selectedLanguage: null } });
   if (animeOnly) chips.push({ key: 'anime', label: 'Anime', reset: { animeOnly: false } });
   if (recent) chips.push({ key: 'recent', label: 'New releases', reset: { recentReleases: false } });
+  if (runtime) chips.push({ key: 'length', label: LENGTHS[segment].find((item) => item.key === runtime)?.label ?? 'Length', reset: { selectedRuntime: null } });
   for (const id of selectedProviderIds) {
     chips.push({ key: `provider-${id}`, label: providers.find((provider) => provider.provider_id === id)?.provider_name ?? `Platform ${id}`,
       reset: { selectedProviderIds: selectedProviderIds.filter((current) => current !== id) } });
@@ -374,7 +371,6 @@ function FilterResultCard({ item }: { item: DiscoverMediaItem }) {
 // re-render on every keystroke, that's what shows the typed text.
 
 interface DiscoverSearchHeaderProps {
-  headerBlurStyle: AnimatedStyle<ViewStyle>;
   inputRef: React.RefObject<TextInput | null>;
   isSearchActive: boolean;
   searchQuery: string;
@@ -415,7 +411,6 @@ function SearchControlGlass({ tint, fill }: { tint: 'dark' | 'light'; fill: stri
 }
 
 function DiscoverSearchHeader({
-  headerBlurStyle,
   topInset,
   onHeightChange,
   inputRef,
@@ -442,18 +437,8 @@ function DiscoverSearchHeader({
       pointerEvents="box-none"
       onLayout={(e) => onHeightChange(e.nativeEvent.layout.height)}
     >
-      {/* Blur background (fades in on scroll), dark theme only. In light its
-          fill is 88% paper, which read as an opaque white strip across the
-          top once you scrolled (2026-12-01). Light keeps just the pills
-          below, each with its own glass (blur + heroGlassFill). */}
-      {theme.name === 'dark' && (
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, headerBlurStyle]}>
-          <GlassBlur intensity={80} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill }]} />
-          <View style={[styles.headerBorder, { backgroundColor: c.hairline }]} />
-        </Animated.View>
-      )}
-
+      {/* No strip behind the header: scrolled content shows between the
+          controls, and each one carries its own glass (blur + heroGlassFill). */}
       {/* Full-bleed hero (Discover redesign): this header floats at the
           screen's top edge, `position: 'absolute'`, with the hero rendering
           full-bleed behind it (see DiscoverScreen's `scrollContent`, which no
@@ -587,7 +572,6 @@ interface DiscoverFeedBodyProps {
   isWakingBackend: boolean;
   isRefreshing: boolean;
   onRefresh: () => void;
-  scrollHandler: ReturnType<typeof useAnimatedScrollHandler>;
   onSelectGenre: (genreId: number) => void;
   onRetry: () => void;
   /** Measured height of the floating header (see DiscoverScreen's
@@ -614,7 +598,6 @@ function DiscoverFeedBodyComponent({
   isWakingBackend,
   isRefreshing,
   onRefresh,
-  scrollHandler,
   onSelectGenre,
   onRetry,
   headerHeight,
@@ -684,10 +667,8 @@ function DiscoverFeedBodyComponent({
 
   return (
     <>
-    <Animated.ScrollView
+    <ScrollView
       showsVerticalScrollIndicator={false}
-      onScroll={scrollHandler}
-      scrollEventThrottle={16}
       contentContainerStyle={styles.scrollContent}
       refreshControl={
         <RefreshControl
@@ -759,7 +740,7 @@ function DiscoverFeedBodyComponent({
         {/* Genre Grid */}
         <GenreGrid activeSegment={activeSegment} onSelectGenre={onSelectGenre} />
       </View>
-    </Animated.ScrollView>
+    </ScrollView>
     {selection && (
       <DiscoverPosterPeek selection={selection} metadata={titleMetadata(selection.item)} onClose={() => setSelection(null)} />
     )}
@@ -851,8 +832,6 @@ export default function DiscoverScreen() {
   // Debounce the search query — hit API 400ms after user stops typing
   const debouncedQuery = useDebounce(searchQuery, 400);
 
-  const scrollY = useSharedValue(0);
-
   // ── Effects ────────────────────────────────────────────────────────────────
 
   // Initial feed, releases and genre covers for whichever segment is
@@ -926,18 +905,6 @@ export default function DiscoverScreen() {
     void fetchForYou(activeSegment, { watchVersion, force: true });
   }, [activeSegment, fetchForYou, watchVersion]);
 
-  // ── Animated styles ────────────────────────────────────────────────────────
-
-  const scrollHandler = useAnimatedScrollHandler({
-    onScroll: (e) => {
-      scrollY.value = e.contentOffset.y;
-    },
-  });
-
-  const headerBlurStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(scrollY.value, [0, 80], [0, 1], Extrapolation.CLAMP),
-  }));
-
   // ── Render: data ────────────────────────────────────────────────────────────
 
   const currentFeed = feedData[activeSegment];
@@ -958,7 +925,6 @@ export default function DiscoverScreen() {
     <View style={[styles.container, { backgroundColor: c.bg }]}>
       {/* ── Sticky Header ─────────────────────────────────────────────────── */}
       <DiscoverSearchHeader
-        headerBlurStyle={headerBlurStyle}
         inputRef={inputRef}
         isSearchActive={isSearchActive}
         searchQuery={searchQuery}
@@ -1081,7 +1047,6 @@ export default function DiscoverScreen() {
           isWakingBackend={isWakingBackend}
           isRefreshing={isRefreshing}
           onRefresh={handleRefresh}
-          scrollHandler={scrollHandler}
           onSelectGenre={setSelectedGenreId}
           onRetry={handleRetryFeed}
           headerHeight={headerHeight}
@@ -1134,13 +1099,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 10,
-  },
-  headerBorder: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: StyleSheet.hairlineWidth,
   },
   searchRow: {
     flexDirection: 'row',

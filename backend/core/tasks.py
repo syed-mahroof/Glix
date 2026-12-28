@@ -52,7 +52,6 @@ from core.badge_constants import (
     BADGE_MOVIE_LOVER,
     BADGE_SCI_FI_GURU,
     BADGE_SERIES_ADDICT,
-    BADGE_TIME_TITAN,
     BADGE_THOUSAND_EPISODES,
     BADGE_WEEKLY_STREAK_4,
     BINGE_MASTER_THRESHOLD,
@@ -62,12 +61,12 @@ from core.badge_constants import (
     GENRE_COLLECTOR_THRESHOLD,
     GENRE_FAN_THRESHOLD,
     HORROR_GENRES,
+    HOUR_BADGES,
     HUNDRED_CLUB_THRESHOLD,
     HUNDRED_SHOWS_THRESHOLD,
     MOVIE_LOVER_THRESHOLD,
     SCI_FI_GENRES,
     SERIES_ADDICT_THRESHOLD,
-    TIME_TITAN_MINUTES,
     THOUSAND_EPISODES_THRESHOLD,
 )
 from core.models import (
@@ -550,11 +549,9 @@ def recalculate_user_badges(user_id: int):
         newly_earned.append(BADGE_THOUSAND_EPISODES)
 
     # ── Time ──────────────────────────────────────────────────────────
-    if (
-        profile.total_time_watched >= TIME_TITAN_MINUTES
-        and BADGE_TIME_TITAN not in profile.earned_badges
-    ):
-        newly_earned.append(BADGE_TIME_TITAN)
+    for badge, minutes in HOUR_BADGES:
+        if profile.total_time_watched >= minutes and badge not in profile.earned_badges:
+            newly_earned.append(badge)
 
     # ── Binge / series ───────────────────────────────────────────────
     per_show_counts = (
@@ -1063,7 +1060,7 @@ def run_tvtime_import(self, job_id: str):
         job.status = ImportJob.Status.RUNNING
         job.save(update_fields=["status", "updated_at"])
 
-    tmdb = TMDBService()
+    tmdb = TMDBService(wait_on_rate_limit=True)
     user = job.user
     errors = list(job.errors)
     episodes_marked = job.episodes_marked

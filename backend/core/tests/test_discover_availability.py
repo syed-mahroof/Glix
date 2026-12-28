@@ -111,3 +111,34 @@ def test_detail_availability_merges_access_types_without_duplicate_platforms():
 @pytest.mark.parametrize("name", ["discover-providers", "discover-releases"])
 def test_availability_endpoints_require_authentication(name):
     assert APIClient().get(reverse(name)).status_code == 401
+
+
+@pytest.mark.parametrize("media_type", ["tv", "movie"])
+def test_length_filter_reaches_tmdb_in_minutes(client, media_type):
+    with patch.object(TMDBService, "_request", return_value={"results": []}) as request:
+        response = client.get(reverse("discover-filter"), {"type": media_type, "runtime_min": "90", "runtime_max": "120", "genre": "35"})
+    assert response.status_code == 200
+    # Trending cannot filter by length, so the default sort goes to /discover.
+    assert request.call_args.args[0] == f"/discover/{media_type}"
+    params = request.call_args.kwargs["params"]
+    assert params["with_runtime.gte"] == 90
+    assert params["with_runtime.lte"] == 120
+    assert params["with_genres"] == "35"
+    assert "with_watch_providers" not in params
+
+
+def test_length_filter_can_be_open_ended(client):
+    with patch.object(TMDBService, "_request", return_value={"results": []}) as request:
+        client.get(reverse("discover-filter"), {"type": "movie", "runtime_min": "151"})
+    params = request.call_args.kwargs["params"]
+    assert params["with_runtime.gte"] == 151
+    assert "with_runtime.lte" not in params
+
+
+@pytest.mark.parametrize("values", [{"runtime_min": "abc"}, {"runtime_max": "-5"}, {"runtime_min": "99999"}])
+def test_invalid_length_is_rejected_before_upstream_calls(client, values):
+    with patch("core.views.TMDBService") as service:
+        service.return_value.get_trending.return_value = {"results": []}
+        response = client.get(reverse("discover-filter"), values)
+    assert response.status_code == 400
+    service.return_value.get_trending.assert_not_called()

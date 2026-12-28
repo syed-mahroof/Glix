@@ -39,6 +39,9 @@ class DiscoverAvailabilitySerializer(serializers.Serializer):
     region = serializers.RegexField(r"^[A-Z]{2}$", default="IN")
     providers = serializers.RegexField(r"^\d+(,\d+)*$", required=False, allow_blank=True, max_length=64)
     monetization = serializers.ChoiceField(choices=("flatrate|free|ads", "flatrate", "free|ads", "rent|buy", "flatrate|free|ads|rent|buy"), default="flatrate|free|ads")
+    # Length in minutes (for shows, of one episode); either end may be left out.
+    runtime_min = serializers.IntegerField(min_value=0, max_value=1000, required=False)
+    runtime_max = serializers.IntegerField(min_value=0, max_value=1000, required=False)
 
     def validate_providers(self, value):
         ids = tuple(sorted({int(part) for part in value.split(",")})) if value else ()
@@ -330,9 +333,10 @@ class WatchlistSerializer(serializers.ModelSerializer):
         # Annotated by WatchlistView; null if the user has watched nothing
         # for this show yet. Used by the Shows Hub for recency-aware pill
         # sorting (stalest-first for "Haven't Watched For A While").
-        annotated = getattr(obj, "last_watched_at", None)
-        if annotated is not None:
-            return annotated
+        # hasattr, not "is not None": None is the answer for a never-started
+        # show, and asking again cost two queries for every one of them.
+        if hasattr(obj, "last_watched_at"):
+            return obj.last_watched_at
         latest = (
             WatchState.objects.filter(user=obj.user, episode__show=obj.show)
             .order_by("-watched_at")

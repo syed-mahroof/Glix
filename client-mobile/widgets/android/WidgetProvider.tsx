@@ -2,6 +2,8 @@ import React from 'react';
 import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
 import { WatchlistWidget } from './WatchlistWidget';
 import { UpcomingWidget } from './UpcomingWidget';
+import { movieWidgetTask } from './movieWidgetTask';
+import { themed } from './theme';
 import { api } from '../../lib/api';
 import { buildWidgetPayload } from '../../lib/widgetPayload';
 import type { WidgetPayload } from '../../lib/widgetPayload';
@@ -93,6 +95,8 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
     // each row's own OPEN_URI/OPEN_APP clickAction, so re-rendering on it
     // would just cost a headless JS round trip for no visual change.
     if (props.widgetAction === 'WIDGET_DELETED' || props.widgetAction === 'WIDGET_CLICK') return;
+    // Its own data, request and drawing: nothing below runs for it.
+    if (props.widgetInfo.widgetName === 'MovieWatchlistWidget') return await movieWidgetTask(props);
 
     // Periodic tick (WIDGET_UPDATE, driven by app.json's updatePeriodMillis)
     // and a freshly-added widget are both worth a network round trip — this
@@ -113,7 +117,7 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
     // showing its old, wrongly-sized layout or nothing at all.
     const render = (data: WidgetPayload | null) => {
       if (widgetName === 'WatchlistWidget') props.renderWidget(<WatchlistWidget data={data} />);
-      if (widgetName === 'UpcomingWidget') props.renderWidget(<UpcomingWidget data={data} />);
+      if (widgetName === 'UpcomingWidget') props.renderWidget(themed(data?.upcoming.length ?? 0, (palette) => <UpcomingWidget data={data} palette={palette} width={props.widgetInfo.width} />));
     };
     // Resize always draws immediately from storage. Scheduled updates paint
     // cached content before attempting a potentially cold backend request.

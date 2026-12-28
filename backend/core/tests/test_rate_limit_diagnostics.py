@@ -7,7 +7,7 @@ from django.core.cache import cache
 from rest_framework.exceptions import Throttled
 
 from core.search_views import UniversalSearchView
-from core.services import TMDBService
+from core.services import TMDBRateLimitError, TMDBService
 
 
 def test_glix_throttle_logs_request_id_and_route_without_the_query(client, monkeypatch, caplog):
@@ -93,3 +93,43 @@ def test_other_tmdb_endpoints_preserve_the_rate_limit(client, monkeypatch, setti
     assert response["X-Glix-Rate-Limit-Source"] == "tmdb"
     assert response["Retry-After"] == "15"
     assert response["X-Glix-Request-Id"] == "render-rate-limit-test"
+
+
+def _tmdb_answers(monkeypatch, settings, *status_and_wait):
+    """TMDB sends these answers in order; returns (slept seconds, get mock)."""
+    settings.TMDB_API_KEY = "test-only"
+    answers = []
+    for status, wait in status_and_wait:
+        answer = requests.Response()
+        answer.status_code = status
+        answer._content = b'{"ok": true}'
+        if wait is not None:
+            answer.headers["Retry-After"] = wait
+        answers.append(answer)
+    get = Mock(side_effect=answers)
+    monkeypatch.setattr(requests.Session, "get", get)
+    slept = []
+    monkeypatch.setattr("time.sleep", slept.append)
+    return slept, get
+
+
+def test_the_import_waits_out_a_short_tmdb_limit(monkeypatch, settings):
+    slept, _ = _tmdb_answers(monkeypatch, settings, (429, "3"), (429, None), (200, None))
+    assert TMDBService(wait_on_rate_limit=True)._request("/tv/1") == {"ok": True}
+    assert slept == [3, 1]
+
+
+def test_the_import_gives_up_after_two_capped_waits(monkeypatch, settings):
+    slept, get = _tmdb_answers(monkeypatch, settings, (429, "75"), (429, "75"), (429, "75"))
+    with pytest.raises(TMDBRateLimitError):
+        TMDBService(wait_on_rate_limit=True)._request("/tv/1")
+    assert slept == [10, 10]
+    assert get.call_count == 3
+
+
+def test_a_page_request_never_waits_for_tmdb(monkeypatch, settings):
+    slept, get = _tmdb_answers(monkeypatch, settings, (429, "3"))
+    with pytest.raises(TMDBRateLimitError):
+        TMDBService()._request("/tv/1")
+    assert slept == []
+    assert get.call_count == 1

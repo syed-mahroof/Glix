@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { api } from '../lib/api';
 import { extractErrorMessage } from '../lib/errors';
@@ -100,19 +100,20 @@ export default function ProfileCoverPicker({ value, onChange }: {
           <Text style={{ color: c.textSecondary }}>{error} Tap to retry.</Text>
         </PressableScale> : shownTitles.length === 0 ?
           <Text style={{ color: c.textSecondary }}>{source === 'Search' && query.trim().length < 2 ? 'Enter a title to find its artwork.' : 'No titles found.'}</Text> :
-          <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-            {shownTitles.map(item => {
+          // A list, not a ScrollView: "My library" can hold hundreds of titles.
+          <FlatList horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}
+            data={shownTitles} extraData={title} keyExtractor={item => `${item.media_type}:${item.tmdb_id}`}
+            renderItem={({ item }) => {
               const selected = !!title && title.tmdb_id === item.tmdb_id && title.media_type === item.media_type;
               const image = item.backdrop_path ?? item.poster_path;
-              return <PressableScale key={`${item.media_type}:${item.tmdb_id}`} accessibilityRole="button"
+              return <PressableScale accessibilityRole="button"
                 accessibilityLabel={item.title} accessibilityState={{ selected }} style={{ width: 103 }}
                 onPress={() => { setTitle(item); if (item.backdrop_path) onChange({ ...value, cover: item.backdrop_path, crop: 50 }); }}>
                 <Image source={image ? cdn + image : undefined} contentFit="cover" style={[styles.thumbnail,
                   { backgroundColor: c.glassFill, borderColor: selected ? c.accentFill : c.hairline }]} />
                 <Text numberOfLines={2} style={{ color: c.textPrimary, fontSize: 11, marginTop: 4 }}>{item.title}</Text>
               </PressableScale>;
-            })}
-          </ScrollView>}
+            }} />}
       {title && <Text style={{ color: c.textPrimary, fontWeight: '700' }}>{title.title}</Text>}
       {loadingArt && <ActivityIndicator accessibilityLabel="Loading backdrops" color={c.accentInk} />}
       {!!artError && <Text style={{ color: c.textSecondary }}>{artError}</Text>}

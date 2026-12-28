@@ -22,7 +22,7 @@ it.each([140, 400])('renders saved content at height %i without opening the app 
   const task = props('WIDGET_RESIZED', height);
   await widgetTaskHandler(task);
   expect(task.renderWidget).toHaveBeenCalledTimes(1);
-  expect((task.renderWidget as jest.Mock).mock.calls[0][0].props.data).toEqual(payload);
+  expect((task.renderWidget as jest.Mock).mock.calls[0][0].dark.props.data).toEqual(payload);
   expect(api.get).not.toHaveBeenCalled();
 });
 
@@ -45,7 +45,7 @@ it('does not restore private content when logout occurs during a refresh', async
   const task = props('WIDGET_UPDATE', 140);
   await widgetTaskHandler(task);
   expect(writeWidgetSnapshot).not.toHaveBeenCalled();
-  expect((task.renderWidget as jest.Mock).mock.calls.at(-1)[0].props.data.loggedOut).toBe(true);
+  expect((task.renderWidget as jest.Mock).mock.calls.at(-1)[0].dark.props.data.loggedOut).toBe(true);
 });
 
 it('falls back to a chunked (oversized) persisted store when no snapshot exists', async () => {
@@ -56,5 +56,5 @@ it('falls back to a chunked (oversized) persisted store when no snapshot exists'
   await writePersisted('watchtracker-store', JSON.stringify({ state, version: 1 }));
   const task = props('WIDGET_RESIZED', 140);
   await widgetTaskHandler(task);
-  expect((task.renderWidget as jest.Mock).mock.calls[0][0].props.data).toBeTruthy();
+  expect((task.renderWidget as jest.Mock).mock.calls[0][0].dark.props.data).toBeTruthy();
 });

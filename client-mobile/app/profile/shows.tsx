@@ -59,6 +59,7 @@ export default function ProfileShowsScreen() {
       filtersOn={filtersOn}
       items={items}
       shelves={shelves}
+      blank={!watchlist.to_watch.results.length && !watchlist.up_to_date.results.length && !watchlist.archived.results.length}
       renderRow={(entry) => <LibraryShowRow entry={entry} />}
       renderCard={(entry) => <ShelfShow entry={entry} />}
       empty={{

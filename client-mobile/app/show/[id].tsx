@@ -46,6 +46,7 @@ import LastTime from '../../components/LastTime';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
 import TitlePeekPressable from '../../components/TitlePeekPressable';
+import TitleShade, { titleInk } from '../../components/TitleShade';
 import TrailerButton from '../../components/TrailerButton';
 import { ProgressRing } from '../../components/ProgressRing';
 import { ProviderBadge } from '../../components/ProviderBadge';
@@ -464,6 +465,9 @@ export default function ShowDetailScreen() {
     }
   );
 
+  /** Colours for the words that lie on the artwork. */
+  const ink = titleInk(theme, displayShow?.backdrop_path);
+
   if (isLoadingShow && !displayShow) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]}>
@@ -619,26 +623,27 @@ export default function ShowDetailScreen() {
         <ArtworkWash path={displayShow?.backdrop_path} artHeight={BACKDROP_HEIGHT} washHeight={340} />
 
         <View style={styles.heroRow}>
+          <TitleShade path={displayShow?.backdrop_path} start={24} />
           <Animated.View entering={POSTER_ENTER}>
             <EditablePoster kind="show" id={tmdbId} original={displayShow?.poster_path ?? null}
               saved={!!watchlistEntry} style={styles.poster} />
           </Animated.View>
           <View style={styles.heroTextColumn}>
-            <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={3}>
+            <Text style={[styles.title, { color: ink.textPrimary }]} numberOfLines={3}>
               {displayShow?.title}
             </Text>
             <View style={styles.metaRow}>
-              <Star color={c.accentInk} size={13} fill={c.accentInk} />
-              <Text style={[styles.metaText, { color: c.textSecondary }]}>{displayShow?.vote_average?.toFixed(1) || '0.0'}</Text>
+              <Star color={ink.accentInk} size={13} fill={ink.accentInk} />
+              <Text style={[styles.metaText, { color: ink.textSecondary }]}>{displayShow?.vote_average?.toFixed(1) || '0.0'}</Text>
               {displayShow?.status && displayShow.status !== ('UNKNOWN' as any) && (
                 <>
-                  <Text style={[styles.metaDot, { color: c.textTertiary }]}>·</Text>
-                  <Text style={[styles.metaText, { color: c.textSecondary }]}>{STATUS_LABEL[displayShow.status]}</Text>
+                  <Text style={[styles.metaDot, { color: ink.textTertiary }]}>·</Text>
+                  <Text style={[styles.metaText, { color: ink.textSecondary }]}>{STATUS_LABEL[displayShow.status]}</Text>
                 </>
               )}
             </View>
             {displayShow?.first_air_date ? (
-              <Text style={[styles.metaText, { color: c.textSecondary }]}>{displayShow.first_air_date.slice(0, 4)}</Text>
+              <Text style={[styles.metaText, { color: ink.textSecondary }]}>{displayShow.first_air_date.slice(0, 4)}</Text>
             ) : null}
 
             {!Number.isNaN(tmdbId) && (
@@ -646,7 +651,7 @@ export default function ShowDetailScreen() {
                 <PressableScale
                   style={[
                     styles.addBtn,
-                    { backgroundColor: c.accentDim, borderColor: c.accentInk },
+                    { backgroundColor: ink.accentDim, borderColor: ink.accentInk },
                     watchlistEntry && { backgroundColor: c.accentFill, borderColor: c.accentFill },
                   ]}
                   onPress={handleAddToWatchlist}
@@ -657,9 +662,9 @@ export default function ShowDetailScreen() {
                   {watchlistEntry ? (
                     <CheckCircle color={c.onAccent} size={15} strokeWidth={2.5} />
                   ) : (
-                    <Plus color={c.accentInk} size={15} strokeWidth={2.5} />
+                    <Plus color={ink.accentInk} size={15} strokeWidth={2.5} />
                   )}
-                  <Text style={[styles.addBtnText, { color: c.accentInk }, watchlistEntry && { color: c.onAccent }]}>
+                  <Text style={[styles.addBtnText, { color: ink.accentInk }, watchlistEntry && { color: c.onAccent }]}>
                     {watchlistEntry ? 'In Watchlist' : 'Add to Watchlist'}
                   </Text>
                 </PressableScale>

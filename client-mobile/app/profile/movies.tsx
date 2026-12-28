@@ -64,6 +64,7 @@ export default function ProfileMoviesScreen() {
       filtersOn={filtersOn}
       items={items}
       shelves={shelves}
+      blank={!movieWatchlist.watch_next.length && !movieWatchlist.watched.length}
       renderRow={(item) => <LibraryMovieRow item={item} onWatched={toggle} />}
       renderCard={(item) => <ShelfMovie item={item} onToggle={toggle} />}
       empty={{

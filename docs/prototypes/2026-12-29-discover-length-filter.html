@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Discover: filter by length</title>
+<style>
+.dark{--bg:#000;--el:#0A0A0A;--fill:rgba(30,30,30,.65);--line:rgba(255,255,255,.12);--t:#fff;--t2:rgba(255,255,255,.75);--ink:#E4FA1A;--dim:rgba(228,250,26,.14)}
+.light{--bg:#EDEEEA;--el:#FBFBF8;--fill:rgba(251,251,248,.88);--line:rgba(17,19,8,.1);--t:#111308;--t2:rgba(17,19,8,.72);--ink:#434F08;--dim:rgba(150,175,0,.16)}
+*{box-sizing:border-box;margin:0}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
+body{background:#d9dad5;color:#111308;font:15px/1.45 "Segoe UI",system-ui,sans-serif;padding:20px}
+h1{font-size:22px;letter-spacing:-.4px}.lead{color:#4b4d42;max-width:64ch;margin:4px 0 12px}
+.theme{min-height:44px;padding:0 16px;border-radius:12px;background:#111308;color:#fff;font-weight:600;margin-bottom:18px}
+.row{display:flex;flex-wrap:wrap;gap:28px}figure{width:360px}figcaption{font-weight:700;margin-bottom:8px}
+.ph{width:360px;height:740px;border-radius:26px;overflow:hidden;background:var(--bg);color:var(--t);position:relative;box-shadow:0 8px 26px rgba(0,0,0,.25)}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.6)}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:40px;background:var(--el);border-radius:24px 24px 0 0;display:flex;flex-direction:column}
+.handle{width:40px;height:4px;border-radius:2px;background:var(--line);margin:12px auto 0}
+.head{display:flex;align-items:center;padding:8px 20px;font-size:20px;font-weight:700}.head b{flex:1}.head button{width:48px;height:48px;font-size:20px}
+.body{flex:1;overflow:auto;padding:0 20px 24px;scrollbar-width:none}
+.lab{font-size:13px;font-weight:700;color:var(--t2);margin:24px 0 12px}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{min-height:48px;padding:12px 16px;border-radius:24px;border:1px solid var(--line);background:var(--fill);font-size:14px;font-weight:600}
+.pill[aria-pressed=true]{background:#E4FA1A;border-color:#E4FA1A;color:#14170A}
+.opt{display:flex;align-items:center;min-height:56px;padding:12px;border-bottom:1px solid var(--line);font-size:15px}.opt span{margin-left:auto;color:var(--t2)}
+.foot{display:flex;gap:16px;padding:12px 20px;border-top:1px solid var(--line)}
+.reset{min-height:48px;padding:0 12px;font-weight:600;color:var(--t2)}.apply{flex:1;min-height:48px;border-radius:16px;background:#E4FA1A;color:#14170A;font-weight:700;font-size:16px}
+.res{padding:20px}.res h2{font-size:18px;flex:1}.top{display:flex;align-items:center;margin:14px 0 6px}.clear{min-height:44px;color:var(--ink);font-weight:600;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{min-height:44px;padding:0 14px;border-radius:14px;background:var(--dim);border:1px solid var(--line);font-size:13px;font-weight:600}.chip i{font-style:normal;color:var(--ink);margin-left:6px}
+.none{color:var(--t2);font-size:14px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:18px}
+.grid img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:14px;display:block}.grid b{display:block;font-size:14px;margin-top:6px;line-height:1.3}
+</style></head><body>
+<h1>Discover: filter by length</h1>
+<p class="lead">Tap the length buttons, then "Show matches". The third screen shows the filter as it looks on the Discover page.</p>
+<button class="theme" id="th">Show light theme</button>
+<div class="row dark" id="r">
+<figure><figcaption>Filter sheet, Movies</figcaption><div class="ph"><div class="scrim"></div><div class="sheet" data-s="movie"></div></div></figure>
+<figure><figcaption>Filter sheet, Shows</figcaption><div class="ph"><div class="scrim"></div><div class="sheet" data-s="tv"></div></div></figure>
+<figure><figcaption>Discover, after "Show matches"</figcaption><div class="ph"><div class="res" id="res"></div></div></figure>
+</div>
+<script>
+const S={movie:{label:'Length',len:['Any length','Under 1h 30m','1h 30m – 2h','2h – 2h 30m','Over 2h 30m'],genres:['Any genre','Action','Adventure','Animation','Comedy','Crime','Drama','Family'],v:'2h – 2h 30m',sort:'Popular'},
+tv:{label:'Episode length',len:['Any length','Under 30m','30 – 45m','45m – 1h','Over 1h'],genres:['Any genre','Action & Adventure','Animation','Comedy','Crime','Drama','Family'],v:'Any length',sort:'Trending'}};
+const P='https://image.tmdb.org/t/p/w342',ART=[['Oppenheimer','/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg','Over 2h 30m'],['Dune: Part Two','/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg','Over 2h 30m'],['Deadpool & Wolverine','/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg','2h – 2h 30m']];
+let shown='movie',app={movie:'2h – 2h 30m',tv:'Any length'};
+const pill=(t,on,a='')=>`<button class="pill" aria-pressed="${on}" ${a}>${t}</button>`;
+function sheet(k,keep){const s=S[k],el=document.querySelector(`[data-s=${k}]`),y=el.querySelector('.body')?.scrollTop;
+ const any=s.v=='Any length';if(!any&&s.sort=='Trending')s.sort='Popular';
+ const sorts=[...(any?['Trending']:[]),'Popular','Top Rated','Critically Acclaimed'];
+ el.innerHTML=`<div class="handle"></div><div class="head"><b>Find your next watch</b><button aria-label="Close">✕</button></div><div class="body">
+ <div class="lab">Where to watch</div><div class="opt">India<span>›</span></div><div class="opt">Select platforms<span>›</span></div><div class="opt">Access<span>Streaming ›</span></div>
+ <div class="lab">Release window</div><div class="pills">${pill('Any time',true)}${pill('New releases',false)}</div>
+ <div class="lab">Sort by</div><div class="pills">${sorts.map(t=>pill(t,t==s.sort,`data-sort="${t}"`)).join('')}</div>
+ <div class="lab" data-len-label>${s.label}</div><div class="pills">${s.len.map(t=>pill(t,t==s.v,`data-len="${t}"`)).join('')}</div>
+ <div class="lab">Genre</div><div class="pills">${s.genres.map((t,i)=>pill(t,!i)).join('')}</div></div>
+ <div class="foot"><button class="reset">Reset</button><button class="apply">Show matches</button></div>`;
+ const b=el.querySelector('.body');b.scrollTop=keep?y:el.querySelector('[data-len-label]').offsetTop-b.offsetTop-190;
+ el.querySelectorAll('[data-len]').forEach(p=>p.onclick=()=>{s.v=p.dataset.len;sheet(k,1)});
+ el.querySelectorAll('[data-sort]').forEach(p=>p.onclick=()=>{s.sort=p.dataset.sort;sheet(k,1)});
+ el.querySelector('.reset').onclick=()=>{s.v='Any length';s.sort='Trending';sheet(k,1)};
+ el.querySelector('.apply').onclick=()=>{app[k]=s.v;shown=k;res()};}
+function res(){const v=app[shown],on=v!='Any length',L=shown=='movie'?ART.filter(a=>!on||a[2]==v):[];
+ document.getElementById('res').innerHTML=`<div class="top"><h2>Applied filters</h2>${on?'<button class="clear">Clear all</button>':''}</div>${on?`<div class="chips"><button class="chip">${v}<i>✕</i></button></div>`:'<p class="none">None. Discover shows its normal page.</p>'}
+ <div class="grid">${L.map(a=>`<div><img alt="" src="${P+a[1]}"><b>${a[0]}</b></div>`).join('')}</div>${L.length?'':`<p class="none">The mockup only has three sample movies${on?', and none fit this choice':''}.</p>`}`;
+ document.querySelectorAll('#res button').forEach(b=>b.onclick=()=>{app[shown]=S[shown].v='Any length';sheet(shown,1);res()});}
+document.getElementById('th').onclick=e=>{const r=document.getElementById('r'),d=r.classList.toggle('light');r.classList.toggle('dark',!d);e.target.textContent=d?'Show dark theme':'Show light theme'};
+sheet('movie');sheet('tv');res();
+</script></body></html>

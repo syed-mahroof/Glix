@@ -25,6 +25,7 @@ import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
 import { ProviderBadge } from '../../components/ProviderBadge';
 import Snackbar from '../../components/Snackbar';
+import TitleShade, { titleInk } from '../../components/TitleShade';
 import { api } from '../../lib/api';
 import { comingDay, hasAiredAt, monthDay, pad, resolveDisplayDateIso, watchedLabel } from '../../lib/dateFormat';
 import { extractErrorMessage } from '../../lib/errors';
@@ -466,6 +467,9 @@ export default function EpisodeDetailScreen() {
   const nextNote = !next ? '' : nextAired ? (next.runtime_minutes ? `${next.runtime_minutes} min` : '') : nextDay ? comingDay(nextDay) : 'Date to come';
   const nextKicker = nextSeason !== null ? 'Next season' : 'Next episode';
   const photo = episode.still_path ?? episode.show.backdrop_path;
+  /** Colours for the words that lie on the photo, down to the number strip. */
+  const ink = titleInk(theme, photo);
+  const underTitle = 12 + (isRewatchActive ? 28 : 0) + (season === undefined || (season && season.length > 1) ? RAIL_HEIGHT : 0);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
@@ -498,26 +502,28 @@ export default function EpisodeDetailScreen() {
 
         <GestureDetector gesture={swipe}>
           <Animated.View style={[styles.titleBlock, dragStyle]}>
-            {/* Page colour behind the words, so they read on any photo. */}
-            <LinearGradient
+            {/* Behind the words, so they read on any photo: page colour in
+                dark theme, a dark shade in light. */}
+            <TitleShade path={photo} extend={underTitle} />
+            {ink === c && <LinearGradient
               pointerEvents="none"
               colors={[withAlpha(c.bg, 0), withAlpha(c.bg, 0.5), withAlpha(c.bg, 0.5), withAlpha(c.bg, 0)]}
               locations={[0, 0.4, 0.75, 1]}
               style={styles.titleShade}
-            />
+            />}
             <PressableScale onPress={() => router.push(`/show/${episode.show.tmdb_id}`)} accessibilityLabel={`Open ${episode.show.title}`} hitSlop={{ top: 14, bottom: 6 }}>
-              <Text numberOfLines={1} style={[styles.kicker, { color: c.accentInk }]}>
+              <Text numberOfLines={1} style={[styles.kicker, { color: ink.accentInk }]}>
                 {episode.show.title} · {episode.season_number === 0 ? 'Specials' : `Season ${episode.season_number}`}
               </Text>
             </PressableScale>
-            <Text accessibilityRole="header" style={[styles.title, { color: c.textPrimary }]}>{title}</Text>
-            <Text style={[styles.metaText, { color: c.textSecondary }]}>{meta}</Text>
+            <Text accessibilityRole="header" style={[styles.title, { color: ink.textPrimary }]}>{title}</Text>
+            <Text style={[styles.metaText, { color: ink.textSecondary }]}>{meta}</Text>
           </Animated.View>
         </GestureDetector>
 
         <View style={styles.content}>
           {isRewatchActive && (
-            <Text style={[styles.metaText, { color: c.accentInk }]}>
+            <Text style={[styles.metaText, { color: ink.accentInk }]}>
               Rewatching · Round {showRewatchDetail!.round_number}
             </Text>
           )}
@@ -529,6 +535,7 @@ export default function EpisodeDetailScreen() {
               isWatched={(ep) => (isRewatchActive ? showRewatchDetail!.watched_episode_ids.includes(ep.tmdb_id) : ep.is_watched)}
               hasAired={hasAired}
               onOpen={openEpisode}
+              colors={ink}
             />
           ) : null}
 
