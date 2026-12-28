@@ -7,18 +7,37 @@ export interface WatchChoice {
   season: number | null;
   /** In watch order (season, then episode). */
   episodes: Episode[];
-  /** Episodes of seasons not cached yet (total_episodes − cached): counted as
-   *  already aired, at the average runtime. */
+  /** Episodes outside the cached catalogue, with unknown release dates. */
   extra: number;
   /** Counts episodes the user has already watched. */
   rewatch: boolean;
   averageRuntime: number;
 }
 
-/** minutes per watch day, and which days (Monday first). */
+export type WatchPaceMode = 'time' | 'episodes';
+
+/** New fields are optional for saved time-only plans. Days are Monday first. */
 export interface WatchPace {
   minutes: number;
   days: boolean[];
+  mode?: WatchPaceMode;
+  episodes?: number;
+}
+
+export const WATCH_MINUTE_STEP = 15;
+export const MAX_WATCH_MINUTES = 480;
+export const MAX_WATCH_EPISODES = 24;
+const DEFAULT_WATCH_EPISODES = 2;
+
+export function normalizeWatchPace(pace?: WatchPace): Required<WatchPace> {
+  const { mode, minutes = 60, episodes = DEFAULT_WATCH_EPISODES, days } = pace ?? {};
+  return {
+    mode: mode === 'episodes' ? 'episodes' : 'time',
+    minutes: Number.isInteger(minutes) && minutes >= WATCH_MINUTE_STEP && minutes <= MAX_WATCH_MINUTES ? minutes : 60,
+    episodes: Number.isInteger(episodes) && episodes >= 1 && episodes <= MAX_WATCH_EPISODES ? episodes : DEFAULT_WATCH_EPISODES,
+    days: Array.isArray(days) && days.length === 7 && days.every((day) => typeof day === 'boolean') && days.some(Boolean)
+      ? days : Array<boolean>(7).fill(true),
+  };
 }
 
 export interface AirSlot {
@@ -31,14 +50,14 @@ export interface WatchPlan {
   minutes: number;
   /** Episodes whose runtime is the average, not their own. */
   estimated: number;
-  /** Episodes with no air date yet: not in the plan. */
+  /** Episodes that cannot be scheduled without a release date. */
   undated: number;
   watchDays: number;
-  /** Local midnight of the last watch day; null if the plan is empty or
-   *  more than MAX_DAYS away. */
+  /** Local midnight of the last watch day, if the entire scope can be scheduled. */
   finish: Date | null;
   /** The day everything already out is watched, when more is still to air. */
   caughtUp: Date | null;
+  available: number;
   upcoming: number;
   lastAirs: Date | null;
 }
@@ -54,10 +73,10 @@ function regularEpisodes(episodes: Episode[]): Episode[] {
 
 /** The choices worth showing, first = the default. Rows that would repeat
  *  another row are left out. `season` picks the One season row's season. */
-export function watchChoices(all: Episode[], totalEpisodes: number, season?: number, fallbackRuntime = 45): WatchChoice[] {
+export function watchChoices(all: Episode[], totalEpisodes: number, season?: number, totalSeasons?: number): WatchChoice[] {
   const episodes = regularEpisodes(all);
   const timed = episodes.filter(hasRuntime);
-  const averageRuntime = timed.length ? Math.max(1, Math.round(timed.reduce((sum, e) => sum + e.runtime_minutes, 0) / timed.length)) : fallbackRuntime;
+  const averageRuntime = timed.length ? Math.max(1, Math.round(timed.reduce((sum, e) => sum + e.runtime_minutes, 0) / timed.length)) : 45;
   const extra = Math.max(0, (totalEpisodes || 0) - episodes.length);
   const unwatched = episodes.filter((e) => !e.is_watched);
   const seasons = [...new Set(episodes.map((e) => e.season_number))];
@@ -67,35 +86,45 @@ export function watchChoices(all: Episode[], totalEpisodes: number, season?: num
   const choices: WatchChoice[] = [];
   const nextSeason = unwatched[0]?.season_number ?? null;
   const next = nextSeason === null ? null : unwatched.filter((e) => e.season_number === nextSeason);
-  if (next) choices.push(make('next', next, 0, nextSeason, false));
-  if ((unwatched.length || extra) && !(next && next.length === unwatched.length && !extra)) choices.push(make('left', unwatched, extra, null, false));
+  const nextExtra = totalSeasons === 1 ? extra : 0;
+  if (next) choices.push(make('next', next, nextExtra, nextSeason, false));
+  if ((unwatched.length || extra) && !(next && next.length === unwatched.length && extra === nextExtra)) choices.push(make('left', unwatched, extra, null, false));
   if (episodes.length || extra) choices.push(make('whole', episodes, extra, null, episodes.length > unwatched.length));
-  if (seasons.length > 1) {
+  const validSeason = season !== undefined && (seasons.includes(season) || (season > 0 && season <= (totalSeasons ?? 0)));
+  if (seasons.length > 1 || validSeason) {
     // Default to a season the Up next row doesn't already cover: the one after it, else the first.
-    const pick = season !== undefined && seasons.includes(season) ? season : seasons.find((n) => nextSeason !== null && n > nextSeason) ?? seasons.find((n) => n !== nextSeason) ?? seasons[0];
+    const pick = validSeason ? season : seasons.find((n) => nextSeason !== null && n > nextSeason) ?? seasons.find((n) => n !== nextSeason) ?? seasons[0];
     const inSeason = episodes.filter((e) => e.season_number === pick);
     const left = inSeason.filter((e) => !e.is_watched);
-    choices.push(make('season', left.length ? left : inSeason, 0, pick, !left.length));
+    const rewatch = inSeason.length > 0 && !left.length && !nextExtra;
+    choices.push(make('season', rewatch ? inSeason : left, nextExtra, pick, rewatch));
   }
   return choices;
 }
 
-/** Day-by-day plan: each watch day spends `pace.minutes` on episodes in
- *  order (one can run over into the next day), but only on episodes that
- *  air by the end of that day — so a season still airing finishes no
- *  earlier than its last episode. */
+/** Spend each watch day's budget in episode order after releases. Only
+ *  time-based plans can carry a partial episode across watch days. */
 export function planWatch(choice: WatchChoice, pace: WatchPace, slot: AirSlot = {}, now = new Date()): WatchPlan | null {
-  if (!Number.isFinite(pace.minutes) || pace.minutes < 1 || pace.minutes > 1440 || !pace.days.some(Boolean)) return null;
-  const items: { minutes: number; at: number }[] = Array.from({ length: choice.extra }, () => ({ minutes: choice.averageRuntime, at: -Infinity }));
-  let undated = 0;
+  const countEpisodes = pace.mode === 'episodes';
+  const budget = countEpisodes ? pace.episodes ?? DEFAULT_WATCH_EPISODES : pace.minutes;
+  const validBudget = countEpisodes ? Number.isInteger(budget) && budget <= MAX_WATCH_EPISODES : Number.isFinite(budget) && budget <= 1440;
+  if (!validBudget || budget < 1 || !pace.days.some(Boolean)) return null;
+  const items: { cost: number; at: number }[] = [];
+  let minutes = choice.extra * choice.averageRuntime;
+  let undated = choice.extra;
   let estimated = choice.extra;
   for (const e of choice.episodes) {
-    if (!e.air_date) { undated += 1; continue; }
-    if (!hasRuntime(e)) estimated += 1;
-    items.push({ minutes: hasRuntime(e) ? e.runtime_minutes : choice.averageRuntime, at: resolveAirInstant(e.air_date, e.air_datetime, slot.airsTime, slot.airsTimezone).getTime() });
+    const knownRuntime = hasRuntime(e);
+    const runtime = knownRuntime ? e.runtime_minutes : choice.averageRuntime;
+    minutes += runtime;
+    if (!knownRuntime) estimated += 1;
+    const at = resolveAirInstant(e.air_date ?? '', e.air_datetime, slot.airsTime, slot.airsTimezone).getTime();
+    if (!Number.isFinite(at)) { undated += 1; continue; }
+    items.push({ cost: countEpisodes ? 1 : runtime, at });
   }
   const nowMs = now.getTime();
-  const out = items.filter((x) => x.at <= nowMs).length;
+  const available = items.filter((x) => x.at <= nowMs).length;
+  const upcoming = items.length - available;
   const lastAt = items.reduce((max, x) => Math.max(max, x.at), -Infinity);
 
   let i = 0;
@@ -103,33 +132,39 @@ export function planWatch(choice: WatchChoice, pace: WatchPace, slot: AirSlot = 
   let watchDays = 0;
   let finish: Date | null = null;
   let caughtUp: Date | null = null;
+  let availableLeft = available;
   for (let n = 0; n < MAX_DAYS && i < items.length; n++) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
     if (!pace.days[(day.getDay() + 6) % 7]) continue;
     const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n + 1).getTime();
-    let left = pace.minutes;
-    let watched = false;
+    let left = budget;
     while (i < items.length && items[i].at < end && left > 0) {
-      const take = Math.min(items[i].minutes - carry, left);
+      const remaining = items[i].cost - carry;
+      const take = Math.min(remaining, left);
       left -= take;
-      carry += take;
-      watched = true;
-      if (carry >= items[i].minutes) { i += 1; carry = 0; }
+      if (take < remaining) {
+        carry += take;
+      } else {
+        if (items[i].at <= nowMs) availableLeft -= 1;
+        i += 1;
+        carry = 0;
+      }
     }
-    if (!watched) continue;
+    if (left === budget) continue;
     watchDays += 1;
     finish = day;
-    if (!caughtUp && out && out < items.length && i >= out) caughtUp = day;
+    if (!caughtUp && available && !availableLeft && (upcoming || undated)) caughtUp = day;
   }
   return {
-    episodes: items.length,
-    minutes: items.reduce((sum, x) => sum + x.minutes, 0),
+    episodes: items.length + undated,
+    minutes,
     estimated,
     undated,
     watchDays,
-    finish: i < items.length ? null : finish,
+    finish: undated || i < items.length ? null : finish,
     caughtUp,
-    upcoming: items.length - out,
+    available,
+    upcoming,
     lastAirs: lastAt > nowMs ? new Date(lastAt) : null,
   };
 }
@@ -140,14 +175,15 @@ export function seasonSummaries(all: Episode[], slot: AirSlot = {}, now = new Da
   for (const e of regularEpisodes(all)) {
     const s = bySeason.get(e.season_number) ?? { season: e.season_number, finished: true, airing: false };
     if (!e.is_watched) s.finished = false;
-    if (e.air_date && resolveAirInstant(e.air_date, e.air_datetime, slot.airsTime, slot.airsTimezone).getTime() > now.getTime()) s.airing = true;
+    if (resolveAirInstant(e.air_date ?? '', e.air_datetime, slot.airsTime, slot.airsTimezone).getTime() > now.getTime()) s.airing = true;
     bySeason.set(e.season_number, s);
   }
   return [...bySeason.values()];
 }
 
 export function formatWatchMinutes(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const remainder = Math.round(minutes % 60);
+  const rounded = Math.round(minutes);
+  const hours = Math.floor(rounded / 60);
+  const remainder = rounded % 60;
   return hours ? `${hours}h${remainder ? ` ${remainder}m` : ''}` : `${remainder}m`;
 }

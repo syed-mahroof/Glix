@@ -74,6 +74,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    minHeight: 32,
   },
   countWrap: {
     minWidth: 12,

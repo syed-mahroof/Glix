@@ -11,18 +11,18 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 
+import { usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 
 function ShimmerBlock({ width, height, radius = 8 }: { width: DimensionValue; height: number; radius?: number }) {
   const { theme } = useAppTheme();
   const c = theme.colors;
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = usePrefersReducedMotion();
   const t = useSharedValue(0);
   useEffect(() => {
     if (reduceMotion) return;
@@ -48,14 +48,22 @@ function ShimmerBlock({ width, height, radius = 8 }: { width: DimensionValue; he
   );
 }
 
-export default function RowSkeleton({ rows = 6 }: { rows?: number }) {
+/** Poster and inset of the row each list loads into, so nothing jumps. */
+const CARDS = {
+  row: { width: 54, height: 80, radius: 10, padding: 10 },
+  reel: { width: 56, height: 84, radius: 10, padding: 8 },
+  ticket: { width: 51, height: 76, radius: 9, padding: 8 },
+};
+
+export default function RowSkeleton({ rows = 6, card = 'row' }: { rows?: number; card?: keyof typeof CARDS }) {
+  const { padding, ...poster } = CARDS[card];
   const { theme } = useAppTheme();
   const c = theme.colors;
   return (
     <View style={styles.list} accessibilityRole="progressbar" accessibilityLabel="Loading">
       {Array.from({ length: rows }, (_, i) => (
-        <View key={i} style={[styles.row, { borderColor: c.hairline }]}>
-          <ShimmerBlock width={54} height={80} radius={10} />
+        <View key={i} style={[styles.row, { borderColor: c.hairline, padding }]}>
+          <ShimmerBlock {...poster} />
           <View style={styles.text}>
             <ShimmerBlock width="70%" height={14} />
             <ShimmerBlock width="45%" height={11} />
@@ -72,7 +80,6 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: 12,
-    padding: 10,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',

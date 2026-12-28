@@ -27,6 +27,8 @@ const HEADER_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
 });
 const LOCAL_AIR_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 const WEEKDAY_SHORT_FORMATTER = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
+const MONTH_DAY_FORMATTER = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
 const zoneOffsetFormatters = new Map<string, Intl.DateTimeFormat>();
 function getZoneOffsetFormatter(timeZone: string): Intl.DateTimeFormat {
@@ -331,6 +333,49 @@ export function formatDaysAgo(airDate: string, now: Date): string {
   if (diffDays <= 0) return 'TODAY';
   if (diffDays === 1) return 'YESTERDAY';
   return `${diffDays} DAYS AGO`;
+}
+
+/** When a Watch List episode aired or will air, in words: days up to two
+ *  weeks, weeks up to two months, then the month ("Mar 2015", not "4304 DAYS
+ *  AGO"). Pass a display date from resolveDisplayDateIso. `soon` = worth the
+ *  accent colour. */
+export function airLabel(
+  airDate: string | null,
+  isAired: boolean,
+  now: Date = new Date()
+): { text: string; soon: boolean } | null {
+  if (!airDate) return null;
+  const target = new Date(`${airDate}T00:00:00`);
+  const today = new Date(`${todayLocalIso(now)}T00:00:00`);
+  const ago = Math.round((today.getTime() - target.getTime()) / 86400000);
+  if (ago === 0) return { text: isAired ? 'New today' : 'Airs today', soon: true };
+  if (ago === -1) return { text: 'Airs tomorrow', soon: true };
+  if (ago < -60) return { text: `Airs ${MONTH_YEAR_FORMATTER.format(target)}`, soon: false };
+  if (ago < 0) return { text: `Airs in ${-ago} days`, soon: false };
+  if (ago === 1) return { text: 'Yesterday', soon: false };
+  if (ago < 14) return { text: `${ago} days ago`, soon: false };
+  if (ago < 56) return { text: `${Math.floor(ago / 7)} weeks ago`, soon: false };
+  return { text: MONTH_YEAR_FORMATTER.format(target), soon: false };
+}
+
+export const weekdayLong = (day: Date): string => WEEKDAY_LONG_FORMATTER.format(day);
+export const weekdayShort = (day: Date): string => WEEKDAY_SHORT_FORMATTER.format(day);
+export const monthDay = (day: Date): string => MONTH_DAY_FORMATTER.format(day);
+
+/** A coming day in words: "Sunday, Jan 3", or "Mar 2028" when it is more than
+ *  half a year away. Pass a display date from resolveDisplayDateIso. */
+export function comingDay(dateIso: string, now: Date = new Date()): string {
+  const day = new Date(`${dateIso}T00:00:00`);
+  if (day.getTime() - now.getTime() > 183 * 86400000) return MONTH_YEAR_FORMATTER.format(day);
+  return `${WEEKDAY_LONG_FORMATTER.format(day)}, ${MONTH_DAY_FORMATTER.format(day)}`;
+}
+
+/** The date in a used movie ticket's gap: "Today", "Dec 12", "Nov 2024". */
+export function watchedLabel(watchedAt: string | null | undefined, now: Date = new Date()): string {
+  if (!watchedAt) return 'Seen';
+  const at = new Date(watchedAt);
+  if (todayLocalIso(at) === todayLocalIso(now)) return 'Today';
+  return (at.getFullYear() === now.getFullYear() ? MONTH_DAY_FORMATTER : MONTH_YEAR_FORMATTER).format(at);
 }
 
 /** How far back a missed-but-aired episode can be and still count as a

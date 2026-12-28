@@ -1,16 +1,16 @@
 // client-mobile/app/show/[id]/comments.tsx
 import { FlashList } from '@shopify/flash-list';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import ArtworkWash from '../../../components/ArtworkWash';
 import { CommentCard } from '../../../components/CommentCard';
 import { CommentComposer } from '../../../components/CommentComposer';
-import PressableScale from '../../../components/PressableScale';
+import HaloGlow from '../../../components/HaloGlow';
+import PageHead from '../../../components/PageHead';
 import { CommentItem } from '../../../components/ReplyCard';
-import { ReactionSummary } from '../../../components/ReactionSummary';
 import { api } from '../../../lib/api';
 import { extractErrorMessage } from '../../../lib/errors';
 import { useAppTheme } from '../../../lib/theme';
@@ -25,11 +25,13 @@ interface PaginatedComments {
 }
 
 export default function ShowCommentsScreen() {
-  const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `episode` and `label` come from the episode page: the same thread, for
+  // one episode. `title` and `art` name and colour the page after its show.
+  const { id, episode, label, title, art } = useLocalSearchParams<{ id: string; episode?: string; label?: string; title?: string; art?: string }>();
   const showId = Number(id);
+  const episodeId = episode ? Number(episode) : null;
 
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -48,7 +50,7 @@ export default function ShowCommentsScreen() {
     setError(null);
     try {
       const response = await api.get<PaginatedComments>('/comments/', {
-        params: { show_id: showId, page: 1 },
+        params: { ...(episodeId ? { episode_id: episodeId } : { show_id: showId }), page: 1 },
       });
       setComments(response.data.results);
       setTotalCount(response.data.count);
@@ -58,7 +60,7 @@ export default function ShowCommentsScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [showId]);
+  }, [showId, episodeId]);
 
   useEffect(() => {
     loadFirstPage();
@@ -75,7 +77,7 @@ export default function ShowCommentsScreen() {
     setIsLoadingMore(true);
     try {
       const response = await api.get<PaginatedComments>('/comments/', {
-        params: { show_id: showId, page: nextPage },
+        params: { ...(episodeId ? { episode_id: episodeId } : { show_id: showId }), page: nextPage },
       });
       setComments((prev) => [...prev, ...response.data.results]);
       setNextPage(response.data.next ? nextPage + 1 : null);
@@ -88,7 +90,7 @@ export default function ShowCommentsScreen() {
 
   const handlePostComment = async (body: string, isSpoiler: boolean) => {
     const response = await api.post<CommentItem>('/comments/', {
-      show: showId,
+      ...(episodeId ? { episode: episodeId } : { show: showId }),
       body,
       is_spoiler: isSpoiler,
     });
@@ -96,15 +98,13 @@ export default function ShowCommentsScreen() {
     setTotalCount((prev) => prev + 1);
   };
 
+  // No count until the thread was read: "0 comments" would be a guess.
+  const count = isLoading || (error && !comments.length) ? null : `${totalCount} ${totalCount === 1 ? 'comment' : 'comments'}`;
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
-      <View style={styles.header}>
-        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
-          <ArrowLeft color={c.textPrimary} size={22} />
-        </PressableScale>
-        <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Comments</Text>
-        <View style={styles.iconButton} />
-      </View>
+      {art ? <ArtworkWash path={art} artHeight={0} washHeight={440} /> : <HaloGlow variant="subtle" />}
+      <PageHead title="Comments" sub={[title, label, count].filter(Boolean).join(' · ')} />
 
       {isLoading ? (
         <View style={styles.centered}>
@@ -121,7 +121,6 @@ export default function ShowCommentsScreen() {
           onEndReached={handleLoadMore}
           ListHeaderComponent={
             <View style={styles.listHeader}>
-              <ReactionSummary commentCount={totalCount} />
               {error && (
                 <View style={[styles.errorBanner, { backgroundColor: c.negativeDim, borderColor: c.negativeBorder }]}>
                   <Text style={[styles.errorBannerText, { color: c.negative }]}>{error}</Text>
@@ -144,7 +143,7 @@ export default function ShowCommentsScreen() {
           }
           renderItem={({ item }) => (
             <View style={styles.cardWrap}>
-              <CommentCard comment={item} />
+              <CommentCard comment={item} spoils={label ?? title} />
             </View>
           )}
         />
@@ -155,24 +154,6 @@ export default function ShowCommentsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
   centered: {
     flex: 1,
     alignItems: 'center',

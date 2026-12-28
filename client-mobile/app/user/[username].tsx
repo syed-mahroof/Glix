@@ -4,20 +4,23 @@
 // (core/social_views.py), so this screen shows one generic message for
 // both rather than trying to distinguish them.
 
+import { flyPoster } from '../../lib/posterFlight';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Clapperboard, ListChecks, Tv } from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import ErrorState from '../../components/ErrorState';
+import TasteComparison from '../../components/TasteComparison';
 import FollowButton from '../../components/FollowButton';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
-import { useAppTheme } from '../../lib/theme';
+import { darkTheme, useAppTheme } from '../../lib/theme';
 import { monoLabelStyle, monoValueStyle } from '../../lib/typography';
 import { useSocialStore } from '../../store/socialStore';
+import { PinnedProfileBadge, ProfileAvatar, ProfileCover, ProfileCoverStatusBar } from '../../components/ProfileAppearance';
 import HaloGlow from '../../components/HaloGlow';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
@@ -47,19 +50,27 @@ export default function PublicProfileScreen() {
 
   const initials = profile?.username ? profile.username.slice(0, 2).toUpperCase() : '?';
 
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
-      <HaloGlow variant="subtle" />
-      <View style={styles.header}>
+
+  const appearance = profile?.appearance;
+  const cover = appearance?.cover;
+  const headerInk = cover ? darkTheme.colors.textPrimary : c.textPrimary;
+  const insets = useSafeAreaInsets();
+  const header = (
+      <View style={[styles.header, cover ? { paddingTop: insets.top + 8, marginHorizontal: -20 } : undefined]}>
         <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
-          <ArrowLeft color={c.textPrimary} size={22} />
+          <ArrowLeft color={headerInk} size={22} />
         </PressableScale>
-        <Text style={[styles.headerTitle, { color: c.textPrimary }]} numberOfLines={1}>
+        <Text style={[styles.headerTitle, { color: headerInk }]} numberOfLines={1}>
           {profile?.username ?? username}
         </Text>
         <View style={styles.iconButton} />
       </View>
+  );
 
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={cover ? [] : ['top']}>
+      {!cover && <HaloGlow variant="subtle" />}
+      {!cover && header}
       {isLoadingProfile && !profile ? (
         <View style={styles.centered}>
           <ActivityIndicator color={c.accentInk} size="large" />
@@ -70,20 +81,18 @@ export default function PublicProfileScreen() {
           onRetry={() => username && fetchProfile(username)}
         />
       ) : (
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.avatarBlock}>
-            {profile.profile_picture ? (
-              <Image source={{ uri: profile.profile_picture }} style={[styles.avatar, { borderColor: c.accentInk }]} />
-            ) : (
-              <View style={[styles.avatarFallback, { backgroundColor: c.glassFill, borderColor: c.accentInk }]}>
-                <Text style={[styles.avatarInitials, { color: c.accentInk }]}>{initials}</Text>
-              </View>
-            )}
+        <ScrollView testID="public-profile-scroll" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          {cover && <ProfileCover path={cover} crop={appearance?.crop} inset={insets.top} />}
+          {cover && header}
+          <View style={[styles.avatarBlock, cover ? { paddingTop: 33 } : undefined]}>
+            <ProfileAvatar appearance={appearance} url={profile.profile_picture} initials={initials} />
             <Text style={[styles.username, { color: c.textPrimary }]}>{profile.username}</Text>
             <Text style={[styles.memberSince, { color: c.textSecondary }]}>
               Member since {memberSince(profile.member_since)}
             </Text>
 
+            <PinnedProfileBadge appearance={appearance} earned={profile.earned_badges} />
+            {!!appearance?.bio && <Text style={{ color: c.textSecondary, fontSize: 13, textAlign: 'center' }}>{appearance.bio}</Text>}
             <View style={styles.followRow}>
               {!profile.is_self && <FollowButton username={profile.username} isFollowing={profile.is_following} />}
               {profile.follows_you && (
@@ -141,6 +150,8 @@ export default function PublicProfileScreen() {
             </GlassSurface>
           </View>
 
+          {!profile.is_self && <TasteComparison key={profile.username} username={profile.username} />}
+
           {/* ── Top Shows ──────────────────────────────────────────────────── */}
           {profile.top_shows.length > 0 && (
             <>
@@ -150,7 +161,7 @@ export default function PublicProfileScreen() {
                   <PressableScale
                     key={show.tmdb_id}
                     style={styles.posterCard}
-                    onPress={() => router.push(`/show/${show.tmdb_id}` as any)}
+                    onPress={(event) => { flyPoster(event, show.poster_path, false); router.push(`/show/${show.tmdb_id}` as any); }}
                   >
                     {show.poster_path ? (
                       <Image
@@ -181,7 +192,7 @@ export default function PublicProfileScreen() {
                     accessibilityLabel={movie.title}
                     key={movie.tmdb_id}
                     style={styles.posterCard}
-                    onPress={() => router.push(`/movie/${movie.tmdb_id}` as any)}
+                    onPress={(event) => { flyPoster(event, movie.poster_path, true); router.push(`/movie/${movie.tmdb_id}` as any); }}
                   >
                     {movie.poster_path ? (
                       <Image
@@ -220,6 +231,7 @@ export default function PublicProfileScreen() {
           )}
         </ScrollView>
       )}
+      {!!cover && <ProfileCoverStatusBar height={insets.top} />}
     </SafeAreaView>
   );
 }
@@ -260,24 +272,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     marginBottom: 8,
-  },
-  avatar: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    borderWidth: 2.5,
-  },
-  avatarFallback: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    borderWidth: 2.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitials: {
-    fontSize: 28,
-    fontWeight: '900',
   },
   username: {
     fontSize: 18,

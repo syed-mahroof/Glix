@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { API_BASE_URL, setTokens } from '../lib/api';
+import AuthHead from '../components/AuthHead';
 import PressableScale from '../components/PressableScale';
 import { useAppTheme } from '../lib/theme';
 
@@ -170,27 +172,15 @@ export default function ForgotPasswordScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.content}>
-          <PressableScale
-            onPress={() => router.back()}
-            hitSlop={8}
-            style={styles.backButton}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <ArrowLeft color={c.textPrimary} size={22} />
-          </PressableScale>
-
-          <Text style={[styles.title, { color: c.textPrimary }]}>
-            {step === 'email' && 'Reset your password'}
-            {step === 'code' && 'Check your email'}
-            {step === 'password' && 'Choose a new password'}
-          </Text>
-          <Text style={[styles.subtitle, { color: c.textSecondary }]}>
-            {step === 'email' && "Enter the email on your account and we'll send a verification code."}
-            {step === 'code' && `Enter the 6-digit code we sent to ${email.trim()}.`}
-            {step === 'password' && 'Your code is verified. Set a new password to finish.'}
-          </Text>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <AuthHead
+            title={{ email: 'Reset your password', code: 'Check your email', password: 'Choose a new password' }[step]}
+            text={{
+              email: "Enter the email on your account and we'll send a verification code.",
+              code: `Enter the 6-digit code we sent to ${email.trim()}.`,
+              password: 'Your code is verified. Set a new password to finish.',
+            }[step]}
+          />
 
           {error && (
             <View style={[styles.banner, { backgroundColor: c.negativeDim, borderColor: c.negativeBorder }]}>
@@ -325,7 +315,17 @@ export default function ForgotPasswordScreen() {
               </PressableScale>
             </>
           )}
-        </View>
+        </ScrollView>
+        {/* Over the page, so it stays put when the form scrolls. */}
+        <PressableScale
+          onPress={() => router.back()}
+          hitSlop={4}
+          style={[styles.backButton, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <ArrowLeft color={c.textPrimary} size={22} />
+        </PressableScale>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -335,28 +335,22 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   flex: { flex: 1 },
   content: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 28,
+    paddingVertical: 60,
     gap: 14,
   },
   backButton: {
     position: 'absolute',
     top: 8,
-    left: 0,
-    padding: 8,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    textAlign: 'center',
-    marginTop: 24,
-  },
-  subtitle: {
-    fontSize: 14,
-    textAlign: 'center',
-    marginBottom: 10,
+    left: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   inputRow: {
     flexDirection: 'row',

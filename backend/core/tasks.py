@@ -84,7 +84,7 @@ from core.models import (
 )
 from core.airtime import sync_show_air_time
 from core.push_notifications import notify_users
-from core.services import TMDBService, TMDBServiceError
+from core.services import TMDBNotFoundError, TMDBService, TMDBServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -122,8 +122,11 @@ def refresh_show_cache(self, tmdb_id: int):
         for s in range(1, show.total_seasons + 1):
             cached_seasons.add(s)
 
-        for season_number in cached_seasons or {1}:
-            tmdb.get_season_episodes(tmdb_id, season_number)
+        for season_number in sorted(cached_seasons or {1}):
+            try:
+                tmdb.get_season_episodes(tmdb_id, season_number)
+            except TMDBNotFoundError:
+                logger.info("Skipping missing TMDB season %s for show %s", season_number, tmdb_id)
 
         _sync_air_time(show, tmdb)
 

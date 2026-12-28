@@ -21,6 +21,7 @@ from core.models import (
     MovieReview,
     MovieWatchState,
     ShowReview,
+    Watchlist,
     WatchState,
 )
 
@@ -172,6 +173,23 @@ def test_viewers_own_row_in_someone_elses_list_is_flagged_self(api_client, creat
 
     other_rows = [row for row in followers.data["results"] if row["username"] != "view_alice"]
     assert all(row["is_self"] is False for row in other_rows)
+
+
+@pytest.mark.django_db
+def test_followers_list_counts_shows_in_common_but_not_for_private_people(api_client, create_user):
+    viewer = create_user("common_viewer")
+    friend = create_user("common_friend")
+    hidden = create_user("common_hidden", is_private=True)
+    shows = [CachedShow.objects.create(tmdb_id=70010 + n, title=f"S{n}", status=CachedShow.Status.ENDED) for n in range(3)]
+    for person, tracked in ((viewer, shows[:2]), (friend, shows), (hidden, shows)):
+        for show in tracked:
+            Watchlist.objects.create(user=person, show=show)
+    for person in (friend, hidden):
+        Follow.objects.create(follower=person, following=viewer)
+
+    api_client.force_authenticate(user=viewer)
+    rows = api_client.get(reverse("user-followers", args=[viewer.username])).data["results"]
+    assert {row["username"]: row["shows_in_common"] for row in rows} == {"common_friend": 2, "common_hidden": None}
 
 
 @pytest.mark.django_db

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Movies hub: the tabs, six options</title>
+<style>
+:root{--bg:#000;--glass:#141414;--line:rgba(255,255,255,.12);--ink:#fff;--quiet:rgba(255,255,255,.75);--faint:rgba(255,255,255,.45);
+  --lime:#E4FA1A;--limeink:#E4FA1A;--on:#000;--soft:rgba(255,255,255,.1);--card1:#232323;--card2:#131313;--page:#1b1c1a;--pageink:#f4f4ee;--pagequiet:#a9aaa2}
+[data-theme=light]{--bg:#EDEEEA;--glass:#FBFBF8;--line:rgba(17,19,8,.1);--ink:#14170A;--quiet:rgba(20,23,10,.72);--faint:rgba(20,23,10,.5);
+  --limeink:#434F08;--on:#14170A;--soft:rgba(20,23,10,.1);--card1:#fff;--card2:#F6F6F2;--page:#d3d5cc;--pageink:#14170A;--pagequiet:#4d5145}
+*{box-sizing:border-box;margin:0}
+body{background:var(--page);color:var(--pageink);font:15px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;padding:28px 20px 60px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid #5aa0ff;outline-offset:2px}
+.top{max-width:1180px;margin:0 auto 26px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+h1{font-size:26px;letter-spacing:-.6px;line-height:1.15}
+.top p{color:var(--pagequiet);margin-top:4px}
+.mode{height:44px;padding:0 18px;border-radius:13px;border:1px solid var(--pagequiet);font-weight:700}
+.grid{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,360px);gap:38px 30px;justify-content:center}
+.name{font-size:18px;font-weight:800;letter-spacing:-.3px}
+.name i{font:700 12px/1 system-ui;background:var(--lime);color:#000;border-radius:7px;padding:4px 8px;margin-left:8px;vertical-align:3px}
+.why{color:var(--pagequiet);font-size:14px;line-height:1.4;min-height:60px;margin:3px 0 12px}
+
+.phone{width:360px;height:590px;border-radius:30px;background:var(--bg);color:var(--ink);position:relative;overflow:hidden;box-shadow:0 0 0 1px var(--line),0 18px 44px rgba(0,0,0,.3)}
+.head{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 12px}
+.head h2{font-size:32px;line-height:38px;font-weight:800;letter-spacing:-1px}
+.round{width:44px;height:44px;border-radius:50%;background:var(--glass);border:1px solid var(--line);display:grid;place-items:center;color:var(--limeink)}
+.heads{display:flex;gap:8px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.press{transition:transform .13s ease-out}.press:active{transform:scale(.97)}
+
+/* today */
+.pills{display:flex;gap:8px;padding:0 16px 12px}
+.pill{padding:7px 16px;border-radius:20px;border:1px solid var(--line);background:var(--glass);color:var(--quiet);font-size:11px;line-height:13px;font-weight:700;letter-spacing:.6px;white-space:nowrap}
+.pill.on{background:var(--lime);border-color:var(--lime);color:var(--on)}
+.old{display:flex;justify-content:flex-end;padding:0 16px 12px}
+.old div{display:flex;gap:4px;padding:3px;border-radius:12px;border:1px solid var(--line);background:var(--glass)}
+.old button{width:32px;height:28px;border-radius:9px;display:grid;place-items:center;color:var(--quiet)}
+.old button.on{background:var(--lime);color:var(--on)}
+
+/* 50 high tabs, as on Shows */
+.bar{display:flex;gap:8px;padding:0 20px 12px}
+.seg{flex:1;height:50px;display:flex;padding:3px;border-radius:14px;background:var(--glass);border:1px solid var(--line);position:relative}
+.seg>button{flex:1;position:relative;font-size:16.5px;font-weight:700;letter-spacing:-.2px;color:var(--quiet);border-radius:11px;transition:color .2s;white-space:nowrap}
+.seg>button.on{color:var(--on)}
+.thumb{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:11px;background:var(--lime);transition:transform .32s cubic-bezier(.23,1,.32,1)}
+.two .thumb{transform:translateX(100%)}
+.three .thumb{width:calc((100% - 6px)/3);transform:translateX(calc(var(--i)*100%))}
+.three>button{font-size:14.5px!important}
+.sq{width:50px;height:50px;flex:none;border-radius:14px;background:var(--glass);border:1px solid var(--line);display:grid;place-items:center;color:var(--quiet)}
+
+/* big icons that open */
+.big{flex:1;height:50px;display:flex;gap:2px;padding:3px;border-radius:14px;background:var(--glass);border:1px solid var(--line)}
+.big button{flex:1 1 0;min-width:0;border-radius:11px;display:flex;align-items:center;justify-content:center;color:var(--quiet);overflow:hidden;transition:flex-grow .32s cubic-bezier(.23,1,.32,1),background-color .2s,color .2s}
+.big button span{max-width:0;opacity:0;font-size:16px;font-weight:700;letter-spacing:-.2px;white-space:nowrap;transition:max-width .32s cubic-bezier(.23,1,.32,1),opacity .2s,margin .32s}
+.big button.on{flex-grow:3.1;background:var(--lime);color:var(--on)}
+.big button.on span{max-width:120px;opacity:1;margin-left:8px}
+
+/* small icons that open, as on Shows */
+.icons{display:flex;align-items:center;padding:0 20px;margin:-6px 0 4px}
+.icons>div{flex:1;display:flex;gap:2px}
+.icons .t{height:48px;display:flex;align-items:center}
+.icons .t>span{height:36px;min-width:44px;padding:0 13px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:var(--quiet);transition:background-color .2s}
+.icons .t b{max-width:0;opacity:0;overflow:hidden;font-size:12.5px;font-weight:600;white-space:nowrap;color:var(--ink);transition:max-width .28s cubic-bezier(.23,1,.32,1),opacity .2s,margin .28s}
+.icons .t.on>span{background:var(--soft);color:var(--limeink)}
+.icons .t.on b{max-width:120px;opacity:1;margin-left:7px}
+.sm{width:36px;height:36px;border-radius:11px;background:var(--glass);border:1px solid var(--line);display:grid;place-items:center;color:var(--quiet)}
+
+/* ticket */
+.tick{margin:0 20px 14px;height:54px;position:relative;border-radius:14px;background:linear-gradient(var(--card1),var(--card2));border:1px solid var(--line);display:flex;overflow:hidden}
+.tick>button{flex:1;position:relative;font-size:16.5px;font-weight:700;letter-spacing:-.2px;color:var(--quiet);display:flex;align-items:center;justify-content:center;gap:8px;transition:color .2s}
+.tick>button.on{color:var(--on)}
+.tick .thumb{top:0;bottom:0;left:0;width:50%;border-radius:0}
+.tick .seam{position:absolute;left:50%;top:9px;bottom:9px;border-left:2px dashed var(--bg);margin-left:-1px;pointer-events:none}
+.tick .n{position:absolute;left:50%;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 1px var(--line);pointer-events:none}
+.tick .n.a{top:-9px}.tick .n.b{bottom:-9px}
+
+/* movie cards */
+.list{padding:0 14px;display:grid;gap:8px}
+.card{height:92px;display:flex;position:relative;border-radius:16px;background:linear-gradient(var(--card1),var(--card2));border:1px solid var(--line);overflow:hidden}
+.card img,.cell img{background:#444;object-fit:cover;display:block}
+.card img{width:51px;height:76px;border-radius:9px;margin:7px 12px 0 8px}
+.card .tx{flex:1;align-self:center}
+.card h3{font-size:15px;line-height:19px;font-weight:700;letter-spacing:-.2px}
+.card p{font-size:12px;line-height:15px;color:var(--quiet);font-weight:500;margin-top:3px}
+.stub{width:76px;border-left:2px dashed var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;line-height:13px;font-weight:600;color:var(--quiet)}
+.stub b{font-size:15px;line-height:18px;font-weight:800;letter-spacing:-.5px;color:var(--limeink);margin:1px 0 6px}
+.o{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;color:var(--faint)}
+.o.done{background:var(--lime);border-color:var(--lime);color:#000;margin-bottom:6px}
+.cells{padding:0 14px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cell img{width:100%;aspect-ratio:2/3;border-radius:12px}
+.cell p{font-size:12px;font-weight:600;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fresh{animation:in .24s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+
+.dock{position:absolute;left:20px;right:20px;bottom:18px;height:62px;border-radius:31px;background:var(--glass);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-around;color:var(--quiet)}
+.dock span{width:46px;height:46px;border-radius:50%;display:grid;place-items:center}
+.dock .on{background:var(--lime);color:#000}
+.tall{font-size:13px;color:var(--pagequiet);margin-top:10px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1>Movies hub: the tabs</h1><p>Every phone works. Tap the tabs and the list/grid button.</p></div>
+  <button class="mode" id="mode">Show in light</button>
+</div>
+<div class="grid" id="grid"></div>
+
+<script>
+const I={
+ play:'<path d="M6 4l14 8-14 8z"/>',check:'<circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>',tick:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+ history:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+ list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',lists:'<path d="M3 17l2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>',plus:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+ timer:'<path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',az:'<path d="M4 6h16M4 12h10M4 18h5"/>',
+ tv:'<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M8 3l4 5 4-5"/>',film:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 3v18M16 3v18M3 8h5M3 16h5M16 8h5M16 16h5M8 12h8"/>',
+ compass:'<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/>'};
+const icon=(n,s=17)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const P='https://image.tmdb.org/t/p/w185/';
+const M={
+ past:{t:'Past Lives',g:'Drama · Romance',y:2023,r:106,p:'k3waqVXSnvCZWfJYNtdamTgTtTA.jpg'},
+ spirit:{t:'Spirited Away',g:'Animation · Fantasy',y:2001,r:125,p:'39wmItIWsg5sZMyRUHLkWBcuVCM.jpg'},
+ opp:{t:'Dune: Part Two',g:'Science Fiction · Adventure',y:2024,r:166,p:'8b8R8l88Qje9dn9OE8PY05Nxl1X.jpg'},
+ inter:{t:'Interstellar',g:'Adventure · Drama',y:2014,r:169,d:'23 Dec',p:'gEU2QniE6E77NI6lCU6MxlNBvIx.jpg'},
+ knight:{t:'The Dark Knight',g:'Action · Crime',y:2008,r:152,d:'12 Dec',p:'qJ2tW6WMUDux911r6m7haRef0WH.jpg'},
+ para:{t:'Parasite',g:'Comedy · Thriller',y:2019,r:133,d:'30 Nov',p:'7IiTTgloJzvGI1TAYymCfbfl3vT.jpg'}};
+const L={next:['spirit','past','opp'],watched:['para','inter','knight'],last:['inter','knight','para'],
+ short:['past','spirit','opp'],recent:['opp','past','spirit'],az:['inter','para','knight']};
+const run=m=>`${Math.floor(m/60)}h ${m%60}m`;
+
+const tabs3=[['next','Watch next','play'],['watched','Watched','check'],['last','Last watched','history']];
+const view=(s,cls)=>`<button class="${cls} press" data-grid aria-label="${s.grid?'Show as list':'Show as grid'}">${icon(s.grid?'list':'grid',cls==='sq'?19:16)}</button>`;
+const btn=(s,k,html,cls='')=>`<button class="${cls}${s.tab===k?' on':''}" data-tab="${k}" aria-pressed="${s.tab===k}" aria-label="${(tabs3.find(t=>t[0]===k)||[])[1]}">${html}</button>`;
+const smalls=(s,items,key)=>items.map(([k,n,i])=>`<button class="t${s[key]===k?' on':''}" data-${key}="${k}" aria-pressed="${s[key]===k}" aria-label="${n}"><span>${icon(i)}<b>${n}</b></span></button>`).join('');
+const isNext=s=>s.tab==='next';
+const SORT={next:[['next','Just added','plus'],['short','Shortest','timer'],['recent','Newest','cal']],last:[['last','Last watched','history'],['az','A to Z','az']]};
+
+const V=[
+ {name:'Today',why:'Small capital pills, and the list/grid switch on a row of its own.',tab:'next',
+  ui:s=>`<div class="pills">${tabs3.map(([k,n])=>btn(s,k,n.toUpperCase(),'pill')).join('')}</div>
+   <div class="old"><div><button data-set="0" class="${s.grid?'':'on'}" aria-label="List">${icon('list',16)}</button><button data-set="1" class="${s.grid?'on':''}" aria-label="Grid">${icon('grid',16)}</button></div></div>`},
+ {name:'A. Two big tabs',pick:1,why:'Same tabs as the Shows hub, 50 high. Watched opens newest first, so Last watched is not needed. One row.',tab:'next',
+  ui:s=>`<div class="bar"><div class="seg${isNext(s)?'':' two'}"><i class="thumb"></i>${btn(s,'next','Watch next')}${btn(s,'last','Watched')}</div>${view(s,'sq')}</div>`},
+ {name:'B. Three big tabs',why:'All three names always visible, 50 high. The words are smaller so they fit. List/grid moves up beside My Lists.',tab:'next',headGrid:1,
+  ui:s=>`<div class="bar"><div class="seg three" style="--i:0"><i class="thumb"></i>${tabs3.map(([k,n])=>btn(s,k,n)).join('')}</div></div>`},
+ {name:'C. Ticket tabs',why:'The two tabs are one movie ticket with a torn edge, like the cards below. List/grid moves up beside My Lists.',tab:'next',headGrid:1,
+  ui:s=>`<div class="tick${isNext(s)?'':' two'}"><i class="thumb"></i>${btn(s,'next',icon('play',18)+'Watch next')}${btn(s,'last',icon('check',18)+'Watched')}<i class="seam"></i><i class="n a"></i><i class="n b"></i></div>`},
+ {name:'D. Big icons that open',why:'Keeps all three. The chosen one stretches and shows its name; the other two rest as icons.',tab:'next',
+  ui:s=>`<div class="bar"><div class="big">${tabs3.map(([k,n,i])=>btn(s,k,icon(i,19)+`<span>${n}</span>`)).join('')}</div>${view(s,'sq')}</div>`},
+ {name:'E. Big tabs, icons under',why:'The full Shows layout. The icons sort the list, for example the shortest movie first. Sorting would be new.',tab:'next',sort:'next',
+  ui:s=>`<div class="bar" style="padding-bottom:10px"><div class="seg${isNext(s)?'':' two'}"><i class="thumb"></i>${btn(s,'next','Watch next')}${btn(s,'last','Watched')}</div></div>
+   <div class="icons"><div>${smalls(s,SORT[s.tab],'sort')}</div>${view(s,'sm')}</div>`},
+ {name:'F. Small icons only',why:'The quiet Shows sub-menu on its own. Takes the least room, but nothing is the main control.',tab:'next',
+  ui:s=>`<div class="icons"><div>${smalls(s,tabs3,'tab')}</div>${view(s,'sm')}</div>`},
+];
+
+const card=(id,seen)=>{const m=M[id];return `<div class="card"><img src="${P+m.p}" alt=""><div class="tx"><h3>${m.t}</h3><p>${m.g}</p>${seen?`<p>${m.y} · ${run(m.r)}</p>`:''}</div>
+ <div class="stub">${seen?`<span class="o done">${icon('tick',16)}</span>${m.d}`:`${m.y}<b>${run(m.r)}</b><span class="o">${icon('tick',16)}</span>`}</div></div>`};
+const cell=id=>`<div class="cell"><img src="${P+M[id].p}" alt=""><p>${M[id].t}</p></div>`;
+
+V.forEach((v,n)=>{
+  const s={tab:v.tab,sort:v.sort,grid:false};
+  const box=document.createElement('section');
+  box.innerHTML=`<p class="name">${v.name}${v.pick?'<i>My pick</i>':''}</p><p class="why">${v.why}</p>
+   <div class="phone" data-n="${n}"><div class="head"><h2>Movies</h2><div class="heads"></div></div><div class="ui"></div><div class="body"></div>
+   <div class="dock"><span>${icon('tv',21)}</span><span class="on">${icon('film',21)}</span><span>${icon('compass',21)}</span><span>${icon('user',21)}</span></div></div><p class="tall"></p>`;
+  document.getElementById('grid').append(box);
+  const ui=box.querySelector('.ui'),body=box.querySelector('.body'),heads=box.querySelector('.heads');
+  const head=()=>heads.innerHTML=(v.headGrid?view(s,'round'):'')+`<span class="round">${icon('lists',21)}</span>`;
+  const list=()=>{const ids=L[v.sort?s.sort:s.tab];const seen=s.tab!=='next';
+    body.innerHTML=s.grid?`<div class="cells fresh">${ids.map(cell).join('')}</div>`:`<div class="list fresh">${ids.map(i=>card(i,seen)).join('')}</div>`};
+  // The controls are kept in the page and only their state changes, so they can animate.
+  const sync=()=>{ui.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===s.tab;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+    ui.querySelectorAll('[data-sort]').forEach(b=>{const on=b.dataset.sort===s.sort;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+    ui.querySelectorAll('.three').forEach(b=>b.style.setProperty('--i',tabs3.findIndex(t=>t[0]===s.tab)));
+    ui.querySelectorAll('.seg:not(.three),.tick').forEach(b=>b.classList.toggle('two',!isNext(s)));
+    ui.querySelectorAll('[data-set]').forEach(b=>b.classList.toggle('on',(b.dataset.set==='1')===s.grid));
+    box.querySelectorAll('[data-grid]').forEach(b=>{b.innerHTML=icon(s.grid?'list':'grid',b.classList.contains('sq')?19:16);b.setAttribute('aria-label',s.grid?'Show as list':'Show as grid')})};
+  head();ui.innerHTML=v.ui(s);list();
+  box.querySelector('.tall').textContent=`The controls take ${body.offsetTop-ui.offsetTop} of height.`;
+  box.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+    if(d.tab){if(d.tab===s.tab)return;s.tab=d.tab;
+      if(v.sort){s.sort=s.tab;ui.querySelector('.icons>div').innerHTML=smalls(s,SORT[s.tab],'sort')}}
+    else if(d.sort)s.sort=d.sort;
+    else if(d.set)s.grid=d.set==='1';
+    else if('grid' in d)s.grid=!s.grid;
+    sync();list();});
+});
+document.getElementById('mode').onclick=e=>{const l=document.documentElement.dataset.theme==='light';document.documentElement.dataset.theme=l?'dark':'light';e.target.textContent=l?'Show in light':'Show in dark'};
+</script>
+</body>
+</html>

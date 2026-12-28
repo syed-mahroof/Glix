@@ -2,13 +2,32 @@
 // Pure helpers for the review card and its story share image
 // (components/ReviewShareImage.tsx, components/ReviewShareSheet.tsx).
 
-const VERDICTS = ['Unwatchable', 'Bad', 'Weak', 'Meh', 'Okay', 'Good', 'Really good', 'Great', 'Loved it', 'Masterpiece'];
+export const ABSOLUTE_CINEMA = 'Absolute cinema';
+
+const VERDICTS = [
+  ['Unwatchable', 'Complete misfire', 'Total trainwreck', 'Bottom of the barrel', 'Total disaster'],
+  ['Bad', 'Painful watch', 'A mess', 'Hard to sit through', 'Terrible'],
+  ['Weak', 'A rough watch', 'Hard to recommend', 'Pretty poor', 'Well below par'],
+  ['Meh', 'Underwhelming', 'Falls short', 'Forgettable', 'Below average'],
+  ['Okay', 'Average', 'Middle of the road', 'Mixed feelings', 'Mid'],
+  ['Good', 'Decent watch', 'Good overall', 'Liked it', 'Fairly good'],
+  ['Really good', 'Solid watch', 'Glad I watched', 'Pretty good', 'Better than decent'],
+  ['Great', 'Excellent watch', 'Easy recommend', 'Well worth it', 'Impressive'],
+  ['Loved it', 'Outstanding', 'Nearly flawless', 'A standout', 'One of my favorites'],
+  ['Masterpiece', ABSOLUTE_CINEMA, 'All-timer', 'Instant classic', 'Flawless'],
+] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** One word for each half-star step (4.5 → "Loved it"); null when unrated. */
+/** The default phrase for an existing rating or a shared review. */
 export function verdict(rating: number): string | null {
-  const step = Math.round(rating * 2);
-  return step >= 1 && step <= 10 ? VERDICTS[step - 1] : null;
+  return VERDICTS[Math.round(rating * 2) - 1]?.[0] ?? null;
+}
+
+export function pickReviewVerdict(rating: number, previous?: string): string | null {
+  const pool = VERDICTS[Math.round(rating * 2) - 1];
+  if (!pool) return null;
+  const choices = pool.filter((phrase) => phrase !== previous);
+  return choices[Math.floor(Math.random() * choices.length)];
 }
 
 /** A note that fits a share image: blank lines collapsed, cut at a word

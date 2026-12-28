@@ -1,5 +1,209 @@
 # Glix Project Context
 
+## 2026-12-28 — App refinement: library, Upcoming, episode, Discover, Profile, Analytics, Community and sign-in
+
+- Asked for: every approved mockup built (Upcoming A "Colour rows", Profile A refined, Discover B and the rest), with a lighter version for slow phones. Spec: `docs/superpowers/specs/2026-12-28-app-refinement-design.md`; plan: `docs/superpowers/plans/2026-12-28-app-refinement.md`.
+- List and grid: one button whose icon turns from rows to tiles (`ViewToggle.tsx`), on the Shows, Movies, My Shows, My Movies and My Anime pages. Grid cards: clean posters for shows, poster tickets for movies.
+- My Shows, My Movies, My Anime: coloured rows with a season bar and the next episode, tickets with your rating and date, and shelves by progress in the grid (`LibraryFrame.tsx`, `LibraryShowRow.tsx`, `LibraryMovieRow.tsx`, `LibraryCards.tsx`, `lib/libraryShelves.ts`).
+- Upcoming: rows take the colour of their poster and the next release stands out with a countdown; grid by day; calendar with posters, ticks for watched and a dot for missed (`UpcomingRow.tsx`, `UpcomingDay.tsx`, `UpcomingCountdown.tsx`, `CalendarGrid.tsx`, `lib/upcomingLayout.ts`, `lib/calendarDays.ts`, `lib/useNow.ts`).
+- Episode page: the photo melts into the page, an episode rail and the next episode under the Watched button, cast faces for the MVP vote. Season page: progress ring and the next episode.
+- Discover: wide streaming cards with the service logo and an add button, outlined Top 10 numerals, posters with rating and year. The separate search page (`app/search.tsx`) is removed: nothing opened it, and its test for late answers now covers the Discover search.
+- Profile: one Library block of four tiles (`LibraryPockets.tsx`), then Badges and one Insights card. Community appears once. Analytics and Statistics are one page; `/statistics` redirects there. Year in Review fits all 12 months (`BarRow.tsx`).
+- Community: each comment names its show and episode and opens it. Comments on episodes now appear in the feed, but only for episodes you have watched. A spoiler is not drawn until opened and says what it spoils. "View 1 reply" replaces "View 1 replies". The comments page takes its show's colour. Followers show how many shows you share. Create account and reset password carry the logo and glow (`PageHead.tsx`, `AuthHead.tsx`).
+- API, all additions optional for older app builds: watchlist `my_rating` and `theater_format`; episode detail `watched_at`, `comment_count` and `show.total_seasons`; comment feed `about`; follower lists `shows_in_common` (one query a page, null for private people). No migration.
+- Slow phones and Reduce Motion: `prefersStill()` keeps the same layout and actions with still icons, no spreading posters, no fades and smaller Discover pictures.
+- Removed because these changes left them unused: `LayoutToggle`, `TabPill`, `FloatingFilterButton`, `BorderBeam`, `MVPVotingSheet`, `ContinueWatchingCard`, `ReactionSummary`, and `upcomingCountdown` in `lib/dateFormat.ts`. `formatCountdown` there is now used only by its own tests.
+- Checked: `npm run typecheck` clean; `npx jest` 899 of 900 pass (the one failure is named below); `pytest` 367 pass. Web preview with sample data against the approved pictures at 390 and 360 wide, dark and light, and with Reduce Motion.
+- Known, not from this work: the `skippedFrames` "series complete" test times out at 5 seconds, as it did before; the watchlist still makes two extra lookups for each show you never started (`get_last_watched_at`).
+- Not verified: a real phone, and the automatic slow-phone switch on a real slow phone. Not committed. The new API fields need a backend deploy before the app shows them.
+
+## 2026-12-28 — Themed icon traced from the real logo, and iPhone light, dark and tinted icons
+
+- Asked for: a themed icon closer to the original, and a logo variant for each phone's icon styles. Replaces the simplified themed drawing in the entry below.
+- `client-mobile/assets/adaptive-icon-monochrome.png`: redrawn. The outer rings, the orbit and the lower loop are traced from the lines in `Glix.png`; the lens ring, dial ticks (40, fewer than the original) and pupil arc are drawn to match, with soft glass shading as partial transparency.
+- `client-mobile/assets/ios-icon-light.png`, `ios-icon-dark.png` (transparent, iOS adds its own dark background) and `ios-icon-tinted.png` (greyscale) are new, wired through `ios.icon` in `client-mobile/app.json`. The logo fills 80% of the width and the square border drawn inside the old icon is gone.
+- Not changed: `icon.png` (still the fallback), the favicon, the splash and the login logo.
+- Limit: brand styles such as ART+, Flux and Radiance on OPPO and OnePlus phones are drawn by the phone maker for apps it supports. An app can only supply the colour and one-colour layers.
+- Checked: simulated masks cut 0% in six shapes, 0.46% in the 7-sided cookie, about 23% in a wide oval. Expo's own Android and iPhone icon generators ran on the real `app.json` in a scratch folder and wrote every variant. `npm run typecheck` clean; `npx jest` 106 suites / 806 pass (30-second test limit, two workers per half).
+- Not verified: a real phone. A launcher that ignores partial transparency would show the glass shading differently. Needs a new store build. Not committed.
+
+## 2026-12-28 — Android icon fits every launcher shape, plus a themed version
+
+- Asked for: "resize and themed", sharper and more refined. Before, `adaptive-icon.png` was a copy of `icon.png`: the logo was about 694 x 717 px where Android normally shows only the middle 683, so every shape cut its outer ring. The layer behind it was white.
+- `client-mobile/assets/adaptive-icon.png`: rebuilt at 2048 x 2048 from the full-size artwork (`Glix.png`, 1254 px). Transparent, no tile or border, lines slightly heavier, logo sized to Android's 66 of 108 dp safe circle.
+- `client-mobile/assets/adaptive-icon-monochrome.png` (new): a simplified one-colour drawing (ring, orbit, lens) for themed icons on Android 13 and later. The fine glass rings and dial ticks are left out because they vanish at icon size.
+- `client-mobile/app.json`: `android.adaptiveIcon.monochromeImage` added, `backgroundColor` `#ffffff` to `#000000`.
+- Not changed: `icon.png` (iPhone), the favicon, the splash and the login logo.
+- Checked: simulated masks cut 0% of the logo in circle, squircle, rounded, square, teardrop and arch, 0.15% in the 7-sided cookie. A wide oval (72% high) still cuts about 26%; accepted, since fitting it would make the logo tiny everywhere else. Expo's own icon generator ran on the real `app.json` in a scratch folder and wrote the foreground, monochrome and `ic_launcher.xml` files. `npm run typecheck` clean. `npx jest` in two halves next to the typecheck: 790 of 806 passed, 16 failed in 8 files, and every failure reason logged was the 5-second timeout. Those 8 files passed when rerun with less load (`skippedFrames` needed a run of its own).
+- Not verified: a real phone or launcher. Android 7 and older show the logo smaller, because they draw the whole canvas. Needs a new store build; `eas update` cannot change an app icon. Not committed.
+
+## 2026-12-26 — Movies hub: two big tabs
+
+- Asked for: option A of the mockups. Design: `docs/superpowers/specs/2026-12-26-movies-hub-tabs-design.md`.
+- `app/(tabs)/movies.tsx`: the three pills became two tabs, Watch next and Watched, 50 high like Shows and Discover (`SegmentedControl large`). List/grid is one 50 by 50 button beside them, so the controls use one row instead of two.
+- Watched now always shows the most recently watched movie first. The Last watched tab was that same list in that order, so it is gone. Before, Watched was ordered by when the entry last changed. My Movies and Anime under Profile keep their Last Watched filter.
+- `components/tour/`: the practice Movies hub and the button guide follow. The guide now has 44 buttons, not 45.
+- Links that open a tab still work: `highlightFilter` accepts `WATCH_NEXT` and `WATCHED`. Nothing in the app sent `LAST_WATCHED`.
+- Checks: new `moviesTabs.test.tsx` (4) and one more test in `tour.test.tsx`; all five failed first. `npm run typecheck` clean. Full `npx jest --testTimeout=20000` in two halves: 805 of 806 passed; `skippedFrames` "series complete" ran out of time while the web build was running, and passed when run again alone. Expo web build: both tabs, the order, list and grid, and the guide's Movies page at 360 wide in dark; Watch next at 320 wide in light.
+- Not verified: a real phone (haptics, TalkBack/VoiceOver, large text).
+
+## 2026-12-26 — New-user tour and a guide to every button
+
+- Asked for: the tour from the mockup, all of it, for first-time users, skippable, and reachable again from Settings. Design: `docs/superpowers/specs/2026-12-26-new-user-tour-design.md`.
+- New route `app/tour.tsx`. `/tour` runs once, right after "Add a few shows": a welcome, four moves the user does with their own hands (tick an episode; open the hourglass; tap Upcoming; hold a poster and save it), and a closing ticket. Skip is on every step. `/tour?mode=steps` and `/tour?mode=guide` open the moves or the button guide directly and go back to where they were opened.
+- The guide puts a lime dot on all 45 buttons of the four hubs. A tap explains the button and never uses it; "Next button" walks through all of them.
+- New `components/tour/`: `content.ts` (every text and sample title), `Practice.tsx` (the four hubs from the app's real parts, with sample data in local state), `Spotlight.tsx` (the dark layer with a gliding light), `Scenes.tsx` (welcome, ticket, flying poster). Nothing is saved or sent. On the first run the practice rows are the shows the user just picked.
+- `app/onboarding.tsx`: the three text slides, their dots and the swipe are gone. The show picker, Skip and the retry card stay, and it now ends at `/tour`. `app/settings.tsx`: new Help section with "Take the tour" and "What every button does". `app/_layout.tsx`: the route, without the back swipe. `components/IconTabs.tsx`: optional `wrap` around each icon, used only by the tour.
+- Reduce Motion and slow phones: same steps, nothing glides, pulses or flies. The pulse stops in the background. With a screen reader every step has a "Do it for me" button and nothing moves on by itself.
+- Found while clicking through and fixed: the light stayed on the pressed button and hid what the tap had changed, so it now opens onto the result; a sample movie named Oppenheimer had the poster of Dune: Part Two, and now has the right name; guide dots were cut off on Profile's numbers; "Countdown" touched its neighbour on the ticket at 320 wide.
+- Checks: new `tour.test.tsx` (11) and `settingsHelp.test.tsx` (2), `onboardingRecovery.test.tsx` updated. The tour and onboarding tests failed first; the Settings test was written after its code. `npm run typecheck` clean. Full `npx jest --testTimeout=20000` in two halves: 801 of 801 passed. With Jest's normal 5 s limit two older tests time out on this computer (`skippedFrames` "series complete", `ratingReviewCard` share). In the Expo web build: onboarding to tour to home, Skip, both Settings entries and back, all four moves, the ticket, the guide on all four hubs, dark and light, 320, 360 and 390 wide, and Reduce Motion.
+- Not verified: a real phone (hold gesture, haptics, Android back button, TalkBack/VoiceOver, large text). The show picker was seen with sample posters only, because the local movie database returns no titles.
+- Keep in mind: a hub that gains or loses a button needs the same change in `components/tour/content.ts` and `Practice.tsx`. Users who already have an account do not get the tour on their own; they find it in Settings.
+
+## 2026-12-26 — Main tabs 50 high, and a sub-menu of icons that open
+
+- Asked for: the Shows hub's Watch list/Upcoming and Discover's Shows/Movies at the same height, 50, with bold words, because they are the main control of the page. Under them on the Shows hub, a quieter sub-menu of icons where the selected one opens to show its name. Design: `docs/superpowers/specs/2026-12-26-hub-tabs-50-design.md`.
+- `components/SegmentedControl.tsx`: new optional `large` (50 high, radius 14 with an 11 pill inside, words 16.5 bold). Only the Shows hub passes it; every other screen that uses the tabs is unchanged.
+- New `components/IconTabs.tsx`: a row of icons, the selected one in a soft grey box with a lime icon and its name. 36 high boxes in 48 high touch areas. The name slides open in 280 ms, instantly under Reduce Motion and on slow phones. On a narrow phone the closed icons go from 44 down to 36 wide so the open name is never cut.
+- `app/(tabs)/index.tsx`: Watch next, Been a while, Not started and History are now `IconTabs` (same keys, so notification links still land on the right section). List/grid became one button at the end of the row, hidden on History as before. Upcoming's List/Grid/Calendar uses the same row. `FilterPill` and `LayoutToggle` are no longer used here, but other screens still use them.
+- `app/(tabs)/discover.tsx`: Shows/Movies went from 52 to 50 high and from 13 to 16.5 bold words, icons kept.
+- New-user tour: mockup only, nothing built. `docs/prototypes/2026-12-26-new-user-tour.html` has four hands-on steps and a "?" button guide that explains 40 buttons.
+- Fault found while checking and fixed: at 320 wide the open name squeezed its own icon away.
+- Checks: new `__tests__/hubTabs.test.tsx` (6), each new behaviour failed first. `npm run typecheck` clean. Full `npx jest` in three shards: 786 of 787 passed. The one failure is `skippedFrames` › "series complete", a time-out: it needs 5.2 s alone against Jest's 5 s limit, passes with a longer limit, and uses nothing changed here. In the Expo web build against the local API with sample shows, dark and light: tabs measured 50 on both hubs, all four sections, list/grid, Upcoming's three views, and widths 320, 360 and 390.
+- Not verified: a real phone (the slide, the haptic, large text sizes), and Discover with real titles, because the movie database could not be reached from this computer.
+- Noticed, not changed: `/discover/genres/` answers 500 when the movie database is unreachable, where `/discover/releases/` answers 502. The Movies hub still has the older pills. The Expo web preview stops on `import.meta` and has no secure storage, so it was patched in the page only.
+
+## 2026-12-26 — Slow phones: nothing ends wrong, and decoration holds still
+
+- Reported: the first card of a list could stay invisible on a slow phone. Every animated component in `client-mobile/` was then checked for the same two questions: does it end right when frames are skipped, and is it too heavy for a weak phone.
+- Faults fixed. A normal phone could hit them too, a slow one much more easily:
+  - `components/EaseIn.tsx`: a row whose whole fade was skipped stayed invisible. It now writes its finished state.
+  - `components/MoviePosterCard.tsx` (Movies, grid view): when the store refused a tick, because the last save for that movie was still running, the faded poster never came back. It now returns, ready to tick again.
+  - `components/ThemeReveal.tsx`: tapping Light then Dark while the circle was still growing ended on Light. The last tap now wins.
+  - `components/EndCreditsStory.tsx` (years without an edition): a hold that began before the first frame stopped the story for good. It now carries on after release.
+- Slow phones get the still version of decoration. `lib/motion.ts` has a new `prefersStill()`: Reduce Motion is on, or `isLowEndDevice()`. `usePrefersReducedMotion()` now returns it, so every screen that already had a Reduce Motion version uses it on slow phones: hub glow, loading shimmer, poster wall, border beam, badge tilt, count-ups, hero parallax and autoplay, sheets, all End Credits editions. `EaseIn`, `AutoHeight`, `posterFlight`, `ThemeReveal`, `UpcomingGroupCard` and the confetti in `CompletionCelebration` ask it directly. `CinematicLift` skips the real Android blur there, and `TimeWatchedCard` no longer counts up unseen.
+- Kept on slow phones, because it answers a touch: button press, watched tick, episode reel slide, ticket tear, tab pill. These read `isReduceMotionEnabled()`, which still means the phone's own setting only. End Credits cards turn by tap or swipe there.
+- `isLowEndDevice()`: under 3 GB of RAM or Android older than 9, as before. On iPhone the limit is now 2.5 GB, because 3 GB iPhones are fast enough. A 4 GB budget Android phone is not counted as slow: it keeps the full motion.
+- Tests: new `__tests__/skippedFrames.test.tsx` (7) and `__tests__/slowPhone.test.tsx` (8), plus `easeIn`. The tests for each fault and for the slow-phone version failed before the change. The four frozen-entrance checks and the confetti check are guards and were not seen failing. `easeIn` and `posterFlight` now stand in for `prefersStill`.
+- Checks: `npm run typecheck` clean. `npx jest` in two shards passed 781 tests across 102 suites. In the Expo web build with sample data, as a normal and as a 2 GB phone: Shows and Settings on both, Movies on the slow one. Nothing moves while idle on the slow phone, the glow still moves on the normal one. A refused grid tick faded out and came back. Light then Dark in quick succession ended on Dark on both. The episode tick still advanced the reel on the slow phone. End Credits, Discover, the peek and the celebrations were covered by tests only.
+- Not checked: a real phone, slow or fast. No backend change, no new dependency.
+
+## 2026-12-25 — Reads wait out a waking server instead of showing a 429
+
+- Reported: "Request failed with status code 429" on Shows. That text means the response had no `detail`, and every 429 from our Django code has one, so it did not come from the Glix limit. The likely source is Render's layer while the free server wakes (a request to the sleeping server took 75 s). This is an inference: no live 429 was captured, and Render's free-tier page does not mention one.
+- In `client-mobile/lib/api.ts`, a GET that gets a 429 with no Glix source header and no `detail` now waits for `/health/` and is sent again, at most twice. This covers every screen that reads through `api`, not only Shows. Reads that fail together share one health poll. A Retry-After of up to 60 seconds is respected. Glix and TMDB limits, longer cooldowns and all writes are still not retried. A read is dropped if the account signs out during the wait.
+- `client-mobile/lib/warmup.ts` now builds the health URL per call, because `api.ts` imports it.
+- Verification: `client-mobile/__tests__/wakingServer429.test.ts` (9 tests). The retry tests failed before the change. The shared-poll and sign-out tests fail when their guard is removed. `npm run typecheck`, all 764 Jest tests across 100 suites and `git diff --check` passed. No backend change.
+- Unverified: a real wake-up on a phone. Marking an episode while the server wakes can still fail with a message, because writes are not repeated.
+
+## 2026-12-25 — Episode reel cards on Shows, ticket cards on Movies
+
+- Shows watch list (`components/ShowRow.tsx`, new `EpisodeReel.tsx`, `lib/episodeReel.ts`): larger poster, two-line title, a readable air date in place of the "4300 DAYS AGO" tag, and a strip of the season's episodes with the next one framed. The strip slides on each tick. Years used as season numbers and four-digit episode numbers fit.
+- Movies page (`components/MovieRow.tsx`, new `lib/ticketPath.ts`): Watch Next is a full ticket with year, running time and check on a tear-off stub. Watched and Last Watched are used tickets: the gap holds the tick and the watched date. Marking tears the stub off, undo slides it back. The shared tick is `components/WatchTick.tsx`.
+- `store/watchStore.ts`: marking a movie now sets `watched_at` at once and undo clears it. Before, a just-marked movie had no date until the next refetch. `SwipeWatched` has an optional `clip` prop so the stub can leave the card. Loading and missing-data rows match the new sizes. No backend change, no new dependency.
+- Checks: `npm run typecheck` clean. `npx jest` in two shards passed 764 tests across 100 suites; `watchRowCards` was rerun after adding its Reduce Motion test, 12 of 12. In the Expo web build with sample data, dark and light, 360 and 390 px wide: tick, tear, undo, swipe, highlight, refused save, three fast taps, season rollover, unreleased, missing data and very long values.
+- Not checked: a real phone (frame rate, haptics, large system text, screen reader). Rows below a removed movie still jump up instead of sliding, as before.
+- Seen: on a slow phone `components/EaseIn.tsx` could leave a list's first card invisible, with the old row too. Fixed on 2026-12-26. Design: `docs/superpowers/specs/2026-12-25-episode-reel-and-movie-ticket-design.md`.
+
+## 2026-12-24 — Profile covers and avatar customization
+
+- Added ProfileCustomizationSheet, ProfileCoverPicker and ProfileAppearance for the Profile tab and public profiles. Covers scroll with the header and replace the halo only while a cover is set. Updated Settings data stays compatible with existing remote avatars.
+- Bundled 13 original avatar portraits and an initials option. The editor previews the selected avatar, bio, backdrop crop, frame and earned badge. Save persists appearance on the account. Public profiles show saved preferences.
+- Added profile appearance to the owner and public APIs, validated editable fields and badge ownership, and exposed trending titles and TMDB backdrops. Migration 0022_profile_appearance applied to the local database.
+- Ran npm run typecheck, the four profile appearance tests, Django system and migration checks, and git diff --check. The interactive previews verified both cover modes, scrolling, portrait filters, Save and visitor presentation at widths down to 360px. npx jest --runInBand --silent --testTimeout=30000 passed 727 tests across 97 suites. venv/Scripts/python.exe -m pytest -q --create-db passed 362 tests. No connected device or live catalog validation.
+
+## 2026-12-23 — Swipe to watched, library posters, taste comparison and Upcoming labels
+
+- Mobile Shows and Movies list rows now use SwipeWatched for eligible left swipes with the original tick feedback and a five-second Undo. The existing circle, grid and long-press actions remain. dateFormat, the Shows tab and UpcomingGroupCard use Aired or Time unconfirmed, preserving earlier-day labels.
+- EditablePoster and libraryPosters add device-local, account-scoped cover choices to saved title details, library rows and grids, library peeks, personal lists, history and profile collections. The authenticated library posters endpoint checks membership before TMDBService retrieves choices.
+- Settings, watchStore and TasteComparison on other users' profiles add an opt-in animated match with shared favourites. The API checks both accounts on each read. UserProfile.share_taste defaults off. Migration 0021_taste_opt_in applied locally. Updated profile serializer, services, profile and social views, URL routes and tests.
+- npm run typecheck passed. npx jest --runInBand --silent --testTimeout=25000 passed 723 tests across 96 suites. venv/Scripts/python.exe -m pytest -q --create-db --maxfail=2 passed 360 tests. Browser demo checked with sample data. Physical device gestures, haptics, live poster delivery and multi-device behaviour remain unverified. No deployment.
+
+## 2026-12-23 — Poster transitions, season completion, interactive ratings and Last Time
+
+- Mobile only. PosterFlight animates measured movie and show poster taps over the stack. Library, Discover, search, history, profile, year review and custom list entry points retain their routes. RatingReviewCard previews half stars and commits a drag on release.
+- episodeMilestones, watchStore, the season screen, SeasonCelebration and the root layout handle confirmed season finishes. Series completion takes priority. A returning show's latest season waits for evidence of a later season to avoid celebrating weekly catch-up.
+- Show details now hosts LastTime above progress after 14 days away. It requests up to three prior watched summaries on expansion and links to the next aired episode. Active rewatches are excluded. No API or persistence changes.
+- Mobile checks included posterFlight, watchStore and ratingReviewCard tests. npm run typecheck passed. A parallel Jest run hit the review-sharing timeout. npx jest --runInBand --silent --testTimeout=20000 passed all 716 tests in 95 suites. Browser comparisons use sample data. Physical device transitions, haptics and live recap latency remain unverified.
+
+## 2026-12-23 — Cinematic Lift for recommendations, search and library
+
+- Shared the Discover animation in `client-mobile/components/CinematicLift.tsx`. `TitlePeekPressable.tsx` and `usePosterHold.ts` support movie and show recommendations, Discover search results and matches, and the shows-only Search route. `DiscoverPosterPeek.tsx`, `QuickPeek.tsx`, `MovieRow.tsx` and `ShowRow.tsx` reuse the motion with their respective actions. Existing library cards, including those in profile grids, inherit it. The hero sheet and highlight gestures retain their behavior.
+- Extended `client-mobile/__tests__/discoverPosterPeek.test.tsx` for both media types, filters, recommendation navigation and library actions. Typecheck and 712 Jest tests across 94 suites passed. Phone rendering, haptics and blur remain unverified. Additional screen concepts are previews only.
+
+## 2026-12-23 — Discover Cinematic Lift
+
+- In `client-mobile/app/(tabs)/discover.tsx`, enable poster holds on For You, releases and all feed rows for movies and shows. `HorizontalMediaList.tsx` measures the poster. `DiscoverPosterPeek.tsx` lifts it after a 380 ms hold, starts revealing details after 140 ms and respects Reduce Motion. `QuickPeek.tsx` shares watchlist state and actions. Hero and Analytics interactions stay unchanged.
+- `client-mobile/__tests__/discoverPosterPeek.test.tsx` initially failed before implementation and now covers both segments, navigation, saving, dismissal, hold timing and cancellation. Typecheck and all 704 tests across 94 suites passed. Native animation, haptics and blur remain unverified on a phone.
+
+## 2026-12-23 — Discover Quick Peek eye button
+
+- In `client-mobile/components/HeroCarousel.tsx`, replaced the labeled Quick Peek pill with a 21-point eye in a 48-point circle matching View Details. Kept the accessible name, action and existing modal.
+- Extended `client-mobile/__tests__/heroCarousel.test.tsx`. The new style assertion failed before the change. Typecheck and all 701 Jest tests passed. Device rendering remains unverified.
+
+## 2026-12-23 — Discover For You spacing
+
+- In `client-mobile/app/(tabs)/discover.tsx`, lift the populated For You row by 38 layout points only beneath a hero. Existing hero controls and other list styles are unchanged.
+- Added coverage in `client-mobile/__tests__/discoverErrors.test.tsx` for feeds with and without a hero. The new check failed before the change. Typecheck and all 701 Jest tests passed. Exact device appearance remains unverified.
+
+## 2026-12-23 — Duplicate reads and TMDB rate limits
+
+- Shows focus can share a current Watchlist read or reuse a successful read for 60 seconds. Episode changes invalidate reuse. Manual, release-time and post-mutation refreshes still fetch. Discover requests For You once per active segment and watch version, with explicit refresh and retry available.
+- Account reset invalidates Watchlist reads and cancels For You so late results cannot repopulate those stores after logout.
+- Discover feed, genre covers, filters, providers and releases, avatar options and uncached show and movie adds preserve TMDB 429 responses and send the source, request reference and Retry-After when available. Streaming releases continue to serve usable fallback data.
+- Changed Shows, Discover, their stores and session reset in `client-mobile/`. Backend changes are in `core/exceptions.py`, `search_views.py`, `views.py`, `profile_views.py` and `release_sources.py`. Watchlist payload and persistence schema are unchanged.
+- Verification: `npm run typecheck`, 700 Jest tests across 93 suites, 357 Django tests with real PostgreSQL migrations and an in-memory cache, and `git diff --check` passed. The focused mobile run covered 70 tests, including logout, manual refresh, watched progress and retry behavior. Render, live Redis and physical-device behavior remain unverified.
+
+## 2026-12-23 — Discover glass control layering
+
+- The search placeholder, search icon and filter icon now paint above the existing Discover glass. The blur and tint ignore pointer input, and the placeholder uses the existing secondary text color.
+- Updated `client-mobile/app/(tabs)/discover.tsx`.
+- The local Expo web check reproduced the blocked search field and covered icon before the fix. After the fix both controls received clicks in dark and light themes, and searching for Arcane returned its title row in each theme. The captures use sample data. Native phone rendering was not checked.
+- `npm run typecheck`, `npx jest --maxWorkers=3 --testTimeout=60000 --silent` and `git diff --check` passed. Jest reported 92 suites and 687 passing tests, with a worker teardown warning.
+
+## 2026-12-23 — Episode cache and rate-limit recovery
+
+- Season refreshes keep the cached episode ID and related watch history, rewatch ticks, interactions and notification timestamps when TMDB supplies a replacement ID for the same slot. Existing IDs with ambiguous numbering are retained and logged. A missing TMDB season no longer interrupts refresh or notification processing for other cached episodes.
+- Glix and TMDB HTTP 429 responses carry a source and request reference. The backend logs the route, source, retry delay and Render request ID. The app logs the response source when present and omits query strings, bodies and credentials. Search and Browse keep loaded pages and offer a targeted retry. Import respects Retry-After. Season ticks share reconciliation reads and overlapping Movie Watchlist reads discard older responses.
+- Main files: `backend/core/services.py`, `tasks.py`, `search_views.py`, `exceptions.py`, `rate_limit_diagnostics.py` and `config/settings/base.py`. Mobile changes are in `client-mobile/lib/{api,errors,migration}.ts`, `store/{discoverStore,watchStore}.ts`, Discover and Season.
+- Verification: `venv/Scripts/python.exe -m pytest -q --tb=short` passed 345 tests on an isolated PostgreSQL database. `npm run typecheck` and `npx jest --maxWorkers=3 --testTimeout=60000 --silent` passed, including 695 tests across 93 suites. `git diff --check` passed. Render deployment, on-device logging and real-device retry behaviour remain unverified.
+
+## 2026-12-22 — Discover, movie analytics and achievement mockups
+
+- Discover now shows recent searches and curated suggestions, compact search results, and removable applied filters above a two-column results grid. Recent queries are stored with the account-scoped Discover cache, with a five-query limit and clearing on sign-out. Removing an availability filter preserves explicit sort choices and other filters.
+- Featured titles can open Quick Peek with the existing watchlist actions and title routes. Movie analytics opens its current-year chart on the current month and supports bar taps and previous/next month controls. Unlocks and earned achievements use a shared full-card tilt and glare treatment that stops under Reduce Motion or when the app goes into the background.
+- Main files: `client-mobile/app/(tabs)/discover.tsx`, `client-mobile/store/discoverStore.ts`, `client-mobile/components/DiscoverFilterSheet.tsx`, `HeroCarousel.tsx`, `QuickPeek.tsx`, `MonthlyBarStrip.tsx`, `BadgeUnlockModal.tsx` and `TiltBadge.tsx`, plus the analytics, achievements and root routes. Implementation spec and plan are in `docs/superpowers/`.
+- Verification: `npm run typecheck` and `npx jest --maxWorkers=3 --testTimeout=60000 --silent` passed (92 suites, 687 tests). `git diff --check` passed. Phone rendering, screen-reader output and native gestures remain unverified.
+
+
+## 2026-12-22 — Glix mobile audit refinements
+
+Season episode rows wrap titles to two lines and give the original watch checkmark its own 48 × 48 point control with the full episode name. Opening details, revealing the synopsis, and changing watched state are separate actions. Upcoming keeps List, Grid, and Calendar in place with 34 × 30 point buttons, two points larger per dimension.
+
+Onboarding scrolls its posters vertically with a hidden scroll indicator and a fixed footer. A failed add can be retried on its own, or the user can continue with the titles already saved. The bottom tabs use the existing light and dark theme colors for a more translucent glass surface and stronger inactive icon contrast. Android accessibility activation calls the existing tab navigation path.
+
+Updated `client-mobile/components/EpisodeRow.tsx`, `client-mobile/app/(tabs)/index.tsx`, `client-mobile/app/onboarding.tsx`, `client-mobile/components/LiquidTabBar.tsx`, and the related mobile tests. The approved design and plan are in `docs/superpowers/{specs,plans}/2026-12-22-glix-mobile-audit-refinements*.md`.
+
+`npm run typecheck` passed. `npx jest --maxWorkers=3 --testTimeout=60000 --silent` passed all 91 suites and 680 tests. All seven episode-row and season-timing tests also passed in America/Los_Angeles. Regression checks reproduced the original episode-row focus issue and onboarding's early exit after a partial save. The Android tab color calculation exceeded 3:1 for black and white backdrops in both themes. Native-device layout, larger system text, VoiceOver and TalkBack, and physical-device glass rendering remain unverified.
+
+## 2026-12-19 — Simplified Plan your watch
+
+The show-detail planner now has one finish result, a collapsible What to watch picker, and a switch between daily time and whole episodes. The picker supports Up next, Everything left, Whole series, and individual seasons with rewatch for completed seasons. Selecting an uncached season loads that season with the existing endpoint and offers retry if it fails. Watch days and runtime details expand on demand.
+
+Both pace amounts, the selected mode and watch days persist. Older settings keep their time and days. The plan respects local release days and reports a catch-up date for available episodes when the full finish is pending. Undated and uncached episodes contribute to the workload without implying a release day. The planner uses current show details for release dates and the watchlist for watched progress.
+
+Updated `app/show/[id].tsx`, `components/SeriesWatchCalculator.tsx`, `lib/watchPlan.ts`, `store/preferencesStore.ts`, and their mobile tests. The approved design and plan are in `docs/superpowers/{specs,plans}/2026-12-19-simplified-watch-planner*.md`.
+
+`npm run typecheck` passed. `npx jest --maxWorkers=3 --testTimeout=60000 --silent` passed all 89 suites and 675 tests. All 36 planner and date tests also passed in the America/Los_Angeles time zone. Physical-device layout, large text, and screen-reader interaction remain unverified.
+
+## 2026-12-19 — Rotating review phrases and Absolute cinema reaction
+
+The private review card on show and movie detail now picks one of five phrases per half-star score and skips the last phrase used for that score on the open card. Absolute cinema adds a decorative gray-haired face with two raised palms in both themes. Existing reviews reopen with the default verdict, which share images also use. A failed rating save restores the previous score and phrase. Ratings and notes keep the existing API contract.
+
+Updated `client-mobile/components/RatingReviewCard.tsx`, `client-mobile/lib/reviewShare.ts`, and their two test files. The design and plan are in `docs/superpowers/{specs,plans}/2026-12-19-review-rating-phrases*.md`.
+
+`npm run typecheck` passed. `npx jest --maxWorkers=2 --testTimeout=60000` passed all 89 suites and 667 tests, including both themes, half-star selection, note protection, and failed-save recovery. The new card tests reproduced the fixed-label behavior before the change. All 50 app phrases match the approved demo. Real-device emoji rendering, large text and VoiceOver/TalkBack are unverified.
+
 ## 2026-12-19 — Shared pictures: posters no longer at risk of going missing on Android
 
 **What was wrong.** The standard End Credits picture and the review picture (poster, card, ticket) drew their posters with `expo-image`. On Android 8 and newer Glide may hand out hardware bitmaps for those, and `react-native-view-shot` draws into a software canvas, which cannot draw them. Neither picture waited for its posters either. Found by reading the library sources (Glide 4.16 `DecodeJob`, view-shot `ViewShot.java`), not seen on a phone.
@@ -318,7 +522,7 @@ Cold start now goes from the native splash into the app with no size jump and no
 3. **Hard cut into the app.**
    - Fix: new `components/ColdStartHandoff.tsx`, mounted by `_layout.tsx` over the freshly mounted Stack. It draws the native splash's exact frame, hides the native splash on its first layout, then animates:
      - full tier (signed in, capable phone): the lime halo blooms behind the logo (200 ms), then rises off the top edge where Home's HaloGlow sits while the logo recedes and the overlay fades (560 ms, First Light's exit values). About 760 ms.
-     - lite tier: a 250 ms cross-fade; the halo is never mounted. Used under Reduce Motion, on low-spec phones (`isLowEndDevice` in `lib/motion.ts`: under 3 GB RAM or Android below API 28), and when signed out (login has no HaloGlow).
+     - lite tier: a 250 ms cross-fade; the halo is never mounted. Used under Reduce Motion, on low-spec phones (`isLowEndDevice` in `lib/motion.ts`: under 3 GB RAM, 2.5 GB on iOS, or Android below API 28), and when signed out (login has no HaloGlow).
    - Taps pass through (`pointerEvents="none"`). A 4 s watchdog ends it if `hideAsync` or an animation callback never arrives.
 - First Light (`AnimatedSplash`, shown only after login/register) is unchanged.
 - Files: `app.json`, `app/_layout.tsx`, `components/ColdStartHandoff.tsx` (new), `lib/motion.ts`, `__tests__/coldStartHandoff.test.tsx` (new).
@@ -784,18 +988,18 @@ There are 32 `.tsx` route files under `client-mobile/app/`, including two layout
 - `forgot-password.tsx`: email OTP request, verify, and password reset.
 - `loading.tsx`: authenticated bootstrap, backend warm-up, prefetch, animated splash hand-off.
 - `onboarding.tsx`: first-use quick-add flow.
+- `tour.tsx`: new-user tour and button guide on practice screens (`?mode=steps`, `?mode=guide`).
 
 ### Main tabs
 
 - `(tabs)/index.tsx`: Shows Hub with Watch List, Upcoming, Watch History, list/grid/calendar layouts, catch-up, anime split, and completion feedback.
-- `(tabs)/movies.tsx`: Movies Hub with Watch Next, Watched, Last Watched, filters, and list/grid layouts.
+- `(tabs)/movies.tsx`: Movies Hub with two main tabs, Watch next and Watched (most recent first), and list/grid layouts.
 - `(tabs)/discover.tsx`: Discover Hub with hero carousel, Series/Movies feeds, filters, search, pagination, and For You.
 - `(tabs)/profile.tsx`: Profile Hub with profile, watch-time, social, media, reviews, lists, and settings links.
 - `(tabs)/upcoming.tsx`: retired redirect route; not an independent active screen.
 
 ### Media routes
 
-- `search.tsx`: universal show/movie search and add/open actions.
 - `show/[id].tsx`: show detail, watchlist, favorite, trailer, provider, review, comment, list, and rewatch actions.
 - `show/[id]/season/[season].tsx`: season episodes, progress, bulk actions, catch-up, and rewatch mode.
 - `show/[id]/comments.tsx`: show comments, replies, likes, and reports.
@@ -810,7 +1014,7 @@ There are 32 `.tsx` route files under `client-mobile/app/`, including two layout
 - `user/[username].tsx`: public profile.
 - `user/[username]/connections.tsx`: followers/following.
 - `analytics.tsx`: TV/Movie analytics dashboard.
-- `statistics.tsx`: detailed statistics.
+- `statistics.tsx`: redirects to `analytics.tsx`, which holds both since 2026-12-28.
 - `achievements.tsx`: badge progress.
 - `year-review.tsx`: yearly recap and share image.
 - `settings.tsx`: theme, default layout, profile editing, notifications, data, logout.

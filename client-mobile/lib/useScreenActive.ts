@@ -8,8 +8,12 @@ const subscribe = (notify: () => void) => {
   return () => subscription.remove();
 };
 
+export function useAppForeground(): boolean {
+  return useSyncExternalStore(subscribe, foreground, () => true);
+}
+
 export function useScreenActive(): boolean {
   const focused = useIsFocused();
-  const active = useSyncExternalStore(subscribe, foreground, () => true);
+  const active = useAppForeground();
   return focused && active;
 }

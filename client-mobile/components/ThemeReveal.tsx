@@ -8,14 +8,14 @@
 // low-end Android. Here the only animated work is transform + opacity on one
 // solid circle, which runs on the UI thread at the same cost on any phone,
 // and the expensive part (every screen re-rendering with new colours) happens
-// while nothing is visible to jank. Reduce Motion or "no visible change" =
-// an instant switch.
+// while nothing is visible to jank. Reduce Motion, a slow phone or "no
+// visible change" = an instant switch. The last tap always wins.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Appearance, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { isReduceMotionEnabled } from '../lib/motion';
+import { prefersStill } from '../lib/motion';
 import { themes, useAppTheme, type ThemeName } from '../lib/theme';
 import type { ThemePreference } from '../store/themeStore';
 
@@ -55,11 +55,15 @@ export default function ThemeRevealHost() {
   const [cover, setCover] = useState<{ color: string; origin: RevealOrigin; r: number } | null>(null);
   const scale = useSharedValue(0);
   const opacity = useSharedValue(1);
+  // Each tap takes the next number; a reveal whose number has passed is dropped.
+  const turn = useRef(0);
 
   useEffect(() => {
     start = (next, origin) => {
+      const mine = ++turn.current;
       const target = resolveTheme(next);
-      if (target === name || isReduceMotionEnabled()) {
+      if (target === name || prefersStill()) {
+        setCover(null);
         setPreference(next);
         return;
       }
@@ -68,9 +72,11 @@ export default function ThemeRevealHost() {
       setCover({ color: themes[target].colors.bg, origin, r: coverRadius(origin, width, height) });
       const done = () => setCover(null);
       const covered = () => {
+        if (mine !== turn.current) return;
         setPreference(next);
         // Two frames so the re-themed tree has painted under the cover.
         requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (mine !== turn.current) return;
           opacity.value = withTiming(0, { duration: FADE_MS }, (finished) => { if (finished) runOnJS(done)(); });
         }));
       };

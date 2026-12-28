@@ -16,57 +16,47 @@ import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import PressableScale from './PressableScale';
-import BorderBeam from './BorderBeam';
-import RollingText from './RollingText';
-import {
-  formatCountdown,
-  formatDaysAgo,
-  hasAiredAt,
-  pad,
-  resolveAirInstant,
-  resolveDisplayDateIso,
-  todayLocalIso,
-} from '../lib/dateFormat';
-import { isReduceMotionEnabled, staggerEntering } from '../lib/motion';
+import { pad } from '../lib/dateFormat';
+import { staggerEntering, usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 import { formatEpisodeRange, type UpcomingItem } from '../lib/upcoming';
-
-const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
+import PosterTint, { TINT_QUIET } from './PosterTint';
+import PressableScale from './PressableScale';
+import UpcomingCountdown, { useCountdown } from './UpcomingCountdown';
+import { agoLabel, nextEdge, POSTER_URL, spokenWhen } from './UpcomingRow';
 
 interface Props {
   groupKey: string;
   items: UpcomingItem[];
   now: Date;
+  past: boolean;
+  next: boolean;
+  /** The page is on screen, so the countdown may run. */
+  live: boolean;
   expanded: boolean;
   onToggle: (groupKey: string) => void;
   onMarkWatched: (item: UpcomingItem) => void;
   onMarkAllWatched: (items: UpcomingItem[]) => void;
 }
 
-function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWatched, onMarkAllWatched }: Props) {
+function UpcomingGroupCard({ groupKey, items, now, past, next, live, expanded, onToggle, onMarkWatched, onMarkAllWatched }: Props) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
+  const still = usePrefersReducedMotion();
 
   const first = items[0];
   const count = items.length;
   const range = formatEpisodeRange(items);
-  const target = resolveAirInstant(first.airDate, first.airDateTime, first.airsTime, first.airsTimezone);
-  const { formatted, isImminent, dayOfWeek } = formatCountdown(target, now);
-  const displayDateIso = resolveDisplayDateIso(first.airDate, first.airDateTime, first.airsTime, first.airsTimezone);
-  const isOverdue = displayDateIso < todayLocalIso(now);
-  const isToday = displayDateIso === todayLocalIso(now);
-  const when = isOverdue ? formatDaysAgo(displayDateIso, now) : `${formatted} (${dayOfWeek})`;
-  const markable = hasAiredAt(first.airDate, first.airDateTime, first.airsTime, first.airsTimezone, now)
-    ? items.filter((i) => i.episodeId != null)
-    : [];
+  const countdown = useCountdown(first, now, live && !past);
+  const quiet = past ? c.textSecondary : TINT_QUIET[theme.name];
+  const markable = countdown.state === 'out' ? items.filter((i) => i.episodeId != null) : [];
 
   const rotation = useSharedValue(expanded ? 180 : 0);
   useEffect(() => {
     const to = expanded ? 180 : 0;
-    rotation.value = isReduceMotionEnabled() ? to : withTiming(to, { duration: 220 });
-  }, [expanded, rotation]);
+    rotation.value = still ? to : withTiming(to, { duration: 220 });
+  }, [expanded, rotation, still]);
   const chevronStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
 
   const toggle = () => {
@@ -75,13 +65,14 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
   };
 
   return (
-    <View style={[styles.card, { backgroundColor: c.glassFill, borderColor: expanded ? c.accentInk : c.hairline }]}>
+    <View style={[styles.card, { backgroundColor: c.glassFill, borderColor: expanded ? c.accentInk : c.hairline }, next && nextEdge(c, still)]}>
+      {!past && <PosterTint path={first.posterPath} />}
       <PressableScale
         scaleTo={0.98}
         onPress={toggle}
         style={styles.head}
         accessibilityRole="button"
-        accessibilityLabel={`${first.showTitle}, ${count} episodes, ${range}, ${when}`}
+        accessibilityLabel={`${first.showTitle}, ${count} episodes, ${range}, ${spokenWhen(first, countdown, past, now)}`}
         accessibilityHint={expanded ? 'Hides the episode list' : 'Shows the episode list'}
         accessibilityState={{ expanded }}
       >
@@ -90,7 +81,7 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
           <View style={[styles.deckLayer, styles.deckBack, { backgroundColor: c.bgElevated, borderColor: c.hairline }]} />
           <View style={[styles.deckLayer, styles.deckMid, { backgroundColor: c.bgElevated, borderColor: c.hairline }]} />
           <Image
-            source={first.posterPath ? { uri: `${POSTER_BASE_URL}${first.posterPath}` } : undefined}
+            source={first.posterPath ? { uri: `${POSTER_URL}${first.posterPath}` } : undefined}
             style={[styles.poster, { backgroundColor: c.bgElevated }]}
             contentFit="cover"
             transition={150}
@@ -100,27 +91,20 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
         </View>
 
         <View style={styles.textCol}>
-          <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={1}>
+          <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={next ? 2 : 1}>
             {first.showTitle}
           </Text>
           <View style={styles.metaRow}>
             <View style={[styles.countPill, { backgroundColor: c.accentFill }]}>
-              <Text style={[styles.countText, { color: c.onAccent }]}>{count} EPISODES</Text>
+              <Text style={[styles.countText, { color: c.onAccent }]}>{count} episodes</Text>
             </View>
-            <Text style={[styles.range, { color: c.textSecondary }]} numberOfLines={1}>
+            <Text style={[styles.range, { color: quiet }]} numberOfLines={1}>
               {range}
             </Text>
           </View>
-          <RollingText
-            itemKey={groupKey}
-            text={when}
-            style={[
-              styles.countdown,
-              { color: c.textSecondary },
-              isImminent && { color: c.accentInk },
-              isOverdue && { color: c.negative },
-            ]}
-          />
+          {past
+            ? <Text style={[styles.ago, { color: c.negative }]}>{agoLabel(first, now)}</Text>
+            : <UpcomingCountdown countdown={countdown} itemKey={groupKey} next={next} quiet={quiet} />}
         </View>
 
         <Animated.View style={[styles.chevronBtn, { backgroundColor: expanded ? c.accentFill : c.accentDim }, chevronStyle]}>
@@ -133,7 +117,7 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
           {items.map((ep, i) => {
             const canMark = markable.includes(ep);
             return (
-              <Animated.View key={ep.key} entering={staggerEntering(Math.min(i, 8), 28, 220)}>
+              <Animated.View key={ep.key} entering={still ? undefined : staggerEntering(Math.min(i, 8), 28, 220)}>
                 <PressableScale
                   scaleTo={0.98}
                   style={[styles.epRow, i > 0 && { borderTopColor: c.hairline, borderTopWidth: StyleSheet.hairlineWidth }]}
@@ -201,7 +185,6 @@ function UpcomingGroupCard({ groupKey, items, now, expanded, onToggle, onMarkWat
           </View>
         </View>
       )}
-      {isToday && !expanded && <BorderBeam radius={16} color={c.accentFill} />}
     </View>
   );
 }
@@ -210,24 +193,24 @@ export default React.memo(UpcomingGroupCard);
 
 const styles = StyleSheet.create({
   card: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
+    borderWidth: 1,
+    borderRadius: 18,
     marginBottom: 10,
     overflow: 'hidden',
   },
-  head: { flexDirection: 'row', gap: 12, padding: 10, alignItems: 'center' },
-  deck: { width: 62, height: 84, justifyContent: 'flex-end' },
-  deckLayer: { position: 'absolute', width: 54, height: 80, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
+  head: { flexDirection: 'row', gap: 13, padding: 10, alignItems: 'center' },
+  deck: { width: 66, height: 94, justifyContent: 'flex-end' },
+  deckLayer: { position: 'absolute', width: 58, height: 87, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth },
   deckBack: { left: 8, top: 0, opacity: 0.55 },
-  deckMid: { left: 4, top: 2, opacity: 0.85 },
-  poster: { width: 54, height: 80, borderRadius: 10 },
-  textCol: { flex: 1, gap: 5 },
-  title: { fontSize: 15, fontWeight: '700' },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  countPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
-  countText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
-  range: { fontSize: 12, flexShrink: 1 },
-  countdown: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  deckMid: { left: 4, top: 3, opacity: 0.85 },
+  poster: { width: 58, height: 87, borderRadius: 11 },
+  textCol: { flex: 1 },
+  title: { fontSize: 16, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
+  countPill: { borderRadius: 7, paddingHorizontal: 7, paddingVertical: 1 },
+  countText: { fontSize: 12, lineHeight: 16, fontWeight: '800' },
+  range: { fontSize: 13, flexShrink: 1 },
+  ago: { fontSize: 13, lineHeight: 18, fontWeight: '700', marginTop: 3 },
   chevronBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   body: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingBottom: 12 },
   epRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },

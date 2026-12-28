@@ -4,6 +4,7 @@
 
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import EditablePoster from '../../components/EditablePoster';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
@@ -47,6 +48,7 @@ import { CastCard } from '../../components/CastCard';
 import ProgressiveBlur from '../../components/ProgressiveBlur';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
+import TitlePeekPressable from '../../components/TitlePeekPressable';
 import { ProviderBadge } from '../../components/ProviderBadge';
 import RatingReviewCard from '../../components/RatingReviewCard';
 import Snackbar from '../../components/Snackbar';
@@ -61,7 +63,6 @@ import { RemovedMovieSnapshot, useWatchStore } from '../../store/watchStore';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const BACKDROP_BASE_URL = 'https://image.tmdb.org/t/p/w1280';
 const BACKDROP_HEIGHT = 300;
-const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
 const REC_POSTER_URL = 'https://image.tmdb.org/t/p/w185';
 
 interface MovieDetail {
@@ -563,12 +564,8 @@ export default function MovieDetailScreen() {
         <View style={styles.heroRow}>
           {/* Poster lifts into place on open (see show/[id].tsx). */}
           <Animated.View entering={POSTER_ENTER}>
-            <Image
-              source={d.poster_path ? { uri: `${POSTER_BASE_URL}${d.poster_path}` } : undefined}
-              style={[styles.poster, { backgroundColor: c.bgElevated, borderColor: c.bg }]}
-              contentFit="cover"
-              transition={200}
-            />
+            <EditablePoster kind="movie" id={tmdbId} original={d.poster_path ?? null}
+              saved={isInWatchlist} style={styles.poster} />
           </Animated.View>
           <View style={styles.heroMeta}>
             <Text style={[styles.movieTitle, { color: c.textPrimary }]} numberOfLines={3}>{d.title}</Text>
@@ -753,7 +750,7 @@ export default function MovieDetailScreen() {
             <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>More Like This</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
               {recommendations.map((item) => (
-                <PressableScale
+                <TitlePeekPressable item={{ ...item, media_type: 'movie' }}
                   key={item.tmdb_id}
                   style={styles.recCard}
                   onPress={() =>
@@ -778,7 +775,7 @@ export default function MovieDetailScreen() {
                   <Text style={[styles.recTitle, { color: c.textSecondary }]} numberOfLines={2}>{item.title}</Text>
                   {/* Gold rating star — pre-existing non-token color, unrelated to light/dark, left as-is per migration rules. */}
                   <Text style={styles.recRating}>★ {item.vote_average.toFixed(1)}</Text>
-                </PressableScale>
+                </TitlePeekPressable>
               ))}
             </ScrollView>
           </View>

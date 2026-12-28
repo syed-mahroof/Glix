@@ -16,7 +16,11 @@ from typing import Any, Optional
 
 import requests
 from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
+from django.utils.http import parse_http_date_safe
+from urllib3.util.retry import Retry
 
 from core.cache_utils import safe_cache_get, safe_cache_set
 from core.models import CachedEpisode, CachedShow, MovieCache
@@ -122,8 +126,6 @@ def _get_shared_tmdb_session() -> requests.Session:
             return _shared_tmdb_session
 
         from requests.adapters import HTTPAdapter
-        from urllib3.util.retry import Retry
-
         session = requests.Session()
         # total=4/backoff_factor=1 previously had a worst case of 1+2+4+8=15s of
         # pure backoff sleep alone (urllib3's exponential formula), on top of the
@@ -147,9 +149,9 @@ def _get_shared_tmdb_session() -> requests.Session:
         # backoff (0.5+1=1.5s) ≈ 13.5s worst case, inside the client's
         # budget with margin for TLS/serialization overhead — see
         # TMDBService.__init__'s `timeout` default below.
-        retry_strategy = Retry(
+        retry_strategy = _TMDBRetry(
             total=2,
-            status_forcelist=[429, 500, 502, 503, 504],
+            status_forcelist=[500, 502, 503, 504],
             allowed_methods=["HEAD", "GET", "OPTIONS"],
             backoff_factor=0.5,
         )
@@ -160,6 +162,13 @@ def _get_shared_tmdb_session() -> requests.Session:
         return session
 
 
+class _TMDBRetry(Retry):
+    def is_retry(self, method, status_code, has_retry_after=False):
+        # Surface TMDB's cooldown immediately. Waiting here ties up a web worker
+        # and used to disguise an exhausted 429 as a generic 502.
+        return status_code != 429 and super().is_retry(method, status_code, has_retry_after)
+
+
 class TMDBServiceError(Exception):
     """Raised when TMDB is unreachable AND no local cache fallback exists."""
 
@@ -168,6 +177,10 @@ class TMDBNotFoundError(TMDBServiceError):
 
 class TMDBRateLimitError(TMDBServiceError):
     """Raised when TMDB returns a 429."""
+
+    def __init__(self, message, *, retry_after=None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 # TMDB has no dedicated "Anime" genre. Documented heuristic (Phase K, mirrors
@@ -231,6 +244,15 @@ class TMDBService:
         url = f"{TMDB_BASE_URL}{path}"
         try:
             response = self.session.get(url, params=query, timeout=self.timeout)
+            if response.status_code == 429:
+                hint = response.headers.get("Retry-After", "")
+                retry_at = parse_http_date_safe(hint)
+                if retry_at is not None:
+                    retry_after = str(max(0, retry_at - int(timezone.now().timestamp())))
+                else:
+                    retry_after = hint if re.fullmatch(r"[0-9]{1,10}", hint) else None
+                logger.warning("tmdb_429 endpoint=%s retry_after=%s", path, retry_after or "-")
+                raise TMDBRateLimitError("TMDB rate limit exceeded.", retry_after=retry_after)
             response.raise_for_status()
             data = response.json()
             if use_cache and cache_key:
@@ -243,8 +265,6 @@ class TMDBService:
             if exc.response is not None:
                 if exc.response.status_code == 404:
                     raise TMDBNotFoundError("Resource not found on TMDB.")
-                if exc.response.status_code == 429:
-                    raise TMDBRateLimitError("TMDB rate limit exceeded.")
         except requests.exceptions.RequestException as exc:
             logger.error("TMDB request failed on %s: %s", url, exc)
         return None
@@ -261,9 +281,14 @@ class TMDBService:
         if cached is not None and not self._is_stale(cached.last_synced_at):
             return cached
 
-        payload = self._request(
-            f"/tv/{tmdb_id}", params={"append_to_response": "aggregate_credits,watch/providers,videos"}
-        )
+        try:
+            payload = self._request(
+                f"/tv/{tmdb_id}", params={"append_to_response": "aggregate_credits,watch/providers,videos"}
+            )
+        except TMDBRateLimitError:
+            if cached is not None:
+                return cached
+            raise
         if payload is None:
             if cached is not None:
                 logger.info("TMDB unreachable, serving stale cache for show %s", tmdb_id)
@@ -381,9 +406,14 @@ class TMDBService:
         if cached is not None and not self._is_stale(cached.last_synced_at):
             return cached
 
-        payload = self._request(
-            f"/movie/{tmdb_id}", params={"append_to_response": "credits,watch/providers,videos"}
-        )
+        try:
+            payload = self._request(
+                f"/movie/{tmdb_id}", params={"append_to_response": "credits,watch/providers,videos"}
+            )
+        except TMDBRateLimitError:
+            if cached is not None:
+                return cached
+            raise
         if payload is None:
             if cached is not None:
                 logger.info("TMDB unreachable, serving stale cache for movie %s", tmdb_id)
@@ -448,6 +478,21 @@ class TMDBService:
     # ------------------------------------------------------------------
     # Recommendations (not cached — same reasoning as search_shows)
     # ------------------------------------------------------------------
+    def get_library_posters(self, kind: str, tmdb_id: int) -> list[str]:
+        data = self._request(f"/{kind}/{tmdb_id}/images", use_cache=True, cache_ttl=86400)
+        if not data:
+            return []
+        paths = (item.get("file_path") for item in data.get("posters", []))
+        return list(dict.fromkeys(p for p in paths if p and re.fullmatch(r"/[\w-]+\.(jpg|png|webp)", p)))[:16]
+
+    def get_profile_backdrops(self, kind: str, tmdb_id: int) -> list[str]:
+        data = self._request(f"/{kind}/{tmdb_id}/images", use_cache=True, cache_ttl=86400)
+        if data is None:
+            raise TMDBServiceError("Could not load backdrops.")
+        paths = (item.get("file_path") for item in data.get("backdrops", []))
+        return list(dict.fromkeys(p for p in paths if isinstance(p, str) and
+                                  re.fullmatch(r"/[a-zA-Z0-9_-]+\.(jpg|png|webp)", p)))[:18]
+
     def get_recommendations(self, tmdb_show_id: int, page: int = 1) -> dict[str, Any]:
         payload = self._request(f"/tv/{tmdb_show_id}/recommendations", params={"page": page}, use_cache=True)
         if payload is None:
@@ -939,6 +984,11 @@ class TMDBService:
 
         try:
             payload = self._request(f"/tv/{tmdb_show_id}/season/{season_number}")
+        except TMDBRateLimitError:
+            cached_episodes = list(cached_qs)
+            if cached_episodes:
+                return cached_episodes
+            raise
         except TMDBNotFoundError:
             safe_cache_set(not_found_key, True, timeout=7 * 24 * 3600)
             raise
@@ -979,22 +1029,57 @@ class TMDBService:
             for ep in payload.get("episodes", [])
         ]
         if rows:
-            CachedEpisode.objects.bulk_create(
-                rows,
-                update_conflicts=True,
-                unique_fields=["tmdb_id"],
-                update_fields=[
-                    "show",
-                    "season_number",
-                    "episode_number",
-                    "title",
-                    "overview",
-                    "air_date",
-                    "runtime_minutes",
-                    "still_path",
-                    "last_synced_at",
-                ],
-            )
+            with transaction.atomic():
+                # API requests and the worker can refresh the same show together.
+                CachedShow.objects.select_for_update(no_key=True).only("tmdb_id").get(pk=show.pk)
+                incoming_ids = {row.pk for row in rows}
+                seasons = {row.season_number for row in rows}
+                cached = list(CachedEpisode.objects.filter(
+                    Q(show=show, season_number__in=seasons) | Q(pk__in=incoming_ids)
+                ).only("tmdb_id", "show_id", "season_number", "episode_number"))
+                by_id = {episode.pk: episode for episode in cached}
+                by_number = {
+                    (episode.season_number, episode.episode_number): episode
+                    for episode in cached if episode.show_id == show.pk
+                }
+                writes = {}
+                written_numbers = set()
+                for row in rows:
+                    number = (row.season_number, row.episode_number)
+                    existing = by_id.get(row.pk)
+                    occupant = by_number.get(number)
+                    if existing and existing.show_id != show.pk:
+                        logger.warning("Episode %s belongs to another show; retained cached episode", row.pk)
+                        continue
+                    if occupant and occupant.pk != row.pk:
+                        if existing or occupant.pk in incoming_ids:
+                            logger.warning(
+                                "Conflicting episode numbering for show %s season %s episode %s; retained cache",
+                                show.pk, *number,
+                            )
+                            continue
+                        # Keep the cached ID used by watch history, rewatch, comments and older clients.
+                        row.pk = occupant.pk
+                    if row.pk in writes or number in written_numbers:
+                        continue
+                    writes[row.pk] = row
+                    written_numbers.add(number)
+                CachedEpisode.objects.bulk_create(
+                    list(writes.values()),
+                    update_conflicts=True,
+                    unique_fields=["tmdb_id"],
+                    update_fields=[
+                        "show",
+                        "season_number",
+                        "episode_number",
+                        "title",
+                        "overview",
+                        "air_date",
+                        "runtime_minutes",
+                        "still_path",
+                        "last_synced_at",
+                    ],
+                )
         return list(CachedEpisode.objects.filter(show=show, season_number=season_number))
 
     # ------------------------------------------------------------------

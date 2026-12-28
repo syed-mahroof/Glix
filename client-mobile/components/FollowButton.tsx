@@ -36,6 +36,7 @@ export default function FollowButton({ username, isFollowing, size = 'medium' }:
     <PressableScale
       onPress={handlePress}
       disabled={isSubmitting}
+      hitSlop={isSmall ? 6 : 4}
       style={[
         styles.button,
         isSmall && styles.buttonSmall,
@@ -82,7 +83,9 @@ const styles = StyleSheet.create({
   },
   buttonSmall: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 0,
+    height: 38,
+    borderRadius: 13,
     minWidth: 78,
   },
   text: {
@@ -90,7 +93,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   textSmall: {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '700',
   },
 });

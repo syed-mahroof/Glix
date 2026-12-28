@@ -11,6 +11,8 @@ interface SegmentedControlProps<T extends string> {
   segments: { value: T; label: string }[];
   selectedValue: T;
   onValueChange: (value: T) => void;
+  /** The main tabs of a hub: 50 high with bold words. */
+  large?: boolean;
 }
 
 const PAD = 2;
@@ -19,6 +21,7 @@ export function SegmentedControl<T extends string>({
   segments,
   selectedValue,
   onValueChange,
+  large = false,
 }: SegmentedControlProps<T>) {
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -38,17 +41,18 @@ export function SegmentedControl<T extends string>({
 
   return (
     <View
+      testID="segmented-control"
       onLayout={(e) => {
         const w = (e.nativeEvent.layout.width - PAD * 2) / Math.max(1, segments.length);
         if (!placed) x.value = index * w;
         setSegmentWidth(w);
       }}
-      style={[styles.segmentedControl, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+      style={[styles.segmentedControl, large && styles.largeControl, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
     >
       {placed && (
         <Animated.View
           pointerEvents="none"
-          style={[styles.pill, { width: segmentWidth, backgroundColor: c.accentFill }, pill]}
+          style={[styles.pill, large && styles.largePill, { width: segmentWidth, backgroundColor: c.accentFill }, pill]}
         />
       )}
       {segments.map((segment) => {
@@ -59,14 +63,14 @@ export function SegmentedControl<T extends string>({
             accessibilityLabel={segment.label}
             accessibilityState={{ selected: isActive }}
             key={segment.value}
-            style={[styles.segment, !placed && isActive && { backgroundColor: c.accentFill }]}
+            style={[styles.segment, large && styles.largeSegment, !placed && isActive && { backgroundColor: c.accentFill }]}
             onPress={() => {
               if (isActive) return;
               void Haptics.selectionAsync().catch(() => {});
               onValueChange(segment.value);
             }}
           >
-            <Text style={[styles.segmentText, { color: isActive ? c.onAccent : c.textSecondary }]}>
+            <Text maxFontSizeMultiplier={large ? 1.4 : undefined} style={[styles.segmentText, large && styles.largeText, { color: isActive ? c.onAccent : c.textSecondary }]}>
               {segment.label}
             </Text>
           </PressableScale>
@@ -102,4 +106,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  largeControl: { borderRadius: 14, minHeight: 50 },
+  largePill: { borderRadius: 11 },
+  largeSegment: { minHeight: 50 - PAD * 2 - StyleSheet.hairlineWidth * 2, paddingVertical: 0, borderRadius: 11 },
+  largeText: { fontSize: 16.5, fontWeight: '700', letterSpacing: -0.3 },
 });

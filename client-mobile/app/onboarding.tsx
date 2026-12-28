@@ -1,13 +1,11 @@
 // client-mobile/app/onboarding.tsx
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { CalendarClock, Check, ListChecks, Trophy } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,43 +15,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '../lib/api';
 import PressableScale from '../components/PressableScale';
-import { useAppTheme } from '../lib/theme';
+import { useAppTheme, withAlpha } from '../lib/theme';
 import { useWatchStore } from '../store/watchStore';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w185';
-
-interface Slide {
-  key: string;
-  title: string;
-  description: string;
-  Icon: typeof ListChecks;
-}
-
-const SLIDES: Slide[] = [
-  {
-    key: 'track',
-    title: 'Track every episode',
-    description: 'Check off episodes as you watch and watch your progress ring fill in.',
-    Icon: ListChecks,
-  },
-  {
-    key: 'countdown',
-    title: 'Never miss a drop',
-    description: 'See exactly when the next episode of every show on your list airs.',
-    Icon: CalendarClock,
-  },
-  {
-    key: 'badges',
-    title: 'Earn your badges',
-    description: 'Binge streaks, milestone marathons, and genre badges unlock as you go.',
-    Icon: Trophy,
-  },
-];
-
-// Quick-add is its own final page (not in SLIDES — it needs a picker
-// layout, not the icon/title/description template the others share).
-const TOTAL_PAGES = SLIDES.length + 1;
 
 interface PickerShow {
   tmdb_id: number;
@@ -61,13 +26,18 @@ interface PickerShow {
   poster_path: string | null;
 }
 
+interface QuickAddResult {
+  failedIds: number[];
+  savedCount: number;
+}
+
 export default function OnboardingScreen() {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
   const addShowToWatchlist = useWatchStore((state) => state.addShowToWatchlist);
-  const scrollRef = useRef<ScrollView>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const clearWatchError = useWatchStore((state) => state.clearError);
+  const savingRef = useRef(false);
 
   // Quick-add state — user-requested (Phase 19): let a brand-new account
   // leave onboarding with a non-empty watchlist instead of landing on an
@@ -77,6 +47,7 @@ export default function OnboardingScreen() {
   const [isLoadingPopular, setIsLoadingPopular] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isFinishing, setIsFinishing] = useState(false);
+  const [quickAddResult, setQuickAddResult] = useState<QuickAddResult | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -118,73 +89,87 @@ export default function OnboardingScreen() {
     });
   }, []);
 
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
-    setActiveIndex(index);
+  const addPickedShows = async (ids: number[]) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setIsFinishing(true);
+    const results = await Promise.allSettled(ids.map((id) => addShowToWatchlist(id)));
+    const failedIds = ids.filter((_, index) => {
+      const result = results[index];
+      return result.status === 'rejected' || !result.value;
+    });
+    if (!quickAddResult && failedIds.length === 0) {
+      router.replace('/tour');
+      return;
+    }
+    setQuickAddResult({
+      failedIds,
+      savedCount: (quickAddResult?.savedCount ?? 0) + ids.length - failedIds.length,
+    });
+    savingRef.current = false;
+    setIsFinishing(false);
   };
 
-  const handleFinish = useCallback(async () => {
-    if (selectedIds.size > 0) {
-      setIsFinishing(true);
-      await Promise.all(Array.from(selectedIds).map((id) => addShowToWatchlist(id)));
-      setIsFinishing(false);
+  const handleFinish = () => {
+    if (savingRef.current) return;
+    if (!quickAddResult && selectedIds.size > 0) {
+      void addPickedShows(Array.from(selectedIds));
+      return;
     }
-    router.replace('/(tabs)');
-  }, [selectedIds, addShowToWatchlist, router]);
-
-  const handleNext = () => {
-    if (activeIndex < TOTAL_PAGES - 1) {
-      scrollRef.current?.scrollTo({ x: (activeIndex + 1) * SCREEN_WIDTH, animated: true });
-    } else {
-      handleFinish();
-    }
+    savingRef.current = true;
+    // The picker has already explained any add failures.
+    if (quickAddResult) clearWatchError();
+    router.replace('/tour');
   };
 
-  const isLastPage = activeIndex === TOTAL_PAGES - 1;
+  const failedCount = quickAddResult?.failedIds.length ?? 0;
+  const failedTitle = failedCount === 1
+    ? popularShows.find((show) => show.tmdb_id === quickAddResult?.failedIds[0])?.title
+    : undefined;
+  const savedCount = quickAddResult?.savedCount ?? 0;
+  const savedShows = `${savedCount} ${savedCount === 1 ? 'show' : 'shows'}`;
+  const showRecovery = quickAddResult !== null;
+  const pickerDisabled = isFinishing || quickAddResult !== null;
+  let nextLabel = selectedIds.size > 0 ? `Get Started (${selectedIds.size})` : 'Get Started';
+  if (showRecovery) {
+    nextLabel = savedCount > 0 ? `Continue with ${savedShows}` : 'Continue without adding';
+  }
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]}>
-      <PressableScale style={styles.skipButton} onPress={handleFinish} hitSlop={8}>
+      <PressableScale style={styles.skipButton} onPress={handleFinish} disabled={isFinishing} hitSlop={8}>
         <Text style={[styles.skipText, { color: c.textSecondary }]}>Skip</Text>
       </PressableScale>
 
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={handleScroll}
-      >
-        {SLIDES.map(({ key, title, description, Icon }) => (
-          <View key={key} style={[styles.slide, { width: SCREEN_WIDTH }]}>
-            <View style={[styles.iconCircle, { backgroundColor: c.accentDim, borderColor: c.accentInk }]}>
-              <Icon color={c.accentInk} size={40} strokeWidth={1.75} />
-            </View>
-            <Text style={[styles.title, { color: c.textPrimary }]}>{title}</Text>
-            <Text style={[styles.description, { color: c.textSecondary }]}>{description}</Text>
+      <View style={styles.pickerSlide}>
+        <Text style={[styles.title, { color: c.textPrimary }]}>Add a few shows</Text>
+        <Text style={[styles.description, styles.pickerDescription, { color: c.textSecondary }]}>
+          Tap to start tracking. Skip this and add shows anytime from Discover.
+        </Text>
+
+        {isLoadingPopular ? (
+          <View style={styles.pickerLoading}>
+            <ActivityIndicator color={c.accentInk} size="large" />
           </View>
-        ))}
-
-        {/* Quick-add picker page */}
-        <View style={[styles.pickerSlide, { width: SCREEN_WIDTH }]}>
-          <Text style={[styles.title, { color: c.textPrimary }]}>Add a few shows</Text>
-          <Text style={[styles.description, styles.pickerDescription, { color: c.textSecondary }]}>
-            Tap to start tracking. Skip this and add shows anytime from Discover.
-          </Text>
-
-          {isLoadingPopular ? (
-            <View style={styles.pickerLoading}>
-              <ActivityIndicator color={c.accentInk} size="large" />
-            </View>
-          ) : (
-            <View style={styles.pickerGrid}>
+        ) : (
+          <View style={styles.pickerViewport}>
+            <ScrollView
+              testID="onboarding-poster-picker"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.pickerGrid}
+            >
               {popularShows.map((show) => {
                 const isSelected = selectedIds.has(show.tmdb_id);
+                const failed = quickAddResult?.failedIds.includes(show.tmdb_id) ?? false;
                 return (
                   <PressableScale
                     key={show.tmdb_id}
                     style={styles.pickerCell}
                     onPress={() => toggleSelected(show.tmdb_id)}
+                    disabled={pickerDisabled}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={failed ? `${show.title}, couldn’t be added` : show.title}
+                    accessibilityState={{ checked: isSelected, disabled: pickerDisabled }}
                   >
                     <View style={[styles.pickerPosterWrap, { backgroundColor: c.bgElevated }]}>
                       <Image
@@ -194,55 +179,63 @@ export default function OnboardingScreen() {
                         transition={150}
                       />
                       {isSelected && (
-                        <View style={[styles.pickerCheckOverlay, { backgroundColor: 'rgba(0,0,0,0.45)' }]}>
-                          <View style={[styles.pickerCheckBadge, { backgroundColor: c.accentFill }]}>
-                            <Check color={c.onAccent} size={16} strokeWidth={3} />
+                        <View style={styles.pickerCheckOverlay}>
+                          <View style={[styles.pickerCheckBadge, { backgroundColor: failed ? c.negativeDim : c.accentFill }]}>
+                            <Check color={failed ? c.textPrimary : c.onAccent} size={16} strokeWidth={3} />
                           </View>
                         </View>
                       )}
+                      {failed && <View pointerEvents="none" style={[styles.failedPoster, { borderColor: c.negative }]} />}
                     </View>
-                    <Text
-                      style={[styles.pickerCellTitle, { color: c.textSecondary }]}
-                      numberOfLines={1}
-                    >
+                    <Text style={[styles.pickerCellTitle, { color: c.textSecondary }]} numberOfLines={1}>
                       {show.title}
                     </Text>
                   </PressableScale>
                 );
               })}
-            </View>
-          )}
-        </View>
-      </ScrollView>
+            </ScrollView>
+            <LinearGradient pointerEvents="none" colors={[withAlpha(c.bg, 0), c.bg]} style={styles.pickerFade} />
+          </View>
+        )}
+      </View>
 
       <View style={styles.footer}>
-        <View style={styles.dots}>
-          {Array.from({ length: TOTAL_PAGES }).map((_, index) => (
-            <View
-              key={index}
-              style={[
-                styles.dot,
-                { backgroundColor: c.hairline },
-                index === activeIndex && [styles.dotActive, { backgroundColor: c.accentInk }],
-              ]}
-            />
-          ))}
-        </View>
-
+        {showRecovery && failedCount > 0 && (
+          <View style={[styles.retryCard, { backgroundColor: c.negativeDim, borderColor: c.negativeBorder }]}>
+            <View style={styles.retryCopy} accessibilityLiveRegion="polite">
+              <Text style={[styles.retryTitle, { color: c.textPrimary }]}>
+                {failedTitle ? `${failedTitle} couldn’t be added` : `${failedCount} shows couldn’t be added`}
+              </Text>
+              <Text style={[styles.retryDescription, { color: c.textSecondary }]}>
+                {savedCount > 0
+                  ? `Your other ${savedShows} ${savedCount === 1 ? 'was' : 'were'} added.`
+                  : 'You can retry or continue without adding shows.'}
+              </Text>
+            </View>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Retry"
+              disabled={isFinishing}
+              onPress={() => void addPickedShows(quickAddResult.failedIds)}
+              style={styles.retryButton}
+            >
+              {isFinishing
+                ? <ActivityIndicator color={c.accentInk} size="small" />
+                : <Text style={[styles.retryTitle, { color: c.accentInk }]}>Retry</Text>}
+            </PressableScale>
+          </View>
+        )}
         <PressableScale
+          accessibilityRole="button"
           style={[styles.nextButton, { backgroundColor: c.accentFill }]}
-          onPress={handleNext}
+          onPress={handleFinish}
           disabled={isFinishing}
         >
-          {isFinishing ? (
+          {isFinishing && !showRecovery ? (
             <ActivityIndicator color={c.onAccent} size="small" />
           ) : (
             <Text style={[styles.nextButtonText, { color: c.onAccent }]}>
-              {isLastPage
-                ? selectedIds.size > 0
-                  ? `Get Started (${selectedIds.size})`
-                  : 'Get Started'
-                : 'Next'}
+              {nextLabel}
             </Text>
           )}
         </PressableScale>
@@ -262,20 +255,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  slide: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 40,
-  },
-  iconCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 32,
-  },
   title: {
     fontSize: 24,
     fontWeight: '800',
@@ -288,6 +267,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   pickerSlide: {
+    flex: 1,
     alignItems: 'center',
     paddingHorizontal: 24,
     paddingTop: 24,
@@ -299,11 +279,23 @@ const styles = StyleSheet.create({
   pickerLoading: {
     paddingTop: 40,
   },
+  pickerViewport: {
+    flex: 1,
+    alignSelf: 'stretch',
+  },
   pickerGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     gap: 12,
+    paddingBottom: 16,
+  },
+  pickerFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 16,
   },
   pickerCell: {
     width: 84,
@@ -319,8 +311,14 @@ const styles = StyleSheet.create({
   pickerPoster: { width: '100%', height: '100%' },
   pickerCheckOverlay: {
     ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'flex-end',
+    padding: 5,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  failedPoster: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   pickerCheckBadge: {
     width: 28,
@@ -339,18 +337,23 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 20,
   },
-  dots: {
+  retryCard: {
     flexDirection: 'row',
-    alignSelf: 'center',
+    alignItems: 'center',
     gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  dotActive: {
-    width: 20,
+  retryCopy: { flex: 1, gap: 3 },
+  retryTitle: { fontSize: 13, fontWeight: '700' },
+  retryDescription: { fontSize: 12 },
+  retryButton: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   nextButton: {
     borderRadius: 14,

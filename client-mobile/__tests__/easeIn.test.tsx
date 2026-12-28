@@ -1,12 +1,13 @@
 let mockReduceMotion = false;
 jest.mock('../lib/motion', () => ({
   ...jest.requireActual('../lib/motion'),
-  isReduceMotionEnabled: () => mockReduceMotion,
+  prefersStill: () => mockReduceMotion,
 }));
 
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { act, render, screen } from '@testing-library/react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
 import EaseIn from '../components/EaseIn';
 
 // List rows live in FlashList cells, which FlashList positions and recycles
@@ -41,4 +42,21 @@ it('renders in place when inactive or with Reduce Motion on', async () => {
   mockReduceMotion = true;
   await render(<EaseIn index={0} active><Text>row</Text></EaseIn>);
   expect(wrapper().style.opacity ?? 1).toBe(1);
+});
+
+// Reanimated only applies the keys a style returns; a missing key keeps its
+// last drawn value. A phone that freezes through the whole fade draws just the
+// hidden start and the end, so the end has to say "visible" itself.
+it('ends fully visible even when every frame of the fade was skipped', async () => {
+  mockReduceMotion = false;
+  jest.useFakeTimers();
+  let now = 1000;
+  const clock = jest.spyOn(performance, 'now').mockImplementation(() => now);
+  await render(<EaseIn index={0} active><Text>row</Text></EaseIn>);
+  expect(wrapper().style.opacity).toBe(0);
+  now += 5000;
+  await act(() => jest.advanceTimersByTime(200));
+  expect(getAnimatedStyle(screen.root as never)).toMatchObject({ opacity: 1, transform: [{ translateY: 0 }] });
+  clock.mockRestore();
+  jest.useRealTimers();
 });

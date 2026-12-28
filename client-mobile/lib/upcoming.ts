@@ -47,6 +47,8 @@ export interface UpcomingItem {
   key: string;
   showTitle: string;
   posterPath: string | null;
+  /** Wide picture, for a day with one or two releases in the grid. */
+  backdropPath?: string | null;
   episodeTitle: string;
   seasonNumber: number;
   episodeNumber: number;
@@ -122,6 +124,7 @@ export function buildUpcomingItems(entries: WatchlistEntry[], now: Date = new Da
         key: String(missed.tmdb_id),
         showTitle: show.title,
         posterPath: show.poster_path,
+        backdropPath: show.backdrop_path,
         episodeTitle: missed.title,
         seasonNumber: missed.season_number,
         episodeNumber: missed.episode_number,
@@ -143,6 +146,7 @@ export function buildUpcomingItems(entries: WatchlistEntry[], now: Date = new Da
         key: String(episode.tmdb_id),
         showTitle: show.title,
         posterPath: show.poster_path,
+        backdropPath: show.backdrop_path,
         episodeTitle: episode.title,
         seasonNumber: episode.season_number,
         episodeNumber: episode.episode_number,
@@ -174,6 +178,7 @@ export function buildUpcomingItems(entries: WatchlistEntry[], now: Date = new Da
         key: `next-${show.tmdb_id}`,
         showTitle: show.title,
         posterPath: show.poster_path,
+        backdropPath: show.backdrop_path,
         episodeTitle: show.next_episode_name || 'TBA',
         seasonNumber: show.next_episode_season_number,
         episodeNumber: show.next_episode_number,

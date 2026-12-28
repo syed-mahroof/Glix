@@ -9,7 +9,7 @@ staff moderation. Comments and replies share one model/serializer
 """
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
@@ -18,8 +18,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.comment_permissions import IsCommentOwnerOrReadOnly, IsStaffUser
-from core.comment_serializers import CommentReportSerializer, CommentSerializer
-from core.models import Comment, CommentLike, CommentReport, Watchlist
+from core.comment_serializers import CommentFeedSerializer, CommentReportSerializer, CommentSerializer
+from core.models import Comment, CommentLike, CommentReport, Watchlist, WatchState
 from core.pagination import StandardResultsPagination
 
 
@@ -77,7 +77,8 @@ class CommentListCreateView(CommentQuerysetMixin, generics.ListCreateAPIView):
 class CommentFeedView(CommentQuerysetMixin, generics.ListAPIView):
     """
     GET /api/comments/feed/ — top-level comments across every show the
-    requesting user tracks, most recent first.
+    requesting user tracks, most recent first. Comments on an episode are
+    included once the user has watched that episode, so none spoils it.
 
     Replaces community.tsx's Discussions tab fan-out (Phase 74: up to 8
     parallel GET /comments/?show_id=<id> requests, one per tracked show,
@@ -87,13 +88,17 @@ class CommentFeedView(CommentQuerysetMixin, generics.ListAPIView):
     of eight separate round trips (and eight separate throttle checks).
     """
 
-    serializer_class = CommentSerializer
+    serializer_class = CommentFeedSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardResultsPagination
 
     def get_queryset(self):
         show_ids = Watchlist.objects.filter(user=self.request.user).values("show_id")
-        queryset = Comment.objects.filter(parent__isnull=True, show_id__in=show_ids)
+        watched_ids = WatchState.objects.filter(user=self.request.user).values("episode_id")
+        queryset = Comment.objects.filter(
+            Q(show_id__in=show_ids) | Q(episode__show_id__in=show_ids, episode_id__in=watched_ids),
+            parent__isnull=True,
+        ).select_related("show", "episode__show")
         return self.annotated_queryset(queryset).order_by("-created_at")
 
 

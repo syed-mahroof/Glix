@@ -4,9 +4,8 @@
 
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { Film, SlidersHorizontal, Tv, WifiOff, X } from 'lucide-react-native';
+import { ArrowUpRight, ChevronRight, Clock3, Film, Search, SlidersHorizontal, Tv, WifiOff, X } from 'lucide-react-native';
 import React, {
   useCallback,
   useEffect,
@@ -17,6 +16,7 @@ import {
   ActivityIndicator,
   Linking,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -38,14 +38,18 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 
-import DiscoverFilterSheet from '../../components/DiscoverFilterSheet';
+import DiscoverFilterSheet, { ACCESS, SORTS } from '../../components/DiscoverFilterSheet';
 import GenreGrid from '../../components/GenreGrid';
 import GlassBlur from '../../components/GlassBlur';
 import GlassSurface from '../../components/GlassSurface';
-import HeroCarousel from '../../components/HeroCarousel';
-import HorizontalMediaList from '../../components/HorizontalMediaList';
+import HeroCarousel, { type HeroMedia } from '../../components/HeroCarousel';
+import HorizontalMediaList, { type PosterSelection } from '../../components/HorizontalMediaList';
+import DiscoverPosterPeek from '../../components/DiscoverPosterPeek';
 import MediaSkeleton from '../../components/MediaSkeleton';
 import PressableScale from '../../components/PressableScale';
+import TitlePeekPressable from '../../components/TitlePeekPressable';
+import { openDiscoverPeek } from '../../components/QuickPeek';
+import { languageDisplayName } from '../../components/LanguageFilterModal';
 import { MOVIE_GENRES, TV_GENRES } from '../../lib/genres';
 import { SNAP_SPRING, usePrefersReducedMotion } from '../../lib/motion';
 import { useWatchStore } from '../../store/watchStore';
@@ -55,6 +59,7 @@ import { useColdStartHint } from '../../lib/warmup';
 import {
   ActiveSegment,
   DiscoverFeedResponse,
+  DiscoverFilters,
   DiscoverMediaItem,
   ForYouItem,
   FeedSection,
@@ -140,7 +145,7 @@ function AnimatedSegmentControl({
               size={15}
               strokeWidth={isActive ? 2.5 : 2}
             />
-            <Text style={[seg.tabText, { color: c.textSecondary }, isActive && { color: c.onAccent }]}>
+            <Text maxFontSizeMultiplier={1.4} style={[seg.tabText, { color: c.textSecondary }, isActive && { color: c.onAccent }]}>
               {seg_item.label}
             </Text>
           </PressableScale>
@@ -157,6 +162,7 @@ const seg = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 2,
+    minHeight: 50,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -171,188 +177,195 @@ const seg = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    minHeight: 48,
+    gap: 7,
+    // 50 in total with the wrapper's padding and border, as on the Shows hub.
+    minHeight: 46 - StyleSheet.hairlineWidth * 2,
     zIndex: 1,
   },
   tabText: {
-    fontSize: 13,
+    fontSize: 16.5,
     fontWeight: '700',
-    letterSpacing: 0.2,
+    letterSpacing: -0.3,
   },
 });
 
 // ─── Pagination footer (Phase K) ───────────────────────────────────────────────
-// Shared by both the universal-search grid and the filtered/browse grid —
-// both already had `page`/`total_pages` available from the backend but
-// only ever fetched page 1, so "some titles only shown" (the fix prompt's
-// own phrasing) traced to a genuinely missing load-more, not a TMDB result
-// ceiling. A small inline spinner row, not a full-screen loader — the
-// existing grid stays on screen while the tail request runs.
+// Keep the loaded titles visible while fetching the next page.
 
-function LoadMoreFooter({ visible }: { visible: boolean }) {
+function LoadMoreFooter({ visible, error, onRetry }: { visible: boolean; error: string | null; onRetry: () => void }) {
   const { theme } = useAppTheme();
-  if (!visible) return null;
+  if (!visible && !error) return null;
   return (
     <View style={styles.loadMoreFooter}>
-      <ActivityIndicator color={theme.colors.accentInk} />
+      {visible ? <ActivityIndicator color={theme.colors.accentInk} /> : (
+        <>
+          <Text accessibilityLiveRegion="polite" style={[styles.errorText, { color: theme.colors.textSecondary }]}>{error}</Text>
+          <PressableScale accessibilityRole="button" onPress={onRetry} style={[styles.retryBtn, { minHeight: 48, justifyContent: 'center' }]}>
+            <Text style={{ color: theme.colors.accentInk }}>Retry loading more</Text>
+          </PressableScale>
+        </>
+      )}
     </View>
   );
 }
 
-// ─── Search Result Card ────────────────────────────────────────────────────────
-//
-// Bug fix (2026-08-21, "empty gaps in the filtered Discover grid"): this card
-// used to be a fixed-pixel-width column (CARD_WIDTH = (SCREEN_WIDTH-48)/3)
-// with a variable-height caption underneath (title 1-OR-2 lines, an optional
-// year row) sitting inside a `numColumns={3}` FlashList. FlashList v2's own
-// types document that grid cells must all be the same height — masonry
-// layouts aren't supported — so a variable-height cell here was always going
-// to eventually misalign into visible holes once cells fell out of a neat
-// multiple-of-3 pattern (which unfiltered/filtered pagination guarantees
-// will happen; see discoverStore's loadMore fixes). CARD_WIDTH's own
-// `-48` also didn't match this screen's real `paddingHorizontal: 16`
-// container (`searchGrid` below) — an independent few-pixel misalignment on
-// top of the height one.
-//
-// Fixed by matching the pattern every OTHER 3-column grid in this app
-// already uses successfully (components/MoviePosterCard.tsx, rendered by
-// Movies Hub / Profile's My Movies grid): let FlashList's own column flex
-// sizing set the width (`wrap: { flex: 1 }`, no computed pixel width to
-// drift out of sync with the container), size the poster by `aspectRatio`
-// instead of a computed height, and make the caption underneath a FIXED
-// height regardless of content — a reserved 2-line title box (`minHeight`)
-// so a 1-line title doesn't leave its cell shorter than a 2-line neighbor,
-// and the year line always rendered (as a zero-width-space when there's no
-// release_date) so its absence doesn't do the same thing. Every cell is now
-// structurally identical height, which is what FlashList v2's grid actually
-// requires.
-function SearchResultCard({ item }: { item: DiscoverMediaItem }) {
+// ─── Search and filter results ────────────────────────────────────────────────
+function useOpenDiscoverTitle(item: DiscoverMediaItem) {
   const router = useRouter();
-  const { theme } = useAppTheme();
-  const c = theme.colors;
-  const params = {
-    title: item.title,
-    poster_path: item.poster_path || '',
-    vote_average: item.vote_average.toString(),
-    backdrop_path: item.backdrop_path || '',
-    overview: item.overview || '',
+  return () => {
+    const kind = item.media_type === 'movie' ? 'movie' : 'show';
+    router.push({
+      pathname: `/${kind}/${item.tmdb_id}` as any,
+      params: {
+        title: item.title,
+        poster_path: item.poster_path || '',
+        vote_average: item.vote_average.toString(),
+        backdrop_path: item.backdrop_path || '',
+        overview: item.overview || '',
+      },
+    });
   };
+}
+
+function titleMetadata(item: Pick<HeroMedia, 'media_type' | 'release_date'>) {
+  const kind = item.media_type === 'movie' ? 'Movie' : 'Series';
+  return item.release_date ? `${kind} · ${item.release_date.slice(0, 4)}` : kind;
+}
+
+function SearchResultRow({ item, onOpen }: { item: DiscoverMediaItem; onOpen: () => void }) {
+  const { theme: { colors: c } } = useAppTheme();
+  const open = useOpenDiscoverTitle(item);
   return (
-    <View style={src.wrap}>
-      <PressableScale
-        onPress={() => {
-          if (item.media_type === 'movie') {
-            router.push({ pathname: `/movie/${item.tmdb_id}` as any, params });
-          } else {
-            router.push({ pathname: `/show/${item.tmdb_id}` as any, params });
-          }
-        }}
-      >
-        <View style={[src.poster, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
-          <Image
-            source={
-              item.poster_path
-                ? { uri: `${POSTER_BASE_URL}${item.poster_path}` }
-                : undefined
-            }
-            style={src.posterImg}
-            contentFit="cover"
-            transition={200}
-            recyclingKey={`${item.media_type}-${item.tmdb_id}`}
-            cachePolicy="memory-disk"
-          />
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.85)']}
-            style={src.gradient}
-          />
-          <View style={src.badge}>
-            <Text style={src.badgeText}>
-              {item.media_type === 'movie' ? 'MOVIE' : 'SERIES'}
-            </Text>
+    <TitlePeekPressable item={item} row={{ width: styles.rowPoster.width, inset: 4 }} accessibilityRole="button" accessibilityLabel={`${item.title}, ${titleMetadata(item)}`}
+      onPress={() => { onOpen(); open(); }} style={[styles.resultRow, { borderBottomColor: c.hairline }]}>
+      <Image source={item.poster_path ? `${POSTER_BASE_URL}${item.poster_path}` : undefined}
+        recyclingKey={`${item.media_type}-${item.tmdb_id}`} cachePolicy="memory-disk"
+        style={[styles.rowPoster, { backgroundColor: c.glassFill }]} />
+      <View style={styles.resultCopy}>
+        <Text style={[styles.resultTitle, { color: c.textPrimary }]}>{item.title}</Text>
+        <Text style={{ color: c.textSecondary }}>{titleMetadata(item)}</Text>
+      </View>
+      <ChevronRight size={18} color={c.textSecondary} />
+    </TitlePeekPressable>
+  );
+}
+
+function SearchStart({ recent, suggestions, onSelect, onClear }: {
+  recent: string[]; suggestions: DiscoverMediaItem[]; onSelect: (query: string) => void; onClear: () => void;
+}) {
+  const { theme: { colors: c } } = useAppTheme();
+  if (!recent.length && !suggestions.length) {
+    return <View style={styles.centerState}><Text style={[styles.hintText, { color: c.textSecondary }]}>Start typing to search...</Text></View>;
+  }
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.searchStart}>
+      {recent.length > 0 && (
+        <View>
+          <View style={styles.sectionHeading}>
+            <Text accessibilityRole="header" style={[styles.sectionTitle, { color: c.textPrimary }]}>Recent searches</Text>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Clear recent searches" onPress={onClear} style={styles.textControl}>
+              <Text style={[styles.cancelText, { color: c.accentInk }]}>Clear</Text>
+            </PressableScale>
           </View>
-          <View style={src.ratingBadge}>
-            <Text style={src.ratingText}>★ {item.vote_average.toFixed(1)}</Text>
+          <View style={[styles.recentList, { borderColor: c.hairline }]}>
+            {recent.map((query) => (
+              <PressableScale key={query} accessibilityRole="button" onPress={() => onSelect(query)} style={[
+                styles.recentRow, { borderBottomColor: c.hairline },
+              ]}>
+                <Clock3 color={c.textSecondary} size={17} />
+                <Text style={[styles.resultCopy, styles.resultTitle, { color: c.textPrimary }]}>{query}</Text>
+                <ArrowUpRight color={c.textSecondary} size={16} />
+              </PressableScale>
+            ))}
           </View>
         </View>
-      </PressableScale>
-      <Text style={[src.title, { color: c.textPrimary }]} numberOfLines={2}>
-        {item.title}
-      </Text>
-      <Text style={[src.year, { color: c.textTertiary }]} numberOfLines={1}>
-        {item.release_date ? item.release_date.slice(0, 4) : '​'}
-      </Text>
+      )}
+      {suggestions.length > 0 && (
+        <View>
+          <Text accessibilityRole="header" style={[styles.sectionTitle, styles.suggestionHeading, { color: c.textPrimary }]}>Try a title</Text>
+          <View style={styles.suggestions}>
+            {suggestions.map((item) => (
+              <PressableScale key={`${item.media_type}-${item.tmdb_id}`} accessibilityRole="button"
+                accessibilityLabel={`Search for ${item.title}`} onPress={() => onSelect(item.title)} style={styles.suggestion}>
+                <Image source={item.poster_path ? `${POSTER_BASE_URL}${item.poster_path}` : undefined} cachePolicy="memory-disk"
+                  style={[styles.suggestionPoster, { backgroundColor: c.glassFill }]} />
+                <Text style={[styles.resultTitle, { color: c.textPrimary }]} numberOfLines={2}>{item.title}</Text>
+                <Text style={[styles.suggestionMetadata, { color: c.textSecondary }]}>{titleMetadata(item)}</Text>
+              </PressableScale>
+            ))}
+          </View>
+        </View>
+      )}
+    </ScrollView>
+  );
+}
+
+function ActiveFilterChips({ segment }: { segment: ActiveSegment }) {
+  const { theme: { colors: c } } = useAppTheme();
+  const selectedGenreId = useDiscoverStore((s) => s.selectedGenreId);
+  const selectedProviderIds = useDiscoverStore((s) => s.selectedProviderIds);
+  const providers = useDiscoverStore((s) => s.providerOptions);
+  const sortOrder = useDiscoverStore((s) => s.sortOrder);
+  const language = useDiscoverStore((s) => s.selectedLanguage);
+  const animeOnly = useDiscoverStore((s) => s.animeOnly);
+  const monetization = useDiscoverStore((s) => s.monetization);
+  const recent = useDiscoverStore((s) => s.recentReleases);
+  const { applyFilters, resetFilters } = useDiscoverStore.getState();
+  const genre = (segment === 'movie' ? MOVIE_GENRES : TV_GENRES).find((item) => item.id === selectedGenreId);
+  const chips: { key: string; label: string; reset: Partial<DiscoverFilters> }[] = [];
+  if (selectedGenreId !== null) chips.push({ key: 'genre', label: genre?.name ?? 'Genre', reset: { selectedGenreId: null } });
+  if (language) chips.push({ key: 'language', label: languageDisplayName(language), reset: { selectedLanguage: null } });
+  if (animeOnly) chips.push({ key: 'anime', label: 'Anime', reset: { animeOnly: false } });
+  if (recent) chips.push({ key: 'recent', label: 'New releases', reset: { recentReleases: false } });
+  for (const id of selectedProviderIds) {
+    chips.push({ key: `provider-${id}`, label: providers.find((provider) => provider.provider_id === id)?.provider_name ?? `Platform ${id}`,
+      reset: { selectedProviderIds: selectedProviderIds.filter((current) => current !== id) } });
+  }
+  if (monetization !== 'flatrate|free|ads') {
+    chips.push({ key: 'access', label: ACCESS.find((item) => item.key === monetization)?.label ?? 'Access', reset: { monetization: 'flatrate|free|ads' } });
+  }
+  if (sortOrder !== 'trending') {
+    chips.push({ key: 'sort', label: SORTS.find((item) => item.key === sortOrder)?.label ?? 'Sort', reset: { sortOrder: 'trending' } });
+  }
+  return (
+    <View style={styles.filters}>
+      <View style={styles.sectionHeading}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: c.textPrimary }]}>Applied filters</Text>
+        <PressableScale accessibilityRole="button" onPress={resetFilters} style={styles.textControl}>
+          <Text style={[styles.cancelText, { color: c.accentInk }]}>Clear all</Text>
+        </PressableScale>
+      </View>
+      <View style={styles.chips}>
+        {chips.map(({ key, label, reset }) => (
+          <PressableScale key={key} accessibilityRole="button" accessibilityLabel={`Remove ${label} filter`}
+            onPress={() => applyFilters(reset)} style={[styles.chip, { backgroundColor: c.accentDim, borderColor: c.hairline }]}>
+            <Text style={[styles.chipText, { color: c.textPrimary }]}>{label}</Text>
+            <X color={c.accentInk} size={14} />
+          </PressableScale>
+        ))}
+      </View>
     </View>
   );
 }
 
-const src = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    padding: 6,
-  },
-  poster: {
-    width: '100%',
-    aspectRatio: 2 / 3,
-    borderRadius: 10,
-    overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  posterImg: { width: '100%', height: '100%' },
-  gradient: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '50%',
-  },
-  // Badge scrims sit directly on top of the poster photo (not the app
-  // background), so they stay a fixed dark wash in both themes — same
-  // reasoning as a photo caption overlay.
-  badge: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  badgeText: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 8,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  ratingBadge: {
-    position: 'absolute',
-    bottom: 6,
-    right: 6,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  // Gold rating star — pre-existing non-token color, unrelated to light/dark
-  // (same precedent as profile/movies.tsx's rating style and its "watched" green).
-  ratingText: { color: '#FFD700', fontSize: 9, fontWeight: '800' },
-  title: {
-    marginTop: 6,
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
-    // Reserved 2-line box (see this card's header comment) — a 1-line title
-    // still occupies the same height as a 2-line one, so every cell in the
-    // grid is the same total height regardless of content.
-    minHeight: 32,
-  },
-  year: {
-    fontSize: 11,
-    fontWeight: '500',
-    lineHeight: 14,
-  },
-});
+function FilterResultCard({ item }: { item: DiscoverMediaItem }) {
+  const open = useOpenDiscoverTitle(item);
+  const { theme: { colors: c } } = useAppTheme();
+  const reducedMotion = usePrefersReducedMotion();
+  const { fontScale } = useWindowDimensions();
+  return (
+    <TitlePeekPressable item={item} accessibilityRole="button" accessibilityLabel={`${item.title}, ${titleMetadata(item)}`} onPress={open} style={styles.matchCard}>
+      <Image source={item.poster_path ? `${POSTER_BASE_URL}${item.poster_path}` : undefined}
+        style={[styles.suggestionPoster, { backgroundColor: c.glassFill }]} contentFit="cover" transition={reducedMotion ? 0 : 200}
+        recyclingKey={`${item.media_type}-${item.tmdb_id}`} cachePolicy="memory-disk" />
+      {/* Reserve two lines so a short title cannot leave a hole in the grid. */}
+      <Text style={[styles.matchTitle, { color: c.textPrimary, minHeight: 36 * fontScale }]} numberOfLines={2}>
+        {item.title}
+      </Text>
+      <Text style={[styles.suggestionMetadata, { color: c.textSecondary }]} numberOfLines={1}>{titleMetadata(item)}</Text>
+    </TitlePeekPressable>
+  );
+}
 
 // ─── Search Header (Phase 83 perf) ─────────────────────────────────────────────
 // Split out of DiscoverScreen's render so a searchQuery keystroke — which
@@ -368,6 +381,8 @@ interface DiscoverSearchHeaderProps {
   onSearchChange: (query: string) => void;
   onSearchFocus: () => void;
   onClearSearch: () => void;
+  onCancelSearch: () => void;
+  onSubmitSearch: () => void;
   filterSheetVisible: boolean;
   filterActive: boolean;
   onToggleFilterSheet: () => void;
@@ -390,6 +405,15 @@ interface DiscoverSearchHeaderProps {
   onHeightChange: (height: number) => void;
 }
 
+function SearchControlGlass({ tint, fill }: { tint: 'dark' | 'light'; fill: string }) {
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pillClip]}>
+      <GlassBlur intensity={24} tint={tint} style={StyleSheet.absoluteFill} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: fill }]} />
+    </View>
+  );
+}
+
 function DiscoverSearchHeader({
   headerBlurStyle,
   topInset,
@@ -400,6 +424,8 @@ function DiscoverSearchHeader({
   onSearchChange,
   onSearchFocus,
   onClearSearch,
+  onCancelSearch,
+  onSubmitSearch,
   filterSheetVisible,
   filterActive,
   onToggleFilterSheet,
@@ -421,7 +447,7 @@ function DiscoverSearchHeader({
           top once you scrolled (2026-12-01). Light keeps just the pills
           below, each with its own glass (blur + heroGlassFill). */}
       {theme.name === 'dark' && (
-        <Animated.View style={[StyleSheet.absoluteFill, headerBlurStyle]}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, headerBlurStyle]}>
           <GlassBlur intensity={80} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
           <View style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill }]} />
           <View style={[styles.headerBorder, { backgroundColor: c.hairline }]} />
@@ -435,7 +461,10 @@ function DiscoverSearchHeader({
           here would paint the status-bar strip with the screen background
           color — exactly the opaque band a full-bleed hero shouldn't have —
           so this is a plain View padded by the real inset instead. */}
-      <View style={{ paddingTop: topInset }}>
+      <View style={[styles.controlForeground, { paddingTop: topInset }]}>
+        {(isSearchActive || filterActive) && (
+          <Text accessibilityRole="header" style={[styles.discoverTitle, { color: c.textPrimary }]}>Discover</Text>
+        )}
         {/* Search Row */}
         <View style={styles.searchRow}>
           <View
@@ -445,47 +474,34 @@ function DiscoverSearchHeader({
               isSearchActive && { borderColor: c.accentInk },
             ]}
           >
-            {/* Glassmorphic fill (Discover redesign): a real blur, not just
-                a translucent color — at scroll position 0 the header's own
-                blur layer above hasn't faded in yet, so this pill floats
-                directly over the hero photo with nothing else behind it.
-                GlassBlur (not a raw BlurView) because Android's BlurView
-                doesn't actually blur without a native config this app
-                doesn't set — see GlassBlur.tsx. glassFillStrong, not
-                glassFill: this sits over the hero's own busy photo content,
-                same "floats over image-heavy content" case that token's own
-                doc comment names. */}
-            <GlassBlur
-              intensity={24}
-              tint={theme.blurTint}
-              style={[StyleSheet.absoluteFill, styles.pillClip]}
-            />
-            <View
-              style={[StyleSheet.absoluteFill, styles.pillClip, { backgroundColor: c.heroGlassFill }]}
-            />
-            <TextInput
-              ref={inputRef}
-              accessibilityLabel="Search shows and movies"
-              style={[styles.searchInput, { color: c.textPrimary }]}
-              placeholder="Search shows and movies…"
-              placeholderTextColor={c.textTertiary}
-              value={searchQuery}
-              onChangeText={onSearchChange}
-              onFocus={onSearchFocus}
-              returnKeyType="search"
-              autoCorrect={false}
-              autoCapitalize="none"
-            />
-            {searchQuery.length > 0 && (
-              <PressableScale
-                onPress={onClearSearch}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Clear search"
-              >
-                <X color={c.textSecondary} size={16} strokeWidth={2.5} />
-              </PressableScale>
-            )}
+            <SearchControlGlass tint={theme.blurTint} fill={c.heroGlassFill} />
+            <View style={[styles.controlForeground, styles.searchContents]}>
+              <Search size={18} color={c.textSecondary} />
+              <TextInput
+                ref={inputRef}
+                accessibilityLabel="Search shows and movies"
+                style={[styles.searchInput, { color: c.textPrimary }]}
+                placeholder="Search shows and movies…"
+                placeholderTextColor={c.textSecondary}
+                value={searchQuery}
+                onChangeText={onSearchChange}
+                onFocus={onSearchFocus}
+                onSubmitEditing={onSubmitSearch}
+                returnKeyType="search"
+                autoCorrect={false}
+                autoCapitalize="none"
+              />
+              {searchQuery.length > 0 && (
+                <PressableScale
+                  onPress={onClearSearch}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search input"
+                >
+                  <X color={c.textSecondary} size={16} strokeWidth={2.5} />
+                </PressableScale>
+              )}
+            </View>
           </View>
 
           {/* Filter Button */}
@@ -502,26 +518,17 @@ function DiscoverSearchHeader({
               accessibilityLabel="Filter and sort"
               accessibilityState={{ selected: filterSheetVisible || filterActive }}
             >
-              <GlassBlur
-                intensity={24}
+              <SearchControlGlass
                 tint={theme.blurTint}
-                style={[StyleSheet.absoluteFill, styles.pillClip]}
+                fill={filterSheetVisible || filterActive ? c.accentDim : c.heroGlassFill}
               />
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  styles.pillClip,
-                  {
-                    backgroundColor:
-                      filterSheetVisible || filterActive ? c.accentDim : c.heroGlassFill,
-                  },
-                ]}
-              />
-              <SlidersHorizontal
-                color={filterSheetVisible || filterActive ? c.accentInk : c.textSecondary}
-                size={18}
-                strokeWidth={2}
-              />
+              <View style={styles.controlForeground}>
+                <SlidersHorizontal
+                  color={filterSheetVisible || filterActive ? c.accentInk : c.textSecondary}
+                  size={18}
+                  strokeWidth={2}
+                />
+              </View>
               {/* A filter is applied but the sheet is closed — without
                   this dot there was no way to tell a filter was active
                   once you dismissed the sheet. */}
@@ -533,7 +540,7 @@ function DiscoverSearchHeader({
 
           {/* Cancel button */}
           {isSearchActive && (
-            <PressableScale onPress={onClearSearch} style={styles.cancelBtn}>
+            <PressableScale accessibilityRole="button" onPress={onCancelSearch} style={styles.textControl}>
               <Text style={[styles.cancelText, { color: c.accentInk }]}>Cancel</Text>
             </PressableScale>
           )}
@@ -617,6 +624,27 @@ function DiscoverFeedBodyComponent({
 }: DiscoverFeedBodyProps) {
   const { theme } = useAppTheme();
   const c = theme.colors;
+  const [peekOpen, setPeekOpen] = useState(false);
+  const [selection, setSelection] = useState<PosterSelection | null>(null);
+  const showPoster = useCallback((poster: PosterSelection) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setSelection(poster);
+  }, []);
+  const handleQuickPeek = useCallback((item: HeroMedia, onDetails: () => void) => {
+    const opened = openDiscoverPeek({
+      kind: item.media_type === 'movie' ? 'movie' : 'show',
+      tmdbId: item.tmdb_id,
+      title: item.title,
+      subtitle: titleMetadata(item),
+      posterPath: item.poster_path ?? null,
+    }, {
+      overview: item.overview,
+      backdropPath: item.backdrop_path,
+      onDetails,
+      onClose: () => setPeekOpen(false),
+    });
+    if (opened) setPeekOpen(true);
+  }, []);
 
   const isRevalidatingStaleSnapshot =
     isLoadingFeed &&
@@ -655,6 +683,7 @@ function DiscoverFeedBodyComponent({
   }
 
   return (
+    <>
     <Animated.ScrollView
       showsVerticalScrollIndicator={false}
       onScroll={scrollHandler}
@@ -685,16 +714,20 @@ function DiscoverFeedBodyComponent({
 
       {/* Hero Carousel */}
       {currentFeed?.hero && currentFeed.hero.length > 0 && (
-        <HeroCarousel items={currentFeed.hero} />
+        <HeroCarousel items={currentFeed.hero} onQuickPeek={handleQuickPeek} pauseAutoplay={peekOpen || !!selection} />
       )}
 
       {/* For You — cross-library recommendations, scoped to the active
           tv/movie segment (2026-07-31: previously mixed both media types
           into one shared list regardless of segment). */}
-      <HorizontalMediaList title="For You" items={forYouItems} edgeFade={false} />
+      {forYouItems.length > 0 && (
+        <View style={currentFeed?.hero?.length ? styles.forYouOverHero : undefined}>
+          <HorizontalMediaList title="For You" items={forYouItems} edgeFade={false} onPeek={showPoster} />
+        </View>
+      )}
       {forYouError && forYouItems.length === 0 && <PressableScale accessibilityRole="button" onPress={onRetryForYou} style={{ padding: 20 }}><Text style={{ color: c.textSecondary }}>Recommendations unavailable. Tap to retry.</Text></PressableScale>}
 
-      {releases && <HorizontalMediaList title={releases.title} subtitle={`${releases.subtitle}${releases.is_stale ? ' · Saved results' : ''}`} items={releases.items} />}
+      {releases && <HorizontalMediaList look="wide" title={releases.title} subtitle={`${releases.subtitle}${releases.is_stale ? ' · Saved results' : ''}`} items={releases.items} onPeek={showPoster} />}
       {!!releases && (releases.sources?.some((source) => source !== 'tmdb') || releases.items.some((item) => item.providers?.length)) && <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap: 12 }}>
         {(releases.sources ?? []).filter((source) => source !== 'tmdb').map((source) => <PressableScale key={source}
           accessibilityRole="link" accessibilityLabel={`Data source: ${source === 'tvmaze' ? 'TVmaze' : 'Watchmode'}`}
@@ -714,14 +747,23 @@ function DiscoverFeedBodyComponent({
 
       {/* Sections */}
       <View style={styles.feedContent}>
-        {currentFeed?.sections?.map((section) => (
-          <HorizontalMediaList key={section.id} title={section.title} items={section.items} />
-        ))}
+        {currentFeed?.sections?.map((section) => {
+          // The week's trending list. The server keeps its old title for older apps.
+          const top = section.id.startsWith('trending_');
+          return (
+            <HorizontalMediaList key={section.id} look={top ? 'rank' : 'poster'} title={top ? 'Top 10 this week' : section.title}
+              items={section.items} onPeek={showPoster} />
+          );
+        })}
 
         {/* Genre Grid */}
         <GenreGrid activeSegment={activeSegment} onSelectGenre={onSelectGenre} />
       </View>
     </Animated.ScrollView>
+    {selection && (
+      <DiscoverPosterPeek selection={selection} metadata={titleMetadata(selection.item)} onClose={() => setSelection(null)} />
+    )}
+    </>
   );
 }
 
@@ -756,18 +798,16 @@ export default function DiscoverScreen() {
   const isLoadingFiltered = useDiscoverStore((s) => s.isLoadingFiltered);
   const isLoadingMoreFiltered = useDiscoverStore((s) => s.isLoadingMoreFiltered);
   const filteredError = useDiscoverStore((s) => s.filteredError);
+  const filteredNextPageError = useDiscoverStore((s) => s.filteredNextPageError);
   const filteredPage = useDiscoverStore((s) => s.filteredPage);
   const filteredTotalPages = useDiscoverStore((s) => s.filteredTotalPages);
   const forYou = useDiscoverStore((s) => s.forYou);
   const filterActive = useDiscoverStore(hasDiscoverFilters);
   const releases = useDiscoverStore((s) => s.releases[activeSegment]);
   const releasesError = useDiscoverStore((s) => s.releasesError);
-  const watchRegion = useDiscoverStore((s) => s.watchRegion);
-  const selectedProviderIds = useDiscoverStore((s) => s.selectedProviderIds);
-  const recentReleases = useDiscoverStore((s) => s.recentReleases);
-  const providers = useDiscoverStore((s) => s.providerOptions);
-  const selectedGenreId = useDiscoverStore((s) => s.selectedGenreId);
   const searchError = useDiscoverStore((s) => s.searchError);
+  const searchNextPageError = useDiscoverStore((s) => s.searchNextPageError);
+  const recentSearches = useDiscoverStore((s) => s.recentSearches);
 
 
   const {
@@ -776,10 +816,11 @@ export default function DiscoverScreen() {
     toggleFilterSheet,
     fetchFeed,
     fetchReleases,
-    resetFilters,
     loadMoreSearchResults,
     runSearch,
     clearSearch,
+    rememberSearch,
+    clearRecentSearches,
     loadMoreFilteredResults,
     setSelectedGenreId,
     fetchGenreCovers,
@@ -795,9 +836,8 @@ export default function DiscoverScreen() {
 
   const screenActive = useScreenActive();
   const watchVersion = useWatchStore((state) => state.analyticsDirtyAt);
-  const recommendationVersion = useRef({ tv: 0, movie: 0 });
   const inputRef = useRef<TextInput>(null);
-  const [isSearchActive, setIsSearchActive] = useState(false);
+  const [isSearchActive, setIsSearchActive] = useState(() => searchQuery.trim().length > 0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   // Full-bleed hero redesign: the search/filtered result grids (unlike the
   // hero feed) need to clear the floating header's REAL height, which
@@ -815,7 +855,7 @@ export default function DiscoverScreen() {
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
-  // Initial feed/ForYou/genre-covers fetch, for whichever segment is
+  // Initial feed, releases and genre covers for whichever segment is
   // actually active when this screen first mounts — not hardcoded to 'tv'.
   // A remount while the selected segment is already 'movie'
   // (e.g. detachInactiveScreens reclaiming this screen under memory
@@ -833,19 +873,16 @@ export default function DiscoverScreen() {
   }, []);
 
   useEffect(() => {
-    if (!screenActive || filterActive || isSearchActive || recommendationVersion.current[activeSegment] === watchVersion) return;
-    recommendationVersion.current[activeSegment] = watchVersion;
-    void fetchForYou(activeSegment, true);
+    if (!screenActive || filterActive || isSearchActive) return;
+    void fetchForYou(activeSegment, { watchVersion });
   }, [screenActive, filterActive, isSearchActive, activeSegment, watchVersion, fetchForYou]);
 
   // Run search when debounced query changes
   useEffect(() => {
-    if (debouncedQuery.trim()) {
-      runSearch(debouncedQuery);
-    } else if (!debouncedQuery) {
-      clearSearch();
+    if (isSearchActive && debouncedQuery === searchQuery && debouncedQuery.trim()) {
+      void runSearch(debouncedQuery);
     }
-  }, [debouncedQuery]);
+  }, [debouncedQuery, searchQuery, isSearchActive, runSearch]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
@@ -860,17 +897,23 @@ export default function DiscoverScreen() {
     setIsSearchActive(true);
   };
 
-  const handleClearSearch = () => {
+  const handleCancelSearch = () => {
     clearSearch();
     setIsSearchActive(false);
     inputRef.current?.blur();
   };
 
+  const handleSelectSearch = (title: string) => {
+    rememberSearch(title);
+    setSearchQuery(title);
+    inputRef.current?.blur();
+  };
+
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
-    await Promise.all([fetchFeed(activeSegment, true), fetchReleases(activeSegment, true), fetchForYou(activeSegment, true)]);
+    await Promise.all([fetchFeed(activeSegment, true), fetchReleases(activeSegment, true), fetchForYou(activeSegment, { watchVersion, force: true })]);
     setIsRefreshing(false);
-  }, [activeSegment, fetchFeed, fetchReleases, fetchForYou]);
+  }, [activeSegment, fetchFeed, fetchReleases, fetchForYou, watchVersion]);
 
   // Stable identity (not an inline arrow in the JSX below) so DiscoverFeedBody's
   // React.memo actually holds when the parent re-renders for an unrelated
@@ -879,7 +922,9 @@ export default function DiscoverScreen() {
     void fetchFeed(activeSegment, true);
   }, [activeSegment, fetchFeed]);
   const handleRetryReleases = useCallback(() => { void fetchReleases(activeSegment, true); }, [activeSegment, fetchReleases]);
-  const handleRetryForYou = useCallback(() => { void fetchForYou(activeSegment, true); }, [activeSegment, fetchForYou]);
+  const handleRetryForYou = useCallback(() => {
+    void fetchForYou(activeSegment, { watchVersion, force: true });
+  }, [activeSegment, fetchForYou, watchVersion]);
 
   // ── Animated styles ────────────────────────────────────────────────────────
 
@@ -896,6 +941,16 @@ export default function DiscoverScreen() {
   // ── Render: data ────────────────────────────────────────────────────────────
 
   const currentFeed = feedData[activeSegment];
+  const otherFeed = feedData[activeSegment === 'tv' ? 'movie' : 'tv'];
+  const suggestions: DiscoverMediaItem[] = [];
+  if (isSearchActive && !searchQuery.trim()) {
+    const [featured, ...more] = currentFeed?.hero ?? [];
+    const candidates = [featured, otherFeed?.hero[0], ...more, ...(otherFeed?.hero.slice(1) ?? [])];
+    for (const item of candidates) {
+      if (item && !suggestions.some((candidate) => candidate.title === item.title)) suggestions.push(item);
+      if (suggestions.length === 3) break;
+    }
+  }
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -909,7 +964,9 @@ export default function DiscoverScreen() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSearchFocus={handleSearchFocus}
-        onClearSearch={handleClearSearch}
+        onClearSearch={clearSearch}
+        onCancelSearch={handleCancelSearch}
+        onSubmitSearch={() => rememberSearch(searchQuery)}
         filterSheetVisible={filterSheetVisible}
         filterActive={filterActive}
         onToggleFilterSheet={toggleFilterSheet}
@@ -933,88 +990,82 @@ export default function DiscoverScreen() {
             </View>
           ) : searchResults.length > 0 ? (
             <FlashList
-              // Distinct key from the filtered-results grid below: both
-              // render at the same JSX position across an isSearchActive/
-              // filterActive branch swap, so without this React reconciles
-              // them as ONE FlashList instance being handed new data rather
-              // than a fresh mount — see this screen's own SearchResultCard
-              // comment for the layout-cache-carryover class of bug that
-              // pattern risks.
-              key="search-grid"
+              // Keep the row list's layout cache separate from the filter grid.
+              key="search-rows"
               data={searchResults}
               keyExtractor={(item) => `${item.media_type}-${item.tmdb_id}`}
-              getItemType={() => 'card'}
-              numColumns={3}
               contentContainerStyle={styles.searchGrid}
-              renderItem={({ item }) => <SearchResultCard item={item} />}
-              onEndReached={loadMoreSearchResults}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              renderItem={({ item }) => <SearchResultRow item={item} onOpen={() => rememberSearch(searchQuery)} />}
+              onEndReached={() => void loadMoreSearchResults()}
               onEndReachedThreshold={0.5}
-              ListFooterComponent={<LoadMoreFooter visible={isLoadingMoreSearch} />}
+              ListFooterComponent={<LoadMoreFooter visible={isLoadingMoreSearch} error={searchNextPageError} onRetry={() => void loadMoreSearchResults(true)} />}
             />
-          ) : debouncedQuery.length > 0 ? (
+          ) : searchQuery.trim().length > 0 ? (
             <View style={styles.centerState}>
-              <Text style={[styles.emptyText, { color: c.textTertiary }]}>
-                No results for "{debouncedQuery}"
+              <Text accessibilityLiveRegion="polite" style={[styles.emptyText, { color: c.textSecondary }]}>
+                No results for "{searchQuery.trim()}"
               </Text>
+              <PressableScale accessibilityRole="button" onPress={clearSearch} style={styles.textControl}>
+                <Text style={[styles.cancelText, { color: c.accentInk }]}>Clear search</Text>
+              </PressableScale>
             </View>
           ) : (
-            <View style={styles.centerState}>
-              <Text style={[styles.hintText, { color: c.textTertiary }]}>Start typing to search...</Text>
-            </View>
+            <SearchStart recent={recentSearches} suggestions={suggestions} onSelect={handleSelectSearch} onClear={clearRecentSearches} />
           )}
         </View>
       ) : filterActive ? (
-        // ── Filtered Results (Filter & Sort sheet: genre and/or non-default
-        // sort applied) — a flat TMDB-backed grid, same card/layout as
-        // universal search, instead of the fixed curated sections. ─────────
         <View style={[styles.searchResults, { marginTop: headerHeight }]}>
-          <View style={{ paddingHorizontal: 20, paddingVertical: 12, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-            <Text style={{ color: c.textSecondary, flex: 1, fontSize: 13 }}>{[
-              activeSegment === 'movie' ? 'Movies' : 'Shows',
-              recentReleases ? 'New releases' : null,
-              (activeSegment === 'movie' ? MOVIE_GENRES : TV_GENRES).find((genre) => genre.id === selectedGenreId)?.name,
-              selectedProviderIds.length ? providers.filter((provider) => selectedProviderIds.includes(provider.provider_id)).map((provider) => provider.provider_name).join(' / ') || 'Selected platforms' : null,
-              watchRegion,
-            ].filter(Boolean).join(' · ')}</Text>
-            <PressableScale accessibilityRole="button" onPress={resetFilters} hitSlop={8}><Text style={{ color: c.accentInk, fontWeight: '600' }}>Clear</Text></PressableScale>
-          </View>
-          {isLoadingFiltered ? (
+          <FlashList
+            key="filtered-grid"
+            data={filteredResults}
+            keyExtractor={(item) => `${item.media_type}-${item.tmdb_id}`}
+            numColumns={2}
+            contentContainerStyle={styles.searchGrid}
+            renderItem={({ item }) => <FilterResultCard item={item} />}
+            onEndReached={filteredResults.length ? () => void loadMoreFilteredResults() : undefined}
+            onEndReachedThreshold={0.5}
+            ListHeaderComponent={
+              <>
+                <ActiveFilterChips segment={activeSegment} />
+                {filteredResults.length > 0 && (
+                  <Text accessibilityRole="header" style={[styles.sectionTitle, styles.matchesTitle, { color: c.textPrimary }]}>Matches</Text>
+                )}
+              </>
+            }
+            ListFooterComponent={<LoadMoreFooter visible={isLoadingMoreFiltered && filteredResults.length > 0} error={filteredNextPageError} onRetry={() => void loadMoreFilteredResults(true)} />}
+            ListEmptyComponent={isLoadingFiltered ? (
               <MediaSkeleton />
-          ) : filteredError ? (
-            <View style={styles.errorContainer}>
-              <GlassSurface radius={18} style={styles.errorCard}>
-                <WifiOff color={c.textTertiary} size={32} strokeWidth={1.5} />
-                <Text style={[styles.errorText, { color: c.textSecondary }]}>{filteredError}</Text>
-                <PressableScale
-                  style={[styles.retryBtn, { backgroundColor: c.accentDim, borderColor: c.accentInk }]}
-                  onPress={() => useDiscoverStore.getState().fetchFilteredResults()}
-                >
-                  <Text style={[styles.retryText, { color: c.accentInk }]}>Retry</Text>
+            ) : filteredError ? (
+              <View style={styles.errorContainer}>
+                <GlassSurface radius={18} style={styles.errorCard}>
+                  <WifiOff color={c.textTertiary} size={32} strokeWidth={1.5} />
+                  <Text style={[styles.errorText, { color: c.textSecondary }]}>{filteredError}</Text>
+                  <PressableScale
+                    style={[styles.retryBtn, { backgroundColor: c.accentDim, borderColor: c.accentInk }]}
+                    onPress={() => useDiscoverStore.getState().fetchFilteredResults()}
+                  >
+                    <Text style={[styles.retryText, { color: c.accentInk }]}>Retry</Text>
+                  </PressableScale>
+                </GlassSurface>
+              </View>
+            ) : (
+              <View style={styles.centerState}>
+                <Text style={[styles.emptyText, { color: c.textSecondary }]}>
+                  No results match this filter. Try another country or access type.
+                </Text>
+                {filteredPage < filteredTotalPages && !filteredNextPageError && (
+                  <PressableScale accessibilityRole="button" disabled={isLoadingMoreFiltered} onPress={() => void loadMoreFilteredResults()} style={styles.retryBtn}>
+                    <Text style={{ color: c.accentInk }}>{isLoadingMoreFiltered ? 'Loading…' : 'Check more titles'}</Text>
+                  </PressableScale>
+                )}
+                <PressableScale accessibilityRole="button" onPress={toggleFilterSheet} style={styles.retryBtn}>
+                  <Text style={{ color: c.accentInk }}>Adjust filters</Text>
                 </PressableScale>
-              </GlassSurface>
-            </View>
-          ) : filteredResults.length > 0 ? (
-            <FlashList
-              key="filtered-grid"
-              data={filteredResults}
-              keyExtractor={(item) => `${item.media_type}-${item.tmdb_id}`}
-              getItemType={() => 'card'}
-              numColumns={3}
-              contentContainerStyle={styles.searchGrid}
-              renderItem={({ item }) => <SearchResultCard item={item} />}
-              onEndReached={loadMoreFilteredResults}
-              onEndReachedThreshold={0.5}
-              ListFooterComponent={<LoadMoreFooter visible={isLoadingMoreFiltered} />}
-            />
-          ) : (
-            <View style={styles.centerState}>
-              <Text style={[styles.emptyText, { color: c.textTertiary }]}>
-                No results match this filter. Try another country or access type.
-              </Text>
-              {filteredPage < filteredTotalPages && <PressableScale accessibilityRole="button" disabled={isLoadingMoreFiltered} onPress={loadMoreFilteredResults} style={styles.retryBtn}><Text style={{ color: c.accentInk }}>{isLoadingMoreFiltered ? 'Loading…' : 'Check more titles'}</Text></PressableScale>}
-              <PressableScale accessibilityRole="button" onPress={toggleFilterSheet} style={styles.retryBtn}><Text style={{ color: c.accentInk }}>Adjust filters</Text></PressableScale>
-            </View>
-          )}
+              </View>
+            )}
+          />
         </View>
       ) : (
         // ── Feed ───────────────────────────────────────────────────────────
@@ -1102,14 +1153,15 @@ const styles = StyleSheet.create({
   searchBar: {
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    gap: 10,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
+  // The web backdrop filter creates a stacking context of its own.
+  controlForeground: { position: 'relative', zIndex: 1 },
+  searchContents: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   searchInput: {
     flex: 1,
     fontSize: 15,
@@ -1132,6 +1184,7 @@ const styles = StyleSheet.create({
   // corner-clipping quirks with absolutely-positioned children before).
   pillClip: {
     borderRadius: 14,
+    overflow: 'hidden',
   },
   filterBadge: {
     position: 'absolute',
@@ -1140,10 +1193,10 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
+    zIndex: 1,
   },
-  cancelBtn: {
-    paddingHorizontal: 4,
-  },
+  textControl: { minHeight: 44, paddingHorizontal: 6, justifyContent: 'center' },
+  discoverTitle: { fontSize: 28, fontWeight: '800', marginHorizontal: 20, marginTop: 6 },
   cancelText: {
     fontSize: 15,
     fontWeight: '600',
@@ -1157,6 +1210,8 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingBottom: 120,
   },
+  // Hero inset (28) + list margin (24) - 38 leaves 14 before the title line.
+  forYouOverHero: { marginTop: -38 },
   scrollContent: {
     // Full-bleed hero redesign: was 130 (a hardcoded guess at the sticky
     // header's height) to keep feed content clear of the floating header.
@@ -1183,6 +1238,27 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 120,
   },
+  searchStart: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 120, gap: 20 },
+  sectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  sectionTitle: { fontSize: 17, fontWeight: '700', flexShrink: 1 },
+  recentList: { borderTopWidth: StyleSheet.hairlineWidth },
+  recentRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingVertical: 10, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+  resultCopy: { flex: 1 },
+  resultTitle: { fontSize: 15, fontWeight: '700' },
+  resultRow: { alignItems: 'center', flexDirection: 'row', minHeight: 72, gap: 12, paddingVertical: 8, paddingHorizontal: 4, borderBottomWidth: StyleSheet.hairlineWidth },
+  rowPoster: { width: 40, height: 60, borderRadius: 8 },
+  suggestionHeading: { marginBottom: 12 },
+  suggestions: { flexDirection: 'row', gap: 10 },
+  suggestion: { width: '31%', gap: 3 },
+  suggestionPoster: { width: '100%', aspectRatio: 2 / 3, borderRadius: 10, marginBottom: 4 },
+  suggestionMetadata: { fontSize: 12 },
+  filters: { paddingHorizontal: 4, gap: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 44, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 13, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth },
+  chipText: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  matchesTitle: { marginTop: 18, marginHorizontal: 4, marginBottom: 6 },
+  matchCard: { flex: 1, padding: 5 },
+  matchTitle: { fontSize: 14, lineHeight: 18, fontWeight: '700' },
   loadMoreFooter: {
     paddingVertical: 24,
     alignItems: 'center',

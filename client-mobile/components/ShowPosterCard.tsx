@@ -1,31 +1,15 @@
 // client-mobile/components/ShowPosterCard.tsx
-// Large poster-centric grid card for Shows Hub / Profile > My Shows Grid
-// View. Distinct from the dense `ShowRow.tsx` — this is the "completely
-// different card type" the 2-column grid layout calls for, not a squeezed
-// row. Badges (episode label, countdown, status) are painted directly on
-// top of the poster photo, so per AI_RULES.md's documented photo-caption
-// exception they stay a fixed dark-wash + white treatment in both themes —
-// legibility over an arbitrary TMDB image can't depend on the app's
-// light/dark preference. The "imminent" highlight and the watched
-// checkmark use `accentFill`/`onAccent` instead, since that pair is by
-// design legible over any ground (always bright fill + dark text).
+// Grid card of the Shows tab: nothing on the artwork. The progress line, the
+// episode, how much is left and the tick sit below the poster. The name is
+// drawn under the image, so a show without a poster can still be read.
 
+import { useLibraryPoster } from '../store/libraryPosters';
+import { flyPoster } from '../lib/posterFlight';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { memo, useCallback, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, {
-  Easing,
-  interpolateColor,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withSequence,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 
 import { isReduceMotionEnabled } from '../lib/motion';
 import { highlightStyles, useCardHighlight } from '../lib/useCardHighlight';
@@ -33,30 +17,28 @@ import { useQuickPeek } from './QuickPeek';
 import { useDeferredCommit } from '../lib/useDeferredCommit';
 import { useAppTheme } from '../lib/theme';
 import PressableScale from './PressableScale';
+import WatchTick, { TICK_MS, useWatchTick } from './WatchTick';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
-
-const ADVANCE_DELAY = 420;
-const CLEAR_TICK_MS = 130;
-const CLEAR_FILL_MS = 200;
 
 export interface ShowPosterCardProps {
   highlightEnabled?: boolean;
   showId: number;
   title: string;
   posterPath: string | null;
-  /** e.g. "S01 · E04" or a status label — rendered as a photo-caption
-   *  overlay badge in the poster's top-left corner. */
-  overlayBadge?: string;
-  /** Highlights the overlay badge with the bright accent fill instead of
-   *  the default dark scrim — used for "airing today/tomorrow" urgency. */
-  overlayBadgeHighlighted?: boolean;
-  /** Secondary line under the title (episode title, genres, etc.). */
+  /** The episode, "S01 E04". */
+  label: string;
+  /** Writes the show's name under the poster, in place of the progress line. */
+  named?: boolean;
+  /** Under the episode: "2 left", or when it airs. */
+  note?: string;
+  /** Lime note, for an episode that airs today or tomorrow. */
+  noteHot?: boolean;
+  /** Episode title, for the hold-to-preview card. */
   subtitle?: string;
-  /** 0–100. Renders a slim progress bar under the title when provided. */
+  /** 0–100, the line under the poster. */
   progressPercentage?: number;
-  /** Renders a bottom-right watched-state checkmark overlaid on the poster
-   *  when provided. Omit for read-only contexts (e.g. Upcoming). */
+  /** Omit when there is nothing to mark (a show with no episode data). */
   checkmark?: {
     isWatched: boolean;
     disabled?: boolean;
@@ -76,78 +58,43 @@ export interface ShowPosterCardProps {
 function ShowPosterCardComponent({
   showId,
   title,
-  posterPath,
-  overlayBadge,
-  overlayBadgeHighlighted,
+  posterPath: originalPoster,
+  label,
+  named = false,
+  note,
+  noteHot,
   subtitle,
   progressPercentage,
   checkmark,
   highlightEnabled = false,
 }: ShowPosterCardProps) {
   const router = useRouter();
+  const posterPath = useLibraryPoster('show', showId, originalPoster);
   const { theme } = useAppTheme();
   const c = theme.colors;
 
   const { highlighted, highlightProps } = useCardHighlight('show', showId, highlightEnabled);
-  const peekProps = useQuickPeek(() => ({ kind: 'show', tmdbId: showId, title, posterPath, subtitle, badge: overlayBadge, progress: progressPercentage,
-    action: checkmark ? { label: checkmark.isWatched ? 'Watched' : overlayBadge ? `Mark ${overlayBadge} watched` : 'Mark next episode watched', done: checkmark.isWatched, disabled: checkmark.isWatched || checkmark.disabled, run: checkmark.onPress } : undefined }), highlightEnabled);
+  const peekProps = useQuickPeek(() => ({ kind: 'show', tmdbId: showId, title, posterPath, subtitle, badge: label, progress: progressPercentage,
+    action: checkmark ? { label: checkmark.isWatched ? 'Watched' : `Mark ${label} watched`, done: checkmark.isWatched, disabled: checkmark.isWatched || checkmark.disabled, run: checkmark.onPress } : undefined }), highlightEnabled);
   const deferCommit = useDeferredCommit(showId + ':' + (checkmark?.itemId ?? ''));
   const isAnimating = useRef(false);
-  const fillProgress = useSharedValue(checkmark?.isWatched ? 1 : 0);
-  const tickScale = useSharedValue(checkmark?.isWatched ? 1 : 0);
-  const checkBounce = useSharedValue(1);
+  const tick = useWatchTick(!!checkmark?.isWatched);
 
   useEffect(() => {
     isAnimating.current = false;
-    fillProgress.value = checkmark?.isWatched ? 1 : 0;
-    tickScale.value = checkmark?.isWatched ? 1 : 0;
-    checkBounce.value = 1;
-  }, [showId, checkmark?.itemId, checkmark?.isWatched, fillProgress, tickScale, checkBounce]);
+    tick.settle(!!checkmark?.isWatched);
+  }, [showId, checkmark?.itemId, checkmark?.isWatched, tick]);
 
-  const endAdvance = useCallback(() => { isAnimating.current = false; }, []);
   const handleCheckPress = useCallback(() => {
     if (!checkmark || checkmark.disabled || isAnimating.current) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    if (isReduceMotionEnabled()) { checkmark.onPress(); return; }
-    if (checkmark.isWatched) {
-      checkmark.onPress();
-      return;
-    }
+    if (isReduceMotionEnabled() || checkmark.isWatched) { checkmark.onPress(); return; }
     isAnimating.current = true;
-    checkBounce.value = withSequence(
-      withSpring(0.78, { damping: 10, stiffness: 380 }),
-      withSpring(1.18, { damping: 7, stiffness: 300 }),
-      withSpring(1, { damping: 16, stiffness: 260 })
-    );
-    fillProgress.value = withSpring(1, { damping: 14, stiffness: 200 });
-    tickScale.value = withDelay(80, withSpring(1, { damping: 9, stiffness: 320 }));
-    deferCommit(checkmark.onPress, ADVANCE_DELAY, () => {
-      tickScale.value = withTiming(0, { duration: CLEAR_TICK_MS, easing: Easing.in(Easing.quad) });
-      fillProgress.value = withTiming(0,
-        { duration: CLEAR_FILL_MS, easing: Easing.out(Easing.quad) },
-        () => { runOnJS(endAdvance)(); }
-      );
-    });
-  }, [checkmark, deferCommit, fillProgress, tickScale, checkBounce, endAdvance]);
+    tick.play(false);
+    deferCommit(checkmark.onPress, TICK_MS, () => { isAnimating.current = false; });
+  }, [checkmark, deferCommit, tick]);
 
-  const checkCircleStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(
-      fillProgress.value,
-      [0, 1],
-      ['rgba(0,0,0,0.45)', c.accentFill]
-    ),
-    borderColor: interpolateColor(
-      fillProgress.value,
-      [0, 1],
-      ['rgba(255,255,255,0.7)', c.accentFill]
-    ),
-    transform: [{ scale: checkBounce.value }],
-  }));
-
-  const tickStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: tickScale.value }],
-    opacity: tickScale.value,
-  }));
+  const ink = highlighted ? c.onAccent : c.textPrimary;
 
   return (
     <View style={styles.wrap}>
@@ -155,85 +102,55 @@ function ShowPosterCardComponent({
         {...highlightProps}
         {...peekProps}
         style={[highlightStyles.gridSurface, highlighted && { backgroundColor: c.accentFill }]}
-        onPress={() => router.push(`/show/${showId}`)}
+        onPress={(event) => { flyPoster(event, posterPath, false); router.push(`/show/${showId}`); }}
         accessibilityRole="button"
         accessibilityLabel={title}
+        accessibilityValue={{ text: [label, note].filter(Boolean).join(', ') }}
       >
         <View style={[styles.posterFrame, { backgroundColor: c.bgElevated }]}>
+          <Text style={[styles.name, { color: c.textSecondary }]} numberOfLines={4} accessibilityElementsHidden importantForAccessibility="no">{title}</Text>
           <Image
             source={posterPath ? { uri: `${POSTER_BASE_URL}${posterPath}` } : undefined}
-            style={styles.poster}
+            style={StyleSheet.absoluteFill}
             contentFit="cover"
             transition={150}
             recyclingKey={String(showId)}
             cachePolicy="memory-disk"
           />
+          <View pointerEvents="none" style={[highlightStyles.posterOutline, highlighted ? { borderColor: c.accentFill } : { borderWidth: StyleSheet.hairlineWidth, borderColor: c.hairline }]} />
+        </View>
 
-          {highlighted && <View pointerEvents="none" style={[highlightStyles.posterOutline, { borderColor: c.accentFill }]} />}
-
-          {overlayBadge && (
-            <View
-              style={[
-                styles.overlayBadge,
-                overlayBadgeHighlighted
-                  ? { backgroundColor: c.accentFill }
-                  : styles.overlayBadgeDefault,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.overlayBadgeText,
-                  { color: overlayBadgeHighlighted ? c.onAccent : '#FFFFFF' },
-                ]}
-                numberOfLines={1}
-              >
-                {overlayBadge}
-              </Text>
-            </View>
-          )}
-
+        {named ? (
+          <Text style={[styles.under, { color: ink }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{title}</Text>
+        ) : (
+          <View style={[styles.track, { backgroundColor: highlighted ? c.onAccentTrack : c.trackRing }]}>
+            {!!progressPercentage && (
+              <View style={[styles.fill, { backgroundColor: ink === c.onAccent ? c.onAccent : c.accentFill, width: `${Math.min(progressPercentage, 100)}%` }]} />
+            )}
+          </View>
+        )}
+        <View style={[styles.foot, !checkmark && styles.footPlain, named && styles.footNamed]}>
+          <View style={styles.words}>
+            <Text style={[styles.label, named && styles.labelNamed, { color: named && !highlighted ? c.textSecondary : ink }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{label}</Text>
+            {!!note && (
+              <Text style={[styles.note, { color: highlighted ? c.onAccent : noteHot ? c.accentInk : c.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{note}</Text>
+            )}
+          </View>
           {checkmark && (
-            // Plain Pressable, not PressableScale: the checkmark already has
-            // its own checkBounce spring on the same circle — stacking
-            // PressableScale's press-in scale on top just fought it for the
-            // same transform with no visible effect under checkBounce's
-            // 0.78→1.18→1.0 sequence. ShowRow/MovieRow's list-mode checkmark
-            // buttons are plain Pressables for the same reason.
             <Pressable
               onPress={(event) => { event.stopPropagation(); handleCheckPress(); }}
               onLongPress={highlightProps.onLongPress}
               disabled={checkmark.disabled}
               hitSlop={8}
-              style={[styles.checkBtn, checkmark.disabled && styles.checkBtnDisabled]}
+              style={checkmark.disabled && styles.checkDisabled}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: checkmark.isWatched, disabled: checkmark.disabled }}
-              accessibilityLabel={checkmark.isWatched ? 'Mark as unwatched' : 'Mark as watched'}
+              accessibilityLabel={checkmark.disabled ? "Hasn't aired yet" : checkmark.isWatched ? 'Mark as unwatched' : 'Mark as watched'}
             >
-              <Animated.View style={[styles.checkCircle, checkCircleStyle]}>
-                <Animated.Text style={[styles.checkMark, { color: c.onAccent }, tickStyle]}>✓</Animated.Text>
-              </Animated.View>
+              <WatchTick tick={tick} size={34} highlighted={highlighted} />
             </Pressable>
           )}
         </View>
-
-        <Text style={[styles.title, { color: highlighted ? c.onAccent : c.textPrimary }]} numberOfLines={2}>
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text style={[styles.subtitle, { color: highlighted ? c.onAccent : c.textSecondary }]} numberOfLines={1}>
-            {subtitle}
-          </Text>
-        ) : null}
-        {progressPercentage !== undefined && (
-          <View style={[styles.progressTrack, { backgroundColor: c.trackRing }]}>
-            <View
-              style={[
-                styles.progressFill,
-                { backgroundColor: highlighted ? c.onAccent : c.accentFill, width: `${Math.min(progressPercentage, 100)}%` as any },
-              ]}
-            />
-          </View>
-        )}
       </PressableScale>
     </View>
   );
@@ -256,8 +173,10 @@ function arePropsEqual(prev: ShowPosterCardProps, next: ShowPosterCardProps): bo
     prev.showId === next.showId &&
     prev.title === next.title &&
     prev.posterPath === next.posterPath &&
-    prev.overlayBadge === next.overlayBadge &&
-    prev.overlayBadgeHighlighted === next.overlayBadgeHighlighted &&
+    prev.label === next.label &&
+    prev.named === next.named &&
+    prev.note === next.note &&
+    prev.noteHot === next.noteHot &&
     prev.subtitle === next.subtitle &&
     prev.progressPercentage === next.progressPercentage &&
     prev.checkmark?.isWatched === next.checkmark?.isWatched &&
@@ -269,80 +188,19 @@ function arePropsEqual(prev: ShowPosterCardProps, next: ShowPosterCardProps): bo
 export default memo(ShowPosterCardComponent, arePropsEqual);
 
 const styles = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    padding: 6,
-  },
-  posterFrame: {
-    width: '100%',
-    aspectRatio: 2 / 3,
-    borderRadius: 16,
-    overflow: 'hidden',
-  },
-  poster: {
-    width: '100%',
-    height: '100%',
-  },
-  overlayBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    maxWidth: '80%',
-  },
-  overlayBadgeDefault: {
-    backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  overlayBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-  checkBtn: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-  },
-  checkBtnDisabled: {
-    opacity: 0.4,
-  },
-  checkCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkMark: {
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  title: {
-    marginTop: 8,
-    marginHorizontal: 4,
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: -0.1,
-    lineHeight: 17,
-  },
-  subtitle: {
-    marginTop: 2,
-    marginHorizontal: 4,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  progressTrack: {
-    marginTop: 6,
-    marginHorizontal: 4,
-    height: 3,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 2,
-  },
+  wrap: { flex: 1, paddingHorizontal: 5, paddingVertical: 6 },
+  posterFrame: { width: '100%', aspectRatio: 2 / 3, borderRadius: 14, overflow: 'hidden', justifyContent: 'center' },
+  name: { padding: 8, fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'center' },
+  track: { marginTop: 8, marginHorizontal: 1, height: 3, borderRadius: 2, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 2 },
+  foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4, minHeight: 36, marginTop: 6, marginHorizontal: 1 },
+  under: { marginTop: 7, marginHorizontal: 1, fontSize: 13, lineHeight: 17, fontWeight: '700' },
+  // No tick to make room for: the words sit right under the bar.
+  footPlain: { minHeight: 20 },
+  footNamed: { marginTop: 0, minHeight: 34, alignItems: 'flex-start' },
+  labelNamed: { fontSize: 12, fontWeight: '600' },
+  words: { flex: 1 },
+  label: { fontSize: 13, lineHeight: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  note: { fontSize: 12, lineHeight: 15, fontWeight: '600' },
+  checkDisabled: { opacity: 0.35 },
 });

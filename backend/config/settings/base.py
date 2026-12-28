@@ -37,8 +37,10 @@ INSTALLED_APPS = [
 # The app sends X-Timezone (core/request_zone.py); the web build needs it
 # allowed in CORS preflights or every web request would fail.
 CORS_ALLOW_HEADERS = (*default_headers, "x-timezone")
+CORS_EXPOSE_HEADERS = ("Retry-After", "Rndr-Id", "X-Glix-Rate-Limit-Source", "X-Glix-Request-Id")
 
 MIDDLEWARE = [
+    "core.rate_limit_diagnostics.log_rate_limit",
     "django.middleware.security.SecurityMiddleware",
     # Every response this API returns is JSON, which compresses ~8-15x.
     # The Shows Hub's `GET /watchlist/?page_size=all` is the extreme case:

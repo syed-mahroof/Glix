@@ -12,10 +12,23 @@ back as JSON instead of an HTML 500 page.
 
 import logging
 
+from rest_framework.exceptions import Throttled
 from rest_framework.response import Response
+from rest_framework.status import HTTP_429_TOO_MANY_REQUESTS
 from rest_framework.views import exception_handler as drf_exception_handler
 
+from core.rate_limit_diagnostics import RATE_LIMIT_SOURCE
+from core.services import TMDBRateLimitError
+
 logger = logging.getLogger(__name__)
+
+
+def tmdb_rate_limit_response(exc):
+    response = Response({"detail": str(exc)}, status=HTTP_429_TOO_MANY_REQUESTS)
+    response[RATE_LIMIT_SOURCE] = "tmdb"
+    if exc.retry_after is not None:
+        response["Retry-After"] = exc.retry_after
+    return response
 
 
 def _flatten_field_errors(errors: dict) -> str:
@@ -30,9 +43,14 @@ def _flatten_field_errors(errors: dict) -> str:
 
 
 def custom_exception_handler(exc, context):
+    if isinstance(exc, TMDBRateLimitError):
+        return tmdb_rate_limit_response(exc)
+
     response = drf_exception_handler(exc, context)
 
     if response is not None:
+        if isinstance(exc, Throttled):
+            response[RATE_LIMIT_SOURCE] = "glix-throttle"
         errors = None
 
         if isinstance(response.data, dict) and "detail" in response.data:

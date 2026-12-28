@@ -9,18 +9,21 @@
 // there and the highlight gesture is unchanged.
 
 import { Image } from 'expo-image';
-import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { Check, ChevronRight, ListPlus } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ZoomIn, ZoomOut } from 'react-native-reanimated';
+import { Check, ChevronRight, ListPlus, Plus, X } from 'lucide-react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Animated, { FadeIn, FadeOut, SlideInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import AddToListSheet from './AddToListSheet';
+import CinematicLift, { type LiftOrigin } from './CinematicLift';
 import PressableScale from './PressableScale';
+import { usePosterHold } from './usePosterHold';
 import { usePrefersReducedMotion } from '../lib/motion';
-import { elevation, useAppTheme, withAlpha } from '../lib/theme';
+import { useAppTheme, withAlpha } from '../lib/theme';
+import { useWatchStore } from '../store/watchStore';
 
 export interface PeekData {
   kind: 'show' | 'movie';
@@ -36,24 +39,121 @@ export interface PeekData {
 }
 
 const POSTER = 'https://image.tmdb.org/t/p/w342';
-let show: ((data: PeekData) => void) | null = null;
+type DiscoverPeek = {
+  overview: string;
+  backdropPath: string | null;
+  onDetails: () => void;
+  onClose: () => void;
+};
+type HostPeekData = PeekData & ({ discover: DiscoverPeek; origin?: never } | { origin: LiftOrigin; discover?: never });
+let show: ((data: HostPeekData) => void) | null = null;
+
+export function openDiscoverPeek(data: PeekData, discover: DiscoverPeek): boolean {
+  if (!show) return false;
+  show({ ...data, discover });
+  return true;
+}
 
 /** Long-press props for a card: opens the peek, or nothing where long-press
  *  already means "highlight". Spread AFTER highlightProps. */
-export function useQuickPeek(build: () => PeekData, highlightEnabled: boolean) {
-  const open = useCallback(() => {
-    if (!show) return;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    show(build());
-  }, [build]);
-  return highlightEnabled ? {} : { onLongPress: open, delayLongPress: 380 };
+export function useQuickPeek(build: () => PeekData, highlightEnabled: boolean, row?: { width: number; inset: number }) {
+  const hold = usePosterHold(origin => show?.({ ...build(), origin }), row);
+  return highlightEnabled ? {} : hold;
+}
+
+export function usePeekWatchlist(data: Pick<PeekData, 'kind' | 'tmdbId'>) {
+  const added = useWatchStore(({ movieWatchlist, watchlist }) => data.kind === 'movie'
+    ? movieWatchlist.watch_next.some((item) => item.movie.tmdb_id === data.tmdbId)
+      || movieWatchlist.watched.some((item) => item.movie.tmdb_id === data.tmdbId)
+    : watchlist.to_watch.results.some((item) => item.show.tmdb_id === data.tmdbId)
+      || watchlist.up_to_date.results.some((item) => item.show.tmdb_id === data.tmdbId)
+      || watchlist.archived.results.some((item) => item.show.tmdb_id === data.tmdbId));
+  const [confirmed, setConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  const onWatchlist = added || confirmed;
+
+  const add = async () => {
+    if (onWatchlist || pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setFailed(false);
+    const { addMovieToWatchlist, addShowToWatchlist } = useWatchStore.getState();
+    try {
+      const ok = await (data.kind === 'movie' ? addMovieToWatchlist(data.tmdbId) : addShowToWatchlist(data.tmdbId));
+      setConfirmed(ok);
+      setFailed(!ok);
+    } catch {
+      setFailed(true);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  };
+
+  return { onWatchlist, saving, failed, add };
+}
+
+function DiscoverPeekSheet({ data, discover, close }: { data: PeekData; discover: DiscoverPeek; close: () => void }) {
+  const { theme: { colors: c } } = useAppTheme();
+  const still = usePrefersReducedMotion();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const { onWatchlist, saving, failed, add } = usePeekWatchlist(data);
+
+  return (
+    <View pointerEvents="box-none" style={styles.sheetPosition}>
+      <Animated.View entering={still ? undefined : SlideInDown.duration(220)} accessibilityViewIsModal
+        style={[styles.sheet, { backgroundColor: c.bgElevated, borderColor: c.hairline, maxHeight: height - insets.top - 12 }]}>
+        <View style={styles.sheetTop}>
+          <View style={[styles.grabber, { backgroundColor: c.trackRing }]} />
+          <PressableScale accessibilityRole="button" accessibilityLabel="Close quick peek" onPress={close}
+            style={[styles.sheetClose, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+            <X size={20} color={c.textPrimary} />
+          </PressableScale>
+        </View>
+        <ScrollView style={styles.sheetScroll} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }} showsVerticalScrollIndicator={false}>
+          <View style={styles.peekArt}>
+            {discover.backdropPath && <Image source={`https://image.tmdb.org/t/p/w780${discover.backdropPath}`} style={StyleSheet.absoluteFill} contentFit="cover" />}
+            <LinearGradient colors={[withAlpha(c.bgElevated, 0.25), c.bgElevated]} style={StyleSheet.absoluteFill} />
+            <View style={styles.artRow}>
+              <Image source={data.posterPath ? `${POSTER}${data.posterPath}` : undefined}
+                style={[styles.peekPoster, { backgroundColor: c.glassFill }]} contentFit="cover" />
+              <View style={styles.artText}>
+                <Text accessibilityRole="header" style={[styles.title, { color: c.textPrimary }]}>{data.title}</Text>
+                <Text style={[styles.sub, { color: c.textSecondary }]}>{data.subtitle}</Text>
+              </View>
+            </View>
+          </View>
+          <View style={styles.sheetBody}>
+            {!!discover.overview && <Text style={[styles.synopsis, { color: c.textSecondary }]}>{discover.overview}</Text>}
+            <PressableScale accessibilityRole="button" accessibilityState={{ disabled: saving || onWatchlist, busy: saving }}
+              disabled={saving || onWatchlist} onPress={add}
+              style={[styles.primary, { backgroundColor: onWatchlist ? c.glassFill : c.accentFill }]}>
+              {onWatchlist ? <Check size={18} color={c.textPrimary} /> : <Plus size={18} color={c.onAccent} />}
+              <Text style={[styles.primaryText, { color: onWatchlist ? c.textPrimary : c.onAccent }]}>
+                {onWatchlist ? 'On your watchlist' : saving ? 'Adding…' : failed ? 'Retry add to watchlist' : 'Add to Watchlist'}
+              </Text>
+            </PressableScale>
+            {failed && <Text accessibilityLiveRegion="polite" style={[styles.sub, { color: c.textSecondary }]}>Couldn’t add this title. Try again.</Text>}
+            <PressableScale accessibilityRole="button" onPress={() => { close(); discover.onDetails(); }}
+              style={[styles.secondary, styles.details, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+              <Text style={[styles.secondaryText, { color: c.textPrimary }]}>View details</Text>
+              <ChevronRight size={16} color={c.textPrimary} />
+            </PressableScale>
+          </View>
+        </ScrollView>
+      </Animated.View>
+    </View>
+  );
 }
 
 export default function QuickPeekHost() {
   const { theme, name } = useAppTheme();
   const c = theme.colors;
   const still = usePrefersReducedMotion();
-  const [data, setData] = useState<PeekData | null>(null);
+  const [data, setData] = useState<HostPeekData | null>(null);
   const [listFor, setListFor] = useState<PeekData | null>(null);
 
   useEffect(() => {
@@ -61,61 +161,53 @@ export default function QuickPeekHost() {
     return () => { show = null; };
   }, []);
 
-  const close = () => setData(null);
-  const go = (d: PeekData) => { close(); router.push(`/${d.kind}/${d.tmdbId}` as any); };
+  const close = () => { data?.discover?.onClose(); setData(null); };
 
   return (
     <>
-      <Modal visible={!!data} transparent animationType="none" onRequestClose={close} statusBarTranslucent>
-        {data && (
+      {data?.origin && (
+        <CinematicLift origin={data.origin} title={data.title} posterPath={data.posterPath} onClose={close}>
+          {open => (
+            <>
+              {(data.badge || data.subtitle) && (
+                <Text style={[styles.sub, { color: c.textSecondary }]}>{[data.badge, data.subtitle].filter(Boolean).join(' · ')}</Text>
+              )}
+              {data.progress != null && (
+                <View style={[styles.track, { backgroundColor: c.trackRing }]}>
+                  <View style={[styles.fill, { width: `${Math.max(0, Math.min(100, data.progress))}%`, backgroundColor: c.accentFill }]} />
+                </View>
+              )}
+              {data.action && (
+                <PressableScale onPress={() => open(data.action!.run)} disabled={data.action.disabled}
+                  accessibilityRole="button" accessibilityLabel={data.action.label}
+                  style={[styles.primary, styles.liftAction, { backgroundColor: data.action.done ? c.glassFill : c.accentFill, opacity: data.action.disabled ? 0.45 : 1 }]}>
+                  <Check color={data.action.done ? c.textPrimary : c.onAccent} size={16} strokeWidth={3} />
+                  <Text style={[styles.primaryText, { color: data.action.done ? c.textPrimary : c.onAccent }]} numberOfLines={1}>{data.action.label}</Text>
+                </PressableScale>
+              )}
+              <View style={styles.row}>
+                <PressableScale onPress={() => open(() => router.push(`/${data.kind}/${data.tmdbId}` as any))} accessibilityRole="button" accessibilityLabel={`Open ${data.title}`}
+                  style={[styles.secondary, styles.liftAction, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+                  <Text style={[styles.secondaryText, { color: c.textPrimary }]}>Open</Text>
+                  <ChevronRight color={c.textPrimary} size={15} />
+                </PressableScale>
+                <PressableScale onPress={() => open(() => setTimeout(() => setListFor(data), 260))} accessibilityRole="button" accessibilityLabel="Add to list"
+                  style={[styles.secondary, styles.liftAction, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+                  <ListPlus color={c.textPrimary} size={15} />
+                  <Text style={[styles.secondaryText, { color: c.textPrimary }]}>Add to list</Text>
+                </PressableScale>
+              </View>
+            </>
+          )}
+        </CinematicLift>
+      )}
+      <Modal visible={!!data?.discover} transparent animationType="none" onRequestClose={close} statusBarTranslucent>
+        {data?.discover && (
           <>
             <Animated.View entering={still ? undefined : FadeIn.duration(160)} exiting={still ? undefined : FadeOut.duration(140)} style={StyleSheet.absoluteFill}>
-              <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(c.bg, name === 'dark' ? 0.82 : 0.72) }]} onPress={close} accessibilityLabel="Close quick peek" />
+              <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(c.bg, name === 'dark' ? 0.82 : 0.72) }]} onPress={close} accessibilityLabel="Dismiss quick peek" />
             </Animated.View>
-            <View pointerEvents="box-none" style={styles.center}>
-              <Animated.View entering={still ? undefined : ZoomIn.springify().damping(17).stiffness(220)} exiting={still ? undefined : ZoomOut.duration(140)}
-                style={[styles.card, { backgroundColor: c.bgElevated, borderColor: c.hairline }, elevation(theme, 2)]}>
-                <View style={styles.art}>
-                  {data.posterPath && <Image source={{ uri: `${POSTER}${data.posterPath}` }} style={StyleSheet.absoluteFill} blurRadius={Platform.OS === 'web' ? 0 : 30} contentFit="cover" />}
-                  <LinearGradient colors={[withAlpha(c.bgElevated, 0.2), c.bgElevated]} style={StyleSheet.absoluteFill} />
-                  <View style={styles.artRow}>
-                    <Image source={data.posterPath ? { uri: `${POSTER}${data.posterPath}` } : undefined} style={[styles.poster, { backgroundColor: c.glassFill }]} contentFit="cover" />
-                    <View style={styles.artText}>
-                      {data.badge ? <View style={[styles.badge, { backgroundColor: c.accentFill }]}><Text style={[styles.badgeText, { color: c.onAccent }]}>{data.badge}</Text></View> : null}
-                      <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={3}>{data.title}</Text>
-                      {data.subtitle ? <Text style={[styles.sub, { color: c.textSecondary }]} numberOfLines={2}>{data.subtitle}</Text> : null}
-                    </View>
-                  </View>
-                </View>
-                <View style={styles.body}>
-                  {data.progress != null && (
-                    <View style={[styles.track, { backgroundColor: c.trackRing }]}>
-                      <View style={[styles.fill, { width: `${Math.max(0, Math.min(100, data.progress))}%`, backgroundColor: c.accentFill }]} />
-                    </View>
-                  )}
-                  {data.action && (
-                    <PressableScale onPress={() => { data.action!.run(); close(); }} disabled={data.action.disabled}
-                      accessibilityRole="button" accessibilityLabel={data.action.label}
-                      style={[styles.primary, { backgroundColor: data.action.done ? c.glassFill : c.accentFill, opacity: data.action.disabled ? 0.45 : 1 }]}>
-                      <Check color={data.action.done ? c.textPrimary : c.onAccent} size={16} strokeWidth={3} />
-                      <Text style={[styles.primaryText, { color: data.action.done ? c.textPrimary : c.onAccent }]} numberOfLines={1}>{data.action.label}</Text>
-                    </PressableScale>
-                  )}
-                  <View style={styles.row}>
-                    <PressableScale onPress={() => go(data)} accessibilityRole="button" accessibilityLabel={`Open ${data.title}`}
-                      style={[styles.secondary, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
-                      <Text style={[styles.secondaryText, { color: c.textPrimary }]}>Open</Text>
-                      <ChevronRight color={c.textPrimary} size={15} />
-                    </PressableScale>
-                    <PressableScale onPress={() => { close(); setTimeout(() => setListFor(data), 260); }} accessibilityRole="button" accessibilityLabel="Add to list"
-                      style={[styles.secondary, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
-                      <ListPlus color={c.textPrimary} size={15} />
-                      <Text style={[styles.secondaryText, { color: c.textPrimary }]}>Add to list</Text>
-                    </PressableScale>
-                  </View>
-                </View>
-              </Animated.View>
-            </View>
+            <DiscoverPeekSheet key={data.kind + '-' + data.tmdbId} data={data} discover={data.discover} close={close} />
           </>
         )}
       </Modal>
@@ -125,17 +217,22 @@ export default function QuickPeekHost() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
-  card: { width: '100%', maxWidth: 360, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  art: { height: 176, justifyContent: 'flex-end' },
+  sheetPosition: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
+  sheet: { width: '100%', maxWidth: 560, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  sheetTop: { height: 48, justifyContent: 'flex-start', alignItems: 'center' },
+  grabber: { width: 36, height: 4, borderRadius: 2, marginTop: 10 },
+  sheetClose: { position: 'absolute', right: 12, top: 3, width: 44, height: 44, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  sheetScroll: { flexGrow: 0 },
+  peekArt: { minHeight: 130, justifyContent: 'flex-end' },
+  peekPoster: { width: 70, height: 105, borderRadius: 10 },
+  sheetBody: { gap: 10, paddingHorizontal: 16 },
+  synopsis: { fontSize: 14, lineHeight: 21, marginBottom: 4 },
+  details: { flex: 0 },
   artRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 14, padding: 16 },
-  poster: { width: 92, height: 138, borderRadius: 10 },
   artText: { flex: 1, gap: 6, paddingBottom: 2 },
-  badge: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
-  badgeText: { fontSize: 10.5, fontWeight: '900', letterSpacing: 0.6 },
   title: { fontSize: 19, fontWeight: '800', letterSpacing: -0.4, lineHeight: 23 },
   sub: { fontSize: 12.5, lineHeight: 17 },
-  body: { padding: 16, paddingTop: 6, gap: 10 },
+  liftAction: { borderRadius: 13 },
   track: { height: 4, borderRadius: 2, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 2 },
   primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, borderRadius: 23, paddingHorizontal: 16 },

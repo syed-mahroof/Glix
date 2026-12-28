@@ -43,7 +43,6 @@ import Animated, {
   Easing,
   interpolate,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -52,6 +51,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 import { useScreenActive } from '../lib/useScreenActive';
 
@@ -145,7 +145,7 @@ function HaloGlow({ variant = 'hero', refreshing = false }: { variant?: HaloVari
   const { theme } = useAppTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = usePrefersReducedMotion();
   const active = useScreenActive();
   const isDark = theme.name === 'dark';
   const lime = theme.colors.accentFill;

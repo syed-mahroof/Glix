@@ -1,7 +1,7 @@
 // client-mobile/components/CommentCard.tsx
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { ChevronDown, ChevronUp, X } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react-native';
 import React, { memo, useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -19,7 +19,7 @@ import { useAppTheme } from '../lib/theme';
 import { CommentActions } from './CommentActions';
 import { CommentComposer } from './CommentComposer';
 import PressableScale from './PressableScale';
-import { CommentItem, ReplyCard } from './ReplyCard';
+import { CommentItem, ReplyCard, viewReplies } from './ReplyCard';
 import { SpoilerOverlay } from './SpoilerOverlay';
 
 const REPORT_REASONS: { value: string; label: string }[] = [
@@ -51,16 +51,57 @@ function timeAgo(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString();
 }
 
+type About = NonNullable<CommentItem['about']>;
+
+/** "S03 E06", or undefined for a comment on the whole show. */
+export function episodeCode({ season, episode }: About): string | undefined {
+  if (season === null || episode === null) return undefined;
+  return `S${String(season).padStart(2, '0')} E${String(episode).padStart(2, '0')}`;
+}
+
+/** Community mixes shows, so each comment starts with what it is about. */
+function AboutRow({ about }: { about: About }) {
+  const router = useRouter();
+  const { theme: { colors: c } } = useAppTheme();
+  const code = episodeCode(about);
+  return (
+    <PressableScale
+      style={[styles.about, { borderBottomColor: c.hairline }]}
+      onPress={() => router.push(`/show/${about.show}`)}
+      accessibilityRole="button"
+      accessibilityLabel={`${about.title}${code ? `, ${code}` : ''}. Open the show`}
+    >
+      <Image
+        source={about.poster_path ? { uri: `https://image.tmdb.org/t/p/w92${about.poster_path}` } : undefined}
+        style={[styles.aboutPoster, { backgroundColor: c.bgElevated }]}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        recyclingKey={about.poster_path}
+      />
+      <Text style={[styles.aboutTitle, { color: c.textPrimary }]} numberOfLines={1}>{about.title}</Text>
+      {code && <Text style={[styles.aboutCode, { color: c.textSecondary }]}>{code}</Text>}
+      <View style={styles.aboutEnd}>
+        <ChevronRight color={c.textTertiary} size={18} />
+      </View>
+    </PressableScale>
+  );
+}
+
 export interface CommentCardProps {
   comment: CommentItem;
   onPress?: () => void;
+  /** What a spoiler here spoils, on a page that is about one thing. */
+  spoils?: string;
 }
 
-function CommentCardComponent({ comment: initialComment, onPress }: CommentCardProps) {
+function CommentCardComponent({ comment: initialComment, onPress, spoils }: CommentCardProps) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
   const [comment, setComment] = useState(initialComment);
+  // Read from the feed's own row: the answer to an edit does not repeat it.
+  const { about } = initialComment;
+  const spoiled = about ? episodeCode(about) ?? about.title : spoils;
   const [isReplying, setIsReplying] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [isReportVisible, setIsReportVisible] = useState(false);
@@ -187,6 +228,7 @@ function CommentCardComponent({ comment: initialComment, onPress }: CommentCardP
 
   return (
     <PressableScale onPress={onPress} disabled={!onPress} style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+      {about && <AboutRow about={about} />}
       <PressableScale
         style={styles.headerRow}
         onPress={() => router.push(`/user/${comment.user.username}` as any)}
@@ -202,7 +244,7 @@ function CommentCardComponent({ comment: initialComment, onPress }: CommentCardP
           </View>
         )}
         <View style={styles.headerTextColumn}>
-          <Text style={[styles.username, { color: c.textPrimary }]}>{comment.user.username}</Text>
+          <Text style={[styles.username, { color: c.textPrimary }]} numberOfLines={1}>{comment.user.username}</Text>
           <Text style={[styles.timestamp, { color: c.textTertiary }]}>
             {timeAgo(comment.created_at)}
             {comment.is_edited ? ' · edited' : ''}
@@ -221,7 +263,7 @@ function CommentCardComponent({ comment: initialComment, onPress }: CommentCardP
       ) : comment.is_deleted ? (
         <Text style={[styles.deletedText, { color: c.textTertiary }]}>[This comment was deleted]</Text>
       ) : (
-        <SpoilerOverlay key={comment.id} isSpoiler={comment.is_spoiler}>
+        <SpoilerOverlay key={comment.id} isSpoiler={comment.is_spoiler} about={spoiled}>
           <Text style={[styles.body, { color: c.textPrimary }]}>{comment.body}</Text>
         </SpoilerOverlay>
       )}
@@ -263,7 +305,7 @@ function CommentCardComponent({ comment: initialComment, onPress }: CommentCardP
             <ChevronDown color={c.accentInk} size={14} />
           )}
           <Text style={[styles.viewRepliesText, { color: c.accentInk }]}>
-            {areRepliesExpanded ? 'Hide replies' : `View ${comment.reply_count} replies`}
+            {areRepliesExpanded ? 'Hide replies' : viewReplies(comment.reply_count)}
           </Text>
         </PressableScale>
       )}
@@ -274,6 +316,7 @@ function CommentCardComponent({ comment: initialComment, onPress }: CommentCardP
             key={reply.id}
             reply={reply}
             depth={1}
+            spoils={spoiled}
             onDeleted={(id) =>
               setReplies((prev) => prev.map((r) => (r.id === id ? { ...r, is_deleted: true } : r)))
             }
@@ -310,9 +353,23 @@ export const CommentCard = memo(CommentCardComponent);
 const styles = StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 14,
   },
+  about: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    minHeight: 48,
+    marginTop: -4,
+    paddingBottom: 10,
+    marginBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  aboutPoster: { width: 27, height: 40, borderRadius: 5 },
+  aboutTitle: { flexShrink: 1, fontSize: 14, fontWeight: '800' },
+  aboutCode: { fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  aboutEnd: { flex: 1, alignItems: 'flex-end' },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -336,17 +393,21 @@ const styles = StyleSheet.create({
   },
   headerTextColumn: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
   },
   username: {
-    fontSize: 13,
+    flexShrink: 1,
+    fontSize: 14,
     fontWeight: '700',
   },
   timestamp: {
-    fontSize: 11,
+    fontSize: 12,
   },
   body: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 14.5,
+    lineHeight: 21,
     marginTop: 8,
   },
   deletedText: {
@@ -361,10 +422,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 10,
+    minHeight: 40,
+    marginBottom: -8,
   },
   viewRepliesText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   errorText: {

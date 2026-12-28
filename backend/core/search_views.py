@@ -16,7 +16,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.models import CachedEpisode, EpisodeInteraction, WatchState
+from core.models import CachedEpisode, Comment, EpisodeInteraction, WatchState
+from core.exceptions import tmdb_rate_limit_response as _tmdb_rate_limit_response
 from core.serializers import CachedEpisodeSerializer, CachedShowSerializer
 from core.services import TMDBService, TMDBServiceError, TMDBNotFoundError, TMDBRateLimitError
 
@@ -113,7 +114,7 @@ class ShowSearchView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -154,7 +155,7 @@ class UniversalSearchView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -205,7 +206,7 @@ class ShowDetailView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -237,7 +238,7 @@ class SeasonEpisodesView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -285,7 +286,13 @@ class EpisodeDetailView(APIView):
             # when the episode has no exact air_datetime (2026-12-01).
             "airs_time": episode.show.airs_time,
             "airs_timezone": episode.show.airs_timezone,
+            # Tells the page whether a next season exists (2026-12-28).
+            "total_seasons": episode.show.total_seasons,
         }
+        data["watched_at"] = (
+            WatchState.objects.filter(user=request.user, episode=episode).values_list("watched_at", flat=True).first()
+        )
+        data["comment_count"] = Comment.objects.filter(episode=episode, parent__isnull=True).count()
 
         try:
             data["credits"] = TMDBService().get_episode_full_credits(
@@ -328,7 +335,7 @@ class EpisodeCreditsView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -346,7 +353,7 @@ class ShowCreditsView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -369,7 +376,7 @@ class ShowRecommendationsView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -388,7 +395,7 @@ class WatchProvidersView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -418,7 +425,7 @@ class MovieDetailView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -455,7 +462,7 @@ class MovieCreditsView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -474,7 +481,7 @@ class MovieWatchProvidersView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -496,7 +503,7 @@ class MovieRecommendationsView(APIView):
         except TMDBNotFoundError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except TMDBRateLimitError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return _tmdb_rate_limit_response(exc)
         except TMDBServiceError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 

@@ -8,8 +8,8 @@
 //     invalid genre id to the TV discover endpoint. Now uses the same
 //     TV_GENRES/MOVIE_GENRES lists (lib/genres.ts) the Filter & Sort
 //     sheet already uses correctly.
-//  2. Dead tap target: routed to `/search?genre=X`, a param app/search.tsx
-//     never reads — silently landed on a blank search screen. Now calls
+//  2. Dead tap target: routed to `/search?genre=X`, a param the old
+//     search screen (removed 2026-12-28) never read — silently landed on a blank search screen. Now calls
 //     `onSelectGenre` (wired to discoverStore.setSelectedGenreId in
 //     discover.tsx), the same store action the Filter & Sort sheet uses,
 //     so tapping a tile actually filters the Discover feed.

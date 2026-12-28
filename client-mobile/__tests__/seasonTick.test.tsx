@@ -8,7 +8,7 @@ jest.mock('../lib/api', () => ({ api: { get: jest.fn(), post: jest.fn() } }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }), useLocalSearchParams: () => ({ id: '7', season: '1' }) }));
 jest.mock('@shopify/flash-list', () => ({ FlashList: require('react-native').FlatList }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: require('react-native').View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('lucide-react-native', () => { const Icon = require('react-native').View; return { ArrowLeft: Icon, CheckCheck: Icon, X: Icon }; });
+jest.mock('lucide-react-native', () => { const Icon = require('react-native').View; return { ArrowLeft: Icon, CheckCheck: Icon, ChevronRight: Icon, X: Icon }; });
 jest.mock('../lib/theme', () => { const actual = jest.requireActual('../lib/theme'); return { ...actual, useAppTheme: () => ({ theme: actual.darkTheme, name: 'dark' }) }; });
 jest.mock('../components/PressableScale', () => require('react-native').Pressable);
 jest.mock('../components/ArtworkWash', () => () => null);
@@ -16,7 +16,6 @@ jest.mock('../components/CascadeModal', () => {
   const { Pressable } = require('react-native');
   return ({ visible, onDismiss }: any) => (visible ? <Pressable accessibilityRole="button" accessibilityLabel="dismiss prompt" onPress={onDismiss} /> : null);
 });
-jest.mock('../components/ContinueWatchingCard', () => ({ ContinueWatchingCard: () => null }));
 jest.mock('../components/GlassSurface', () => require('react-native').View);
 jest.mock('../components/ProgressRing', () => ({ ProgressRing: () => null }));
 jest.mock('../components/Snackbar', () => () => null);
@@ -96,6 +95,56 @@ it('does not tick the original watch-through while an active rewatch is still lo
 
   expect(api.post).not.toHaveBeenCalled();
   expect(fetchShowRewatchDetail).toHaveBeenCalledWith(7);
+}, 30_000);
+
+it('shares the refresh requests across a burst of ticks', async () => {
+  const episodes = [1, 2].map((n) => ({
+    tmdb_id: n, season_number: 1, episode_number: n, title: `Ep${n}`, air_date: '2020-01-01', is_watched: false,
+  }));
+  (api.get as jest.Mock).mockReset().mockImplementation(async (url: string) => ({
+    data: url.startsWith('/shows/7/season') ? episodes : url === '/shows/7/' ? { tmdb_id: 7, title: 'Show' } : [],
+  }));
+  (api.post as jest.Mock).mockReset().mockResolvedValue({ data: { has: false, ids: [] } });
+  const fetchProfile = jest.fn().mockResolvedValue(undefined);
+  const fetchWatchlist = jest.fn().mockResolvedValue(undefined);
+  useWatchStore.setState({
+    fetchProfile, fetchWatchlist, fetchShowRewatchDetail: jest.fn(), showRewatchDetail: {},
+    watchlist: { to_watch: page, up_to_date: page, archived: page },
+  } as any);
+  await render(<SeasonScreen />);
+  await screen.findByText('Ep2: unwatched');
+  fetchWatchlist.mockClear();
+  (api.get as jest.Mock).mockClear();
+
+  await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'tick Ep1' })); });
+  await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'tick Ep2' })); });
+  expect(screen.getByText('Ep2: watched')).toBeTruthy();
+  expect(api.post).toHaveBeenCalledTimes(4);
+
+  await waitFor(() => expect(fetchWatchlist).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  expect(fetchProfile).toHaveBeenCalledTimes(1);
+  expect(api.get).not.toHaveBeenCalled();
+}, 30_000);
+
+it('names the next episode on the progress card, then the next one to air', async () => {
+  const episodes = [
+    { tmdb_id: 1, season_number: 1, episode_number: 1, title: 'Ep1', air_date: '2020-01-01', is_watched: true },
+    { tmdb_id: 2, season_number: 1, episode_number: 2, title: 'Ep2', air_date: '2020-01-08', is_watched: false },
+    { tmdb_id: 3, season_number: 1, episode_number: 3, title: 'Ep3', air_date: '2999-01-03', is_watched: false },
+  ];
+  (api.get as jest.Mock).mockReset().mockImplementation(async (url: string) => ({
+    data: url.startsWith('/shows/7/season') ? episodes : url === '/shows/7/' ? { tmdb_id: 7, title: 'Show' } : [],
+  }));
+  (api.post as jest.Mock).mockReset().mockResolvedValue({ data: { has: false, ids: [] } });
+  useWatchStore.setState({
+    fetchProfile: jest.fn().mockResolvedValue(undefined), fetchWatchlist: jest.fn().mockResolvedValue(undefined),
+    fetchShowRewatchDetail: jest.fn(), showRewatchDetail: {}, watchlist: { to_watch: page, up_to_date: page, archived: page },
+  } as any);
+  await render(<SeasonScreen />);
+  expect(await screen.findByText('Next: E02 · Ep2')).toBeTruthy();
+  expect(screen.getByText('1 of 2 watched · 1 to come')).toBeTruthy();
+  await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'tick Ep2' })); });
+  expect(screen.getByText(/^E03 airs /)).toBeTruthy();
 }, 30_000);
 
 it('marks nothing when the catch-up prompt is dismissed (audit P2 #10)', async () => {

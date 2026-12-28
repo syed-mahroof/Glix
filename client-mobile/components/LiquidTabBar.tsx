@@ -91,7 +91,16 @@ function TabButton({ index, target, position, tabWidth, focused, label, onPressI
   }
   return (
     <GestureDetector gesture={Gesture.Exclusive(longPress, tap)}>
-      <Animated.View {...accessibility} accessible onAccessibilityTap={onPress} style={styles.tab}>
+      <Animated.View
+        {...accessibility}
+        accessible
+        onAccessibilityTap={onPress}
+        accessibilityActions={Platform.OS === 'android' ? [{ name: 'activate' }] : undefined}
+        onAccessibilityAction={(event) => {
+          if (Platform.OS === 'android' && event.nativeEvent.actionName === 'activate') onPress();
+        }}
+        style={styles.tab}
+      >
         {children}
       </Animated.View>
     </GestureDetector>
@@ -126,19 +135,27 @@ function LiquidTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   useEffect(() => () => clearTimeout(pendingNav.current), []);
 
   const barBottom = Math.max(12, insets.bottom) + 8;
+  const isLight = theme.name === 'light';
   return (
     <>
     {/* Content melts away under the floating bar instead of being cut off
         at its edge (scroll-edge effect). */}
     <LinearGradient
       pointerEvents="none"
-      colors={[withAlpha(c.bg, 0), withAlpha(c.bg, 0.85)]}
+      colors={[withAlpha(c.bg, 0), withAlpha(c.bg, 0.68)]}
       style={[styles.fade, { height: barBottom + 64 + 16 }]}
     />
     <View onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
       style={[styles.wrapper, { bottom: barBottom, borderColor: c.hairline }, elevation(theme, 2)]}>
       <GlassBlur intensity={60} tint={theme.blurTint} style={StyleSheet.absoluteFill} />
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: c.glassFill }]} />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[
+          withAlpha(c.bgElevated, isLight ? 0.66 : 0.44),
+          withAlpha(c.bgElevated, 0.56),
+        ]}
+        style={StyleSheet.absoluteFill}
+      />
       <View pointerEvents="none" style={[styles.edge, { backgroundColor: c.edgeLight }]} />
       <View style={styles.inner}>
         <Animated.View pointerEvents="none" style={[styles.indicatorContainer, { width: tabWidth }, indicator]}>
@@ -166,7 +183,7 @@ function LiquidTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
               focused={focused} label={options.tabBarAccessibilityLabel ?? options.title ?? route.name}
               onPressIn={() => { pressInAt.current = Date.now(); }} onPress={onPress} onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}>
               <TabIconMotion route={route.name} focused={focused}>
-                {options.tabBarIcon?.({ color: focused ? c.onAccent : c.tabInactive, focused, size: 24 })}
+                {options.tabBarIcon?.({ color: focused ? c.onAccent : c.textSecondary, focused, size: 24 })}
               </TabIconMotion>
             </TabButton>
           );
@@ -182,7 +199,7 @@ export default React.memo(LiquidTabBar);
 const styles = StyleSheet.create({
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   wrapper: { position: 'absolute', left: 20, right: 20, height: 64, borderRadius: 40, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
-  edge: { position: 'absolute', top: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth, opacity: 0.6 },
+  edge: { position: 'absolute', top: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth },
   inner: { flex: 1, flexDirection: 'row', alignItems: 'center' },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%', zIndex: 1 },
   indicatorContainer: { position: 'absolute', top: 0, left: 0, height: '100%', alignItems: 'center', justifyContent: 'center' },

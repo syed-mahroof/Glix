@@ -61,7 +61,13 @@ let filteredAbortController: AbortController | null = null;
 // of whatever the previous toggle was still waiting on, same race
 // runSearch/fetchFilteredResults were already fixed for above.
 let feedAbortController: AbortController | null = null;
-let forYouAbortController: AbortController | null = null;
+let forYouRequest: { segment: ActiveSegment; watchVersion: number; controller: AbortController } | null = null;
+
+export function cancelForYouRequest(): void {
+  forYouRequest?.controller.abort();
+  forYouRequest = null;
+}
+
 let genreCoversAbortController: AbortController | null = null;
 let loadMoreSearchAbortController: AbortController | null = null;
 let loadMoreFilteredAbortController: AbortController | null = null;
@@ -80,11 +86,16 @@ export interface DiscoverFilters {
   monetization: Monetization;
   recentReleases: boolean;
 }
+export function getDiscoverSort(filters: DiscoverFilters): SortOrder {
+  const usesAvailability = filters.selectedProviderIds.length > 0 || filters.monetization !== 'flatrate|free|ads' || filters.recentReleases;
+  return usesAvailability && filters.sortOrder === 'trending' ? 'popular' : filters.sortOrder;
+}
+
 export function hasDiscoverFilters(state: DiscoverFilters): boolean {
   return state.selectedGenreId !== null || state.sortOrder !== 'trending' || state.selectedLanguage !== null || state.animeOnly || state.selectedProviderIds.length > 0 || state.monetization !== 'flatrate|free|ads' || state.recentReleases;
 }
 function filterParams(state: DiscoverState, page = 1): Record<string, string> {
-  const params: Record<string, string> = { type: state.activeSegment, sort: state.sortOrder, page: String(page) };
+  const params: Record<string, string> = { type: state.activeSegment, sort: getDiscoverSort(state), page: String(page) };
   if (state.selectedGenreId !== null) params.genre = String(state.selectedGenreId);
   if (state.selectedLanguage) params.language = state.selectedLanguage;
   if (state.animeOnly) params.anime = 'true';
@@ -171,6 +182,7 @@ interface DiscoverState extends DiscoverFilters {
   // UI state
   activeSegment: ActiveSegment;
   searchQuery: string;
+  recentSearches: string[];
   selectedGenreId: number | null;
   sortOrder: SortOrder;
   /** Distinct store/state from watchStore's My Shows/My Movies
@@ -198,7 +210,7 @@ interface DiscoverState extends DiscoverFilters {
    *  feedData itself. feedData can be non-null on mount purely from a
    *  rehydrated snapshot; gating fetchFeed on *that* would skip the one
    *  live revalidation a cold start actually needs. Same pattern
-   *  hasFetchedForYou below already established for "For You". */
+   *  the live version recorded for "For You". */
   hasFetchedFeed: Record<ActiveSegment, boolean>;
   isLoadingFeed: boolean;
   feedError: string | null;
@@ -210,6 +222,7 @@ interface DiscoverState extends DiscoverFilters {
   isSearching: boolean;
   isLoadingMoreSearch: boolean;
   searchError: string | null;
+  searchNextPageError: string | null;
 
   // Filtered browse data (Filter & Sort sheet — genre/sort/language/anime,
   // distinct from the curated feed sections and from universal search)
@@ -219,6 +232,7 @@ interface DiscoverState extends DiscoverFilters {
   isLoadingFiltered: boolean;
   isLoadingMoreFiltered: boolean;
   filteredError: string | null;
+  filteredNextPageError: string | null;
 
   // Genre Grid cover images (real TMDB backdrops, one per genre — cached
   // per segment so switching tv/movie and back doesn't re-fetch)
@@ -236,26 +250,28 @@ interface DiscoverState extends DiscoverFilters {
   // the Series and Movies tabs would keep showing whichever segment
   // fetched first.
   forYou: Record<ActiveSegment, ForYouItem[]>;
-  hasFetchedForYou: Record<ActiveSegment, boolean>;
+  forYouWatchVersion: Record<ActiveSegment, number | null>;
   isLoadingForYou: boolean;
   forYouError: string | null;
 
   // Actions
   setActiveSegment: (segment: ActiveSegment) => void;
   setSearchQuery: (query: string) => void;
+  rememberSearch: (query: string) => void;
+  clearRecentSearches: () => void;
   setSelectedGenreId: (genreId: number | null) => void;
   toggleFilterSheet: () => void;
   closeFilterSheet: () => void;
   fetchFeed: (segment: ActiveSegment, force?: boolean) => Promise<void>;
   runSearch: (query: string) => Promise<void>;
-  loadMoreSearchResults: () => Promise<void>;
+  loadMoreSearchResults: (retry?: boolean) => Promise<void>;
   clearSearch: () => void;
   fetchFilteredResults: () => Promise<void>;
-  loadMoreFilteredResults: () => Promise<void>;
+  loadMoreFilteredResults: (retry?: boolean) => Promise<void>;
   resetFilters: () => void;
   isFilterActive: () => boolean;
   fetchGenreCovers: (segment: ActiveSegment) => Promise<void>;
-  fetchForYou: (segment: ActiveSegment, force?: boolean) => Promise<void>;
+  fetchForYou: (segment: ActiveSegment, options?: { watchVersion?: number; force?: boolean }) => Promise<void>;
 }
 
 export const useDiscoverStore = create<DiscoverState>()(
@@ -278,6 +294,7 @@ export const useDiscoverStore = create<DiscoverState>()(
   isLoadingReleases: false,
   releasesError: null,
   searchQuery: '',
+  recentSearches: [],
   selectedGenreId: null,
   sortOrder: 'trending',
   selectedLanguage: null,
@@ -297,6 +314,7 @@ export const useDiscoverStore = create<DiscoverState>()(
   isSearching: false,
   isLoadingMoreSearch: false,
   searchError: null,
+  searchNextPageError: null,
 
   filteredResults: [],
   filteredPage: 1,
@@ -304,13 +322,14 @@ export const useDiscoverStore = create<DiscoverState>()(
   isLoadingFiltered: false,
   isLoadingMoreFiltered: false,
   filteredError: null,
+  filteredNextPageError: null,
 
   genreCovers: { tv: {}, movie: {} },
   hasFetchedGenreCovers: { tv: false, movie: false },
   isLoadingGenreCovers: false,
 
   forYou: { tv: [], movie: [] },
-  hasFetchedForYou: { tv: false, movie: false },
+  forYouWatchVersion: { tv: null, movie: null },
   isLoadingForYou: false,
   forYouError: null,
 
@@ -321,29 +340,41 @@ export const useDiscoverStore = create<DiscoverState>()(
   applyFilters: (filters) => {
     filteredAbortController?.abort();
     loadMoreFilteredAbortController?.abort();
-    set({ ...filters, filteredResults: [], filteredError: null, filteredPage: 1, filteredTotalPages: 1, isLoadingFiltered: false, isLoadingMoreFiltered: false });
-    if ((get().selectedProviderIds.length || get().monetization !== 'flatrate|free|ads' || get().recentReleases) && get().sortOrder === 'trending') set({ sortOrder: 'popular' });
+    set({ ...filters, filteredResults: [], filteredError: null, filteredNextPageError: null, filteredPage: 1, filteredTotalPages: 1, isLoadingFiltered: false, isLoadingMoreFiltered: false });
     if (get().isFilterActive()) void get().fetchFilteredResults();
   },
   setActiveSegment: (segment) => {
+    if (segment !== get().activeSegment) {
+      cancelForYouRequest();
+      set({ isLoadingForYou: false, forYouError: null });
+    }
     const genres = segment === 'tv' ? TV_GENRES : MOVIE_GENRES;
     const selectedGenreId = get().selectedGenreId;
     set({ activeSegment: segment, selectedGenreId: genres.some((genre) => genre.id === selectedGenreId) ? selectedGenreId : null });
     filteredAbortController?.abort();
     loadMoreFilteredAbortController?.abort();
-    set({ filteredResults: [], isLoadingFiltered: false, isLoadingMoreFiltered: false });
+    set({ filteredResults: [], filteredNextPageError: null, isLoadingFiltered: false, isLoadingMoreFiltered: false });
     if (get().isFilterActive()) void get().fetchFilteredResults();
     else void get().fetchFeed(segment);
-    void get().fetchForYou(segment);
     void get().fetchGenreCovers(segment);
     void get().fetchReleases(segment);
     if (get().filterSheetVisible) void get().fetchProviders(segment);
   },
   setSearchQuery: (query) => {
+    if (query === get().searchQuery) return;
     searchAbortController?.abort();
     loadMoreSearchAbortController?.abort();
-    set({ searchQuery: query, searchResults: [], searchError: null, isSearching: !!query.trim(), isLoadingMoreSearch: false, searchPage: 1, searchTotalPages: 1 });
+    set({ searchQuery: query, searchResults: [], searchError: null, searchNextPageError: null, isSearching: !!query.trim(), isLoadingMoreSearch: false, searchPage: 1, searchTotalPages: 1 });
   },
+  rememberSearch: (query) => {
+    const title = query.trim();
+    if (!title || title.length > 160) return;
+    const key = title.toLocaleLowerCase();
+    set((state) => ({
+      recentSearches: [title, ...state.recentSearches.filter((item) => item.toLocaleLowerCase() !== key)].slice(0, 5),
+    }));
+  },
+  clearRecentSearches: () => set({ recentSearches: [] }),
   setSelectedGenreId: (genreId) => get().applyFilters({ selectedGenreId: genreId }),
   setWatchRegion: (region) => {
     if (region === get().watchRegion) return;
@@ -435,16 +466,15 @@ export const useDiscoverStore = create<DiscoverState>()(
     }
   },
 
-  fetchForYou: async (segment, force = false) => {
-    // Backend caches the computed feed per-user *and per-segment* for 6h
-    // already (recommendations_cache_key now takes media_type); this guard
-    // just avoids a redundant request within the same app session, same
-    // idea as fetchFeed's per-segment cache.
-    if (!force && get().hasFetchedForYou[segment]) return;
+  fetchForYou: async (segment, { watchVersion = 0, force } = {}) => {
+    // Record the version only on success so a canceled read can be retried
+    // when a user returns to that segment.
+    if (!force && get().forYouWatchVersion[segment] === watchVersion) return;
+    if (!force && forYouRequest?.segment === segment && forYouRequest.watchVersion === watchVersion) return;
 
-    forYouAbortController?.abort();
+    cancelForYouRequest();
     const controller = new AbortController();
-    forYouAbortController = controller;
+    forYouRequest = { segment, watchVersion, controller };
 
     set({ isLoadingForYou: true, forYouError: null });
     try {
@@ -455,7 +485,7 @@ export const useDiscoverStore = create<DiscoverState>()(
       if (controller.signal.aborted) return;
       set((state) => ({
         forYou: { ...state.forYou, [segment]: response.data },
-        hasFetchedForYou: { ...state.hasFetchedForYou, [segment]: true },
+        forYouWatchVersion: { ...state.forYouWatchVersion, [segment]: watchVersion },
         isLoadingForYou: false,
       }));
     } catch (err) {
@@ -463,13 +493,15 @@ export const useDiscoverStore = create<DiscoverState>()(
         return;
       }
       set({ forYouError: extractErrorMessage(err), isLoadingForYou: false });
+    } finally {
+      if (forYouRequest?.controller === controller) forYouRequest = null;
     }
   },
 
   runSearch: async (query) => {
     searchAbortController?.abort();
     loadMoreSearchAbortController?.abort();
-    set({ isLoadingMoreSearch: false });
+    set({ isLoadingMoreSearch: false, searchNextPageError: null });
     if (!query.trim()) {
       searchAbortController = null;
       set({ searchResults: [], isSearching: false, searchError: null, searchPage: 1, searchTotalPages: 1 });
@@ -497,36 +529,32 @@ export const useDiscoverStore = create<DiscoverState>()(
     }
   },
 
-  loadMoreSearchResults: async () => {
-    const { searchQuery, searchPage, searchTotalPages, isSearching, isLoadingMoreSearch } = get();
+  loadMoreSearchResults: async (retry = false) => {
+    const { searchQuery, searchPage, searchTotalPages, isSearching, isLoadingMoreSearch, searchNextPageError } = get();
+    if (searchNextPageError && !retry) return;
     if (isSearching || isLoadingMoreSearch || !searchQuery.trim() || searchPage >= searchTotalPages) return;
 
     loadMoreSearchAbortController?.abort();
     const controller = new AbortController();
     loadMoreSearchAbortController = controller;
 
-    set({ isLoadingMoreSearch: true });
+    set({ isLoadingMoreSearch: true, searchNextPageError: null });
     try {
       const nextPage = searchPage + 1;
       const response = await api.get<UniversalSearchResponse>(
         `/search/universal/?query=${encodeURIComponent(searchQuery)}&page=${nextPage}`,
         { signal: controller.signal }
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !get().isLoadingMoreSearch) return;
       set((state) => ({
         searchResults: dedupeAppend(state.searchResults, response.data.results),
         searchPage: response.data.page,
         searchTotalPages: response.data.total_pages,
         isLoadingMoreSearch: false,
       }));
-    } catch {
-      if (controller.signal.aborted) return;
-      // Best-effort — a failed "load more" tail request just means the
-      // user can trigger it again by scrolling; not worth a full error
-      // state for results that are already on screen. Same story for a
-      // cancelled one (a fresh runSearch superseding this page request) —
-      // no error field to skip setting either way.
-      set({ isLoadingMoreSearch: false });
+    } catch (err) {
+      if (controller.signal.aborted || !get().isLoadingMoreSearch) return;
+      set({ isLoadingMoreSearch: false, searchNextPageError: extractErrorMessage(err) });
     }
   },
 
@@ -539,6 +567,7 @@ export const useDiscoverStore = create<DiscoverState>()(
       searchResults: [],
       isSearching: false,
       searchError: null,
+      searchNextPageError: null,
       searchPage: 1,
       searchTotalPages: 1,
     });
@@ -553,7 +582,7 @@ export const useDiscoverStore = create<DiscoverState>()(
     filteredAbortController = controller;
 
     loadMoreFilteredAbortController?.abort();
-    set({ isLoadingFiltered: true, isLoadingMoreFiltered: false, filteredError: null });
+    set({ isLoadingFiltered: true, isLoadingMoreFiltered: false, filteredError: null, filteredNextPageError: null });
     try {
       const params = filterParams(get());
       const response = await api.get<UniversalSearchResponse>('/discover/filter/', {
@@ -573,36 +602,38 @@ export const useDiscoverStore = create<DiscoverState>()(
     }
   },
 
-  loadMoreFilteredResults: async () => {
+  loadMoreFilteredResults: async (retry = false) => {
     const {
       filteredPage,
       filteredTotalPages,
       isLoadingFiltered,
       isLoadingMoreFiltered,
+      filteredNextPageError,
     } = get();
+    if (filteredNextPageError && !retry) return;
     if (isLoadingFiltered || isLoadingMoreFiltered || filteredPage >= filteredTotalPages) return;
 
     loadMoreFilteredAbortController?.abort();
     const controller = new AbortController();
     loadMoreFilteredAbortController = controller;
 
-    set({ isLoadingMoreFiltered: true });
+    set({ isLoadingMoreFiltered: true, filteredNextPageError: null });
     try {
       const params = filterParams(get(), filteredPage + 1);
       const response = await api.get<UniversalSearchResponse>('/discover/filter/', {
         params,
         signal: controller.signal,
       });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !get().isLoadingMoreFiltered) return;
       set((state) => ({
         filteredResults: dedupeAppend(state.filteredResults, response.data.results),
         filteredPage: response.data.page,
         filteredTotalPages: response.data.total_pages,
         isLoadingMoreFiltered: false,
       }));
-    } catch {
-      if (controller.signal.aborted) return;
-      set({ isLoadingMoreFiltered: false });
+    } catch (err) {
+      if (controller.signal.aborted || !get().isLoadingMoreFiltered) return;
+      set({ isLoadingMoreFiltered: false, filteredNextPageError: extractErrorMessage(err) });
     }
   },
 
@@ -649,17 +680,15 @@ export const useDiscoverStore = create<DiscoverState>()(
       onRehydrateStorage: () => () => {
         markStorageHydrated(discoverStorage);
       },
-      // Only the curated feed/For You/genre covers are worth painting
-      // stale on a cold start (C13) — search/filtered results are
-      // query-specific snapshots, and every UI flag/error/pagination field
-      // below must start fresh each session regardless of what the last
-      // one left behind.
+      // Keep the curated feed snapshots, region preference and recent
+      // queries. Live results, errors and pagination start fresh.
       partialize: (state) => ({
         feedData: state.feedData,
         feedFetchedAt: state.feedFetchedAt,
         forYou: state.forYou,
         genreCovers: state.genreCovers,
         watchRegion: state.watchRegion,
+        recentSearches: state.recentSearches,
       }),
     }
   )

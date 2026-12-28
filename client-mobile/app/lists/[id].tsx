@@ -2,6 +2,9 @@
 // Single custom list's contents — tap an item to open its full detail
 // screen (movie or show, per media_type), or remove it from the list.
 
+import { useCovers, coverKey } from '../../store/libraryPosters';
+import { useWatchStore } from '../../store/watchStore';
+import { flyPoster } from '../../lib/posterFlight';
 import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
@@ -43,7 +46,12 @@ export default function ListDetailScreen() {
   const [selected, setSelected] = useState<Set<number> | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const items = activeListDetail?.items ?? [];
+  const account = useWatchStore(s => s.profile?.id);
+  const covers = useCovers(s => s.covers);
+  const items = React.useMemo(() => (activeListDetail?.items ?? []).map(item => {
+    const path = account && covers[coverKey(account, item.media_type === 'movie' ? 'movie' : 'show', item.tmdb_id)];
+    return path ? { ...item, poster_path: path } : item;
+  }), [account, covers, activeListDetail]);
   const washPoster = items.find((i) => i.poster_path)?.poster_path;
 
   useEffect(() => {
@@ -107,7 +115,11 @@ export default function ListDetailScreen() {
     <View style={styles.itemWrap}>
       <PressableScale
         accessibilityLabel={item.title}
-        onPress={() => (selected ? toggleSelected(item) : handleOpenItem(item))}
+        onPress={(event) => {
+          if (selected) return toggleSelected(item);
+          flyPoster(event, item.poster_path, item.media_type === 'movie');
+          handleOpenItem(item);
+        }}
         onLongPress={() => (selected ? toggleSelected(item) : startSelecting(item))}
         delayLongPress={300}
         accessibilityState={selected ? { selected: isSelected } : undefined}

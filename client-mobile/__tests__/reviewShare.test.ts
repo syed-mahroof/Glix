@@ -1,4 +1,4 @@
-import { fitNote, reviewDate, verdict } from '../lib/reviewShare';
+import { ABSOLUTE_CINEMA, fitNote, pickReviewVerdict, reviewDate, verdict } from '../lib/reviewShare';
 
 describe('verdict', () => {
   it('names every half-star step', () => {
@@ -11,6 +11,28 @@ describe('verdict', () => {
   it('returns null with no rating', () => {
     expect(verdict(0)).toBeNull();
   });
+});
+
+it('provides five distinct phrases per half-star score and skips the last one', () => {
+  const random = jest.spyOn(Math, 'random');
+  try {
+    for (let step = 1; step <= 10; step += 1) {
+      const rating = step / 2;
+      const pool = Array.from({ length: 5 }, (_, i) => {
+        random.mockReturnValue((i + 0.5) / 5);
+        return pickReviewVerdict(rating);
+      });
+      expect(new Set(pool).size).toBe(5);
+      expect(pool[0]).toBe(verdict(rating));
+      expect(pool.includes(ABSOLUTE_CINEMA)).toBe(rating === 5);
+
+      random.mockReturnValue(0);
+      expect(pickReviewVerdict(rating, pool[0]!)).toBe(pool[1]);
+    }
+    expect(pickReviewVerdict(0)).toBeNull();
+  } finally {
+    random.mockRestore();
+  }
 });
 
 describe('fitNote', () => {

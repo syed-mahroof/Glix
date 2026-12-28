@@ -35,6 +35,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import PressableScale from './PressableScale';
+import { prefersStill } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -109,7 +110,7 @@ export default function CompletionCelebration({ visible, title, posterPath, onDi
   // `title` (a genuinely different completion changes the key; the exact
   // same show can't complete twice, so this never needs a separate counter).
   const particles = useMemo<ParticleConfig[]>(() => {
-    if (!visible) return [];
+    if (!visible || prefersStill()) return [];
     const palette = [c.accentFill, c.textPrimary, c.negative];
     return Array.from({ length: PARTICLE_COUNT }, (_, i) => ({
       key: i,

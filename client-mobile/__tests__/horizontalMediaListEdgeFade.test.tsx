@@ -1,6 +1,8 @@
 // The For You rail sits over the Discover hero's colour wash; page-black side
 // fades there read as black bars with a hard top edge (2026-12-05).
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('lucide-react-native', () => new Proxy({ __esModule: true } as any, { get: (t, k) => (k in t ? t[k] : () => null) }));
+jest.mock('../components/QuickPeek', () => ({ usePeekWatchlist: jest.fn() }));
 jest.mock('../components/EdgeFade', () => {
   const { View } = require('react-native');
   return () => <View testID="edge-fade" />;

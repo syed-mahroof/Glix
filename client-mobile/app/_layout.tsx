@@ -12,6 +12,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { BadgeUnlockModal } from '../components/BadgeUnlockModal';
 import ColdStartHandoff from '../components/ColdStartHandoff';
+import PosterFlight from '../components/PosterFlight';
+import SeasonCelebration from '../components/SeasonCelebration';
 import CompletionCelebration from '../components/CompletionCelebration';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { api, getAccessToken, setSessionExpiredHandler, subscribeAuthChanges } from '../lib/api';
@@ -62,8 +64,12 @@ function GlobalOverlays() {
 
   return (
     <>
+      <PosterFlight />
+      {completedShow?.season && !unlockedBadges.length &&
+        <SeasonCelebration info={completedShow} dismiss={clearCompletedShow} />}
       <BadgeUnlockModal
         visible={unlockedBadges.length > 0}
+        icon={BADGE_META[unlockedBadges[0]]?.icon}
         badgeName={
           unlockedBadges[0]
             ? BADGE_META[unlockedBadges[0]]?.label ?? unlockedBadges[0].replace(/_/g, ' ')
@@ -77,7 +83,7 @@ function GlobalOverlays() {
         onClose={popUnlockedBadge}
       />
       <CompletionCelebration
-        visible={completedShow !== null}
+        visible={completedShow !== null && !completedShow.season}
         title={completedShow?.title ?? ''}
         posterPath={completedShow?.posterPath ?? null}
         onDismiss={clearCompletedShow}
@@ -307,12 +313,12 @@ function RootLayoutInner() {
                 options={{ headerShown: false, gestureEnabled: false }}
               />
               <Stack.Screen
-                name="loading"
+                name="tour"
                 options={{ headerShown: false, gestureEnabled: false }}
               />
               <Stack.Screen
-                name="search"
-                options={{ headerShown: false, presentation: 'modal' }}
+                name="loading"
+                options={{ headerShown: false, gestureEnabled: false }}
               />
               <Stack.Screen name="settings" options={{ headerShown: false }} />
               <Stack.Screen

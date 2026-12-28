@@ -9,14 +9,15 @@
 
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Search, X } from 'lucide-react-native';
+import { Search, X } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import ActivityRow from '../components/ActivityRow';
-import { CommentCard } from '../components/CommentCard';
+import { CommentCard, episodeCode } from '../components/CommentCard';
 import ErrorState from '../components/ErrorState';
+import PageHead from '../components/PageHead';
 import PressableScale from '../components/PressableScale';
 import { CommentItem } from '../components/ReplyCard';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -58,6 +59,23 @@ function DiscussionsTab() {
   useEffect(() => {
     loadFeed();
   }, [loadFeed]);
+
+  // The thread the comment is in: its episode's, or its show's.
+  const openThread = ({ about, show, episode }: CommentItem) => {
+    const id = about?.show ?? show;
+    if (!id) return;
+    const params: Record<string, string> = { id: String(id) };
+    if (about) {
+      params.title = about.title;
+      if (about.poster_path) params.art = about.poster_path;
+      const code = episodeCode(about);
+      if (episode && code) {
+        params.episode = String(episode);
+        params.label = code;
+      }
+    }
+    router.push({ pathname: '/show/[id]/comments', params: params as { id: string } });
+  };
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -115,7 +133,7 @@ function DiscussionsTab() {
         <View style={styles.cardWrap}>
           <CommentCard
             comment={item}
-            onPress={() => item.show && router.push(`/show/${item.show}/comments`)}
+            onPress={() => openThread(item)}
           />
         </View>
       )}
@@ -283,7 +301,6 @@ function PeopleTab() {
 }
 
 export default function CommunityScreen() {
-  const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
   const [segment, setSegment] = useState<Segment>('discussions');
@@ -291,13 +308,7 @@ export default function CommunityScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <HaloGlow variant="subtle" />
-      <View style={styles.header}>
-        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
-          <ArrowLeft color={c.textPrimary} size={22} />
-        </PressableScale>
-        <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Community</Text>
-        <View style={styles.iconButton} />
-      </View>
+      <PageHead title="Community" />
 
       <View style={styles.segmentWrap}>
         <SegmentedControl
@@ -320,27 +331,9 @@ export default function CommunityScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
   segmentWrap: {
     paddingHorizontal: 16,
-    marginBottom: 8,
+    marginBottom: 12,
   },
   searchBar: {
     flexDirection: 'row',
@@ -348,9 +341,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: 16,
     marginBottom: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 46,
+    borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
   searchInput: {

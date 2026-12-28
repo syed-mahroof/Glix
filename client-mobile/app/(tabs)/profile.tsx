@@ -15,18 +15,14 @@
 
 import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
-import { Image } from 'expo-image';
 import {
   BarChart2,
   ChevronRight,
   Download,
-  Film,
-  ListChecks,
   NotebookPen,
   Settings,
   Star,
   Trophy,
-  Tv2,
   Upload,
   Users,
   CheckCircle,
@@ -44,11 +40,16 @@ import {
   View,
   Modal,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import AvatarPickerModal from '../../components/AvatarPickerModal';
-import EditProfileSheet from '../../components/EditProfileSheet';
+import ProfileCustomizationSheet from '../../components/ProfileCustomizationSheet';
+import { PinnedProfileBadge, ProfileAvatar, ProfileCover, ProfileCoverStatusBar } from '../../components/ProfileAppearance';
+import { api } from '../../lib/api';
+import { extractErrorMessage } from '../../lib/errors';
+import type { ProfileAppearance } from '../../lib/profileAppearance';
 import GlassSurface from '../../components/GlassSurface';
+import LibraryPockets from '../../components/LibraryPockets';
 import PressableScale from '../../components/PressableScale';
 import { ProgressRing } from '../../components/ProgressRing';
 import Snackbar from '../../components/Snackbar';
@@ -60,13 +61,19 @@ import {
   pollImportJob,
   type ImportResult,
 } from '../../lib/migration';
-import { useAppTheme } from '../../lib/theme';
+import { darkTheme, useAppTheme } from '../../lib/theme';
 import { monoLabelStyle, monoValueStyle } from '../../lib/typography';
 import { useListsStore } from '../../store/listsStore';
-import { useWatchStore } from '../../store/watchStore';
+import { useWatchStore, type UserProfile } from '../../store/watchStore';
 import HaloGlow from '../../components/HaloGlow';
-import ToriiIcon from '../../components/ToriiIcon';
 import EndCreditsBanner from '../../components/EndCreditsBanner';
+
+const INSIGHTS = [
+  { label: 'Analytics', href: '/analytics', Icon: BarChart2 },
+  { label: 'Achievements', href: '/achievements', Icon: Trophy },
+  { label: 'My Reviews', href: '/profile/reviews', Icon: NotebookPen },
+  { label: 'Community', href: '/community', Icon: Users },
+];
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -78,19 +85,38 @@ export default function ProfileScreen() {
   const fetchWatchlist = useWatchStore((state) => state.fetchWatchlist);
   const fetchMovieWatchlist = useWatchStore((state) => state.fetchMovieWatchlist);
   const updateProfilePicture = useWatchStore((state) => state.updateProfilePicture);
-  const updateUsername = useWatchStore((state) => state.updateUsername);
   const resyncStats = useWatchStore((state) => state.resyncStats);
   const isResyncingStats = useWatchStore((state) => state.isResyncingStats);
   const watchlist = useWatchStore((state) => state.watchlist);
   const movieWatchlist = useWatchStore((state) => state.movieWatchlist);
   const analyticsDirtyAt = useWatchStore((state) => state.analyticsDirtyAt);
-  const lists = useListsStore((state) => state.lists);
   const fetchLists = useListsStore((state) => state.fetchLists);
 
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [avatarPickerVisible, setAvatarPickerVisible] = useState(false);
   const [editProfileVisible, setEditProfileVisible] = useState(false);
+  const [startWithPhoto, setStartWithPhoto] = useState(false);
+  const [previewAppearance, setPreviewAppearance] = useState<ProfileAppearance | null>(null);
+  const appearance = previewAppearance ?? profile?.appearance;
+  const cover = appearance?.cover;
+  const headerInk = cover ? darkTheme.colors.textPrimary : c.textPrimary;
+  const insets = useSafeAreaInsets();
+
+  const saveAppearance = async (username: string, draft: ProfileAppearance) => {
+    try {
+      const { data } = await api.patch<UserProfile>('/profile/', {
+        ...(username !== profile?.username ? { username } : {}),
+        appearance: Object.fromEntries(
+          Object.entries(draft).filter(([key, value]) => profile?.appearance?.[key as keyof ProfileAppearance] !== value)
+        ),
+      });
+      useWatchStore.setState(state => state.profile?.id === data.id ? { profile: data } : {});
+      return null;
+    } catch (error) {
+      return extractErrorMessage(error);
+    }
+  };
   const [syncSnackbarVisible, setSyncSnackbarVisible] = useState(false);
   // Live job state while an import runs, driving the ProgressRing.
   // Null whenever no import is in flight.
@@ -189,7 +215,7 @@ export default function ProfileScreen() {
   }, [profile?.username]);
 
   // Computed watch stats. Anime shows/movies (Phase 75.2) now have their
-  // own My Anime section below and are excluded from both these counts and
+  // own My Anime page and are excluded from both these counts and
   // from My Shows/My Movies themselves — must stay in sync with the same
   // exclusion in profile/shows.tsx and profile/movies.tsx or the badges on
   // this screen would disagree with what those screens actually list.
@@ -214,12 +240,7 @@ export default function ProfileScreen() {
     [allShowEntries]
   );
 
-  // Total tracked movies — must match the "My Movies" row's count badge
-  // below (watch_next + watched). A prior version of this stat counted only
-  // *watched* movies, which visibly disagreed with the row badge on the
-  // same screen (e.g. "1" here vs "4" on "My Movies") — the same
-  // inconsistency `totalShows` avoids by counting every tracked show, not
-  // just finished ones.
+  // Every tracked movie, watched or not, the same titles My Movies lists.
   const totalMovies = useMemo(
     () =>
       allMovieItems.filter(
@@ -228,15 +249,7 @@ export default function ProfileScreen() {
     [allMovieItems]
   );
 
-  const totalAnime = useMemo(() => {
-    const animeShows = allShowEntries.filter((e) =>
-      isAnimeByGenresAndLanguage(e.show.genres, e.show.original_language)
-    ).length;
-    const animeMovies = allMovieItems.filter((item) =>
-      isAnimeByGenreStringAndLanguage(item.movie.genres_string, item.movie.original_language)
-    ).length;
-    return animeShows + animeMovies;
-  }, [allShowEntries, allMovieItems]);
+
 
   // Time display — derived client-side straight from total_time_watched
   // (Phase 65 root-cause fix), not from the separate watched_days/
@@ -371,53 +384,40 @@ export default function ProfileScreen() {
   }, [isResyncingStats, resyncStats, fetchWatchlist, fetchMovieWatchlist]);
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
-      <HaloGlow />
+    <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={cover ? [] : ['top']}>
+      {!cover && <HaloGlow />}
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
 
+        {cover && <ProfileCover path={cover} crop={appearance?.crop} inset={insets.top} />}
         {/* ── Top Header Row ──────────────────────────────────────────────── */}
-        <View style={styles.headerRow}>
-          <Text style={[styles.headerTitle, { color: c.textPrimary }]}>Profile</Text>
+        <View style={[styles.headerRow, cover ? { paddingTop: insets.top + 8 } : undefined]}>
+          <Text style={[styles.headerTitle, { color: headerInk }]}>Profile</Text>
           <View style={styles.headerActions}>
-            <PressableScale
-              onPress={() => router.push('/community')}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Open community"
-            >
-              <Users color={c.textPrimary} size={22} />
-            </PressableScale>
             <PressableScale
               onPress={() => router.push('/settings')}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Open settings"
             >
-              <Settings color={c.textPrimary} size={22} />
+              <Settings color={headerInk} size={22} />
             </PressableScale>
           </View>
         </View>
 
         {/* ── Avatar + Name + Edit ─────────────────────────────────────────── */}
-        <View style={styles.avatarBlock}>
-          <PressableScale onPress={() => setAvatarPickerVisible(true)}>
-            {profile?.profile_picture ? (
-              <Image
-                source={{ uri: profile.profile_picture }}
-                style={[styles.avatar, { borderColor: c.accentInk }]}
-                cachePolicy="memory-disk"
-              />
-            ) : (
-              <View style={[styles.avatarFallback, { backgroundColor: c.glassFill, borderColor: c.accentInk }]}>
-                <Text style={[styles.avatarInitials, { color: c.accentInk }]}>{initials}</Text>
-              </View>
-            )}
+        <View style={[styles.avatarBlock, cover ? { paddingTop: 38 } : undefined]}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="Change profile photo"
+            onPress={() => { setStartWithPhoto(true); setEditProfileVisible(true); }}>
+            <ProfileAvatar appearance={appearance} url={profile?.profile_picture} initials={initials} />
           </PressableScale>
           <Text style={[styles.username, { color: c.textPrimary }]}>
             {profile?.username ?? (isLoadingProfile ? 'Loading…' : 'Guest')}
           </Text>
-          {profile?.email ? <Text style={[styles.email, { color: c.textSecondary }]}>{profile.email}</Text> : null}
-          <PressableScale style={[styles.editBtn, { borderColor: c.hairline }]} onPress={() => setEditProfileVisible(true)}>
+          <PinnedProfileBadge appearance={appearance} earned={profile?.earned_badges} />
+          {appearance?.bio ? <Text style={[styles.email, { color: c.textSecondary, textAlign: 'center' }]}>{appearance.bio}</Text>
+            : !cover && profile?.email ? <Text style={[styles.email, { color: c.textSecondary }]}>{profile.email}</Text> : null}
+          <PressableScale style={[styles.editBtn, { borderColor: c.hairline }]}
+            onPress={() => { setStartWithPhoto(false); setEditProfileVisible(true); }}>
             <Text style={[styles.editBtnText, { color: c.textSecondary }]}>EDIT</Text>
           </PressableScale>
         </View>
@@ -485,65 +485,9 @@ export default function ProfileScreen() {
           </GlassSurface>
         </PressableScale>
 
-        {/* ── Shows Section ─────────────────────────────────────────────────── */}
-        <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Shows</Text>
-        <PressableScale onPress={() => router.push('/profile/shows' as any)}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <Tv2 color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>My Shows</Text>
-              <View style={[styles.countBadge, { backgroundColor: c.accentDim, borderColor: c.accentDim }]}>
-                <Text style={[styles.countBadgeText, monoValueStyle, { color: c.accentInk }]}>{totalShows}</Text>
-              </View>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
-
-        {/* ── Movies Section ────────────────────────────────────────────────── */}
-        <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Movies</Text>
-        <PressableScale onPress={() => router.push('/profile/movies' as any)}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <Film color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>My Movies</Text>
-              <View style={[styles.countBadge, { backgroundColor: c.accentDim, borderColor: c.accentDim }]}>
-                <Text style={[styles.countBadgeText, monoValueStyle, { color: c.accentInk }]}>{totalMovies}</Text>
-              </View>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
-
-        {/* ── Anime Section ─────────────────────────────────────────────────── */}
-        <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Anime</Text>
-        <PressableScale onPress={() => router.push('/profile/anime' as any)}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <ToriiIcon color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>My Anime</Text>
-              <View style={[styles.countBadge, { backgroundColor: c.accentDim, borderColor: c.accentDim }]}>
-                <Text style={[styles.countBadgeText, monoValueStyle, { color: c.accentInk }]}>{totalAnime}</Text>
-              </View>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
-
-        {/* ── Lists ─────────────────────────────────────────────────────────── */}
-        <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Lists</Text>
-        <PressableScale onPress={() => router.push('/lists' as any)}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <ListChecks color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>My Lists</Text>
-              <View style={[styles.countBadge, { backgroundColor: c.accentDim, borderColor: c.accentDim }]}>
-                <Text style={[styles.countBadgeText, monoValueStyle, { color: c.accentInk }]}>{lists.length}</Text>
-              </View>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
+        {/* ── Library ───────────────────────────────────────────────────────── */}
+        <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Library</Text>
+        <LibraryPockets />
 
         {/* ── Badges ────────────────────────────────────────────────────────── */}
         <View style={styles.sectionHeader}>
@@ -579,24 +523,18 @@ export default function ProfileScreen() {
 
         {/* ── Insights ──────────────────────────────────────────────────────── */}
         <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Insights</Text>
-        <PressableScale onPress={() => router.push('/analytics')}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <BarChart2 color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>Analytics</Text>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
-        <PressableScale onPress={() => router.push('/achievements')}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <Trophy color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>Achievements</Text>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
+        <GlassSurface radius={16} style={styles.insights}>
+          {INSIGHTS.map(({ label, href, Icon }, index) => (
+            <React.Fragment key={href}>
+              {index > 0 && <View style={[styles.insightLine, { backgroundColor: c.hairline }]} />}
+              <PressableScale style={styles.insightRow} onPress={() => router.push(href as any)}>
+                <Icon color={c.accentInk} size={18} strokeWidth={1.75} />
+                <Text style={[styles.insightText, { color: c.textPrimary }]}>{label}</Text>
+                <ChevronRight color={c.textTertiary} size={18} />
+              </PressableScale>
+            </React.Fragment>
+          ))}
+        </GlassSurface>
         {/* In End Credits season this row becomes the End Credits card. */}
         <EndCreditsBanner variant="profile" fallback={
           <PressableScale onPress={() => router.push('/year-review')}>
@@ -609,15 +547,6 @@ export default function ProfileScreen() {
             </GlassSurface>
           </PressableScale>
         } />
-        <PressableScale onPress={() => router.push('/profile/reviews' as any)}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <NotebookPen color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>My Reviews</Text>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
 
         {/* ── Data & Migration ──────────────────────────────────────────────── */}
         <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Data & Migration</Text>
@@ -688,21 +617,8 @@ export default function ProfileScreen() {
           </PressableScale>
         </GlassSurface>
 
-        {/* ── More ──────────────────────────────────────────────────────────── */}
-        {/* Only Community lives here — App Settings was removed (Phase 74),
-            it duplicated the header gear (see headerActions above). */}
-        <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>More</Text>
-        <PressableScale onPress={() => router.push('/community')}>
-          <GlassSurface radius={14} style={styles.settingsRow}>
-            <View style={styles.rowLeft}>
-              <Users color={c.accentInk} size={18} strokeWidth={1.75} />
-              <Text style={[styles.settingsRowText, { color: c.textPrimary }]}>Community</Text>
-            </View>
-            <ChevronRight color={c.textTertiary} size={18} />
-          </GlassSurface>
-        </PressableScale>
-
       </ScrollView>
+      {!!cover && <ProfileCoverStatusBar height={insets.top} />}
 
       <AvatarPickerModal
         visible={avatarPickerVisible}
@@ -711,17 +627,20 @@ export default function ProfileScreen() {
         onSelect={handleSelectAvatar}
       />
 
-      <EditProfileSheet
+      <ProfileCustomizationSheet
         visible={editProfileVisible}
+        startWithPhoto={startWithPhoto}
         username={profile?.username ?? ''}
-        avatarUrl={profile?.profile_picture ?? null}
-        avatarInitials={initials}
+        avatarUrl={profile?.profile_picture}
+        appearance={profile?.appearance}
+        earned={profile?.earned_badges}
+        onPreview={setPreviewAppearance}
         onClose={() => setEditProfileVisible(false)}
-        onChangePhoto={() => {
+        onMoreAvatars={() => {
           setEditProfileVisible(false);
           setAvatarPickerVisible(true);
         }}
-        onSaveUsername={updateUsername}
+        onSave={saveAppearance}
       />
 
       <Snackbar
@@ -835,24 +754,6 @@ const styles = StyleSheet.create({
     gap: 4,
     marginTop: 4,
     marginBottom: 4,
-  },
-  avatar: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    borderWidth: 2.5,
-  },
-  avatarFallback: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    borderWidth: 2.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitials: {
-    fontSize: 28,
-    fontWeight: '900',
   },
   username: {
     fontSize: 18,
@@ -970,17 +871,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // Count badge on rows
-  countBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  countBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  insights: { marginTop: 4, paddingHorizontal: 16 },
+  insightRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
+  insightText: { flex: 1, fontSize: 15, fontWeight: '700' },
+  insightLine: { height: StyleSheet.hairlineWidth },
 
   // Badge grid
   badgeGrid: {
@@ -1056,7 +950,7 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     // Matches the app-wide modal-backdrop-scrim convention (CascadeModal,
-    // MVPVotingSheet, BadgeUnlockModal) — fixed in both themes by design,
+    // BadgeUnlockModal) — fixed in both themes by design,
     // was 0.85 here specifically for no documented reason.
     backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',

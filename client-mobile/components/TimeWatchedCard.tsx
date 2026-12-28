@@ -14,17 +14,18 @@ interface TimeWatchedCardProps {
 function AnimatedCounter({ target, duration = 1200, color }: { target: number; duration?: number; color: string }) {
   const animated = useRef(new Animated.Value(0)).current;
   const displayRef = useRef(0);
+  const reduceMotion = usePrefersReducedMotion();
 
   useEffect(() => {
+    if (reduceMotion) return;
     Animated.timing(animated, {
       toValue: target,
       duration,
       useNativeDriver: false,
     }).start();
-  }, [target]);
+  }, [target, reduceMotion]);
 
   const [display, setDisplay] = React.useState(0);
-  const reduceMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     const id = animated.addListener(({ value }) => {

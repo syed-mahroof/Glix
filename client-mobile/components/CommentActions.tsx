@@ -75,12 +75,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 18,
-    marginTop: 6,
+    marginTop: 4,
   },
   action: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    minHeight: 32,
   },
   actionText: {
     fontSize: 12,

@@ -19,7 +19,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { isReduceMotionEnabled } from '../lib/motion';
+import { prefersStill } from '../lib/motion';
 
 const MAX_ROWS = 8;
 const STEP_MS = 45;
@@ -36,7 +36,7 @@ interface Props {
 function EaseIn({ index, active, children }: Props) {
   // Decided once, at mount: a recycled cell or a later re-render never
   // replays the intro.
-  const [animate] = React.useState(() => active && index < MAX_ROWS && !isReduceMotionEnabled());
+  const [animate] = React.useState(() => active && index < MAX_ROWS && !prefersStill());
   const progress = useSharedValue(animate ? 0 : 1);
 
   useEffect(() => {
@@ -49,8 +49,11 @@ function EaseIn({ index, active, children }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The end state is written out, never `{}`: Reanimated leaves a missing key
+  // at its last drawn value, so a phone that froze through the fade kept the
+  // row invisible.
   const style = useAnimatedStyle(() =>
-    progress.value >= 1
+    !animate
       ? {}
       : { opacity: progress.value, transform: [{ translateY: (1 - progress.value) * RISE }] }
   );

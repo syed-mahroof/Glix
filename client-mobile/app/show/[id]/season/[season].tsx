@@ -1,7 +1,7 @@
 // client-mobile/app/show/[id]/season/[season].tsx
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, CheckCheck, X } from 'lucide-react-native';
+import { ArrowLeft, CheckCheck, ChevronRight, X } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,21 +14,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import ArtworkWash from '../../../../components/ArtworkWash';
 import ErrorState from '../../../../components/ErrorState';
 import CascadeModal from '../../../../components/CascadeModal';
-import {
-  ContinueWatchingCard,
-  ContinueWatchingItem,
-} from '../../../../components/ContinueWatchingCard';
 import { EpisodeRow } from '../../../../components/EpisodeRow';
 import GlassSurface from '../../../../components/GlassSurface';
 import PressableScale from '../../../../components/PressableScale';
 import { ProgressRing } from '../../../../components/ProgressRing';
 import Snackbar from '../../../../components/Snackbar';
 import { api } from '../../../../lib/api';
-import { hasAiredAt, pad } from '../../../../lib/dateFormat';
+import { comingDay, hasAiredAt, pad, resolveDisplayDateIso } from '../../../../lib/dateFormat';
 import { extractErrorMessage } from '../../../../lib/errors';
 import { useAppTheme } from '../../../../lib/theme';
 import { useCatchupCascade } from '../../../../lib/useCatchupCascade';
-import { Episode, isShowComplete, rewatchDetailPending, useWatchStore, WatchlistBuckets } from '../../../../store/watchStore';
+import { finishedSeason } from '../../../../lib/episodeMilestones';
+import { Episode, WatchlistEntry, isShowComplete, rewatchDetailPending, useWatchStore, WatchlistBuckets } from '../../../../store/watchStore';
 
 interface ShowSummary {
   tmdb_id: number;
@@ -58,9 +55,6 @@ export default function SeasonScreen() {
 
   const [show, setShow] = useState<ShowSummary | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
-  const [continueWatchingItem, setContinueWatchingItem] = useState<ContinueWatchingItem | null>(
-    null
-  );
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +64,9 @@ export default function SeasonScreen() {
    *  side, so an overlapping tap could flip it the wrong way. Replaces the
    *  spinner the tick used to show for the whole round trip. */
   const inFlightIds = useRef<Set<number>>(new Set());
+  const pendingWatchRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSeason = useRef<{ before?: WatchlistEntry; ids: Set<number> }>({ ids: new Set() });
+  const checkCompletion = useRef(false);
   const [isMarkingSeasonWatched, setIsMarkingSeasonWatched] = useState(false);
 
   const isValidParams = !Number.isNaN(tmdbId) && !Number.isNaN(seasonNumber);
@@ -108,22 +105,10 @@ export default function SeasonScreen() {
     }
   }, [tmdbId, seasonNumber, isValidParams, fetchWatchlist]);
 
-  const refreshContinueWatching = useCallback(async () => {
-    if (!isValidParams) return;
-    try {
-      const response = await api.get<ContinueWatchingItem[]>('/continue-watching/');
-      const match = response.data.find((item) => item.show.tmdb_id === tmdbId) ?? null;
-      setContinueWatchingItem(match);
-    } catch {
-      // Non-critical — the season screen still works without this banner.
-    }
-  }, [tmdbId, isValidParams]);
-
   useEffect(() => {
     loadSeason();
-    refreshContinueWatching();
     if (isValidParams) fetchShowRewatchDetail(tmdbId);
-  }, [loadSeason, refreshContinueWatching, isValidParams, tmdbId, fetchShowRewatchDetail]);
+  }, [loadSeason, isValidParams, tmdbId, fetchShowRewatchDetail]);
 
   // Rewatch (Phase 75.7) — when a round is active for this show, every
   // episode's DISPLAYED watched state and every checkmark tap route through
@@ -155,6 +140,54 @@ export default function SeasonScreen() {
     ? Math.round((watchedCount / airedEpisodes.length) * 1000) / 10
     : 0;
   const allAiredWatched = airedEpisodes.length > 0 && watchedCount === airedEpisodes.length;
+  // What the progress card names: the first aired episode still to watch,
+  // else the next one to air.
+  const nextUp = airedEpisodes.find((ep) => !ep.is_watched);
+  const toCome = displayEpisodes.length - airedEpisodes.length;
+  const nextToAir = nextUp ? undefined : displayEpisodes.find((ep) => !airedEpisodes.includes(ep));
+  const nextLine = nextUp
+    ? `Next: E${pad(nextUp.episode_number)}${nextUp.title ? ` · ${nextUp.title}` : ''}`
+    : nextToAir
+      ? nextToAir.air_date
+        ? `E${pad(nextToAir.episode_number)} airs ${comingDay(resolveDisplayDateIso(nextToAir.air_date, nextToAir.air_datetime, show?.airs_time, show?.airs_timezone))}`
+        : `E${pad(nextToAir.episode_number)} has no date yet`
+      : airedEpisodes.length > 0 ? 'Season finished' : '';
+
+  const refreshAfterWatch = useCallback(() => {
+    const timer = pendingWatchRefresh.current;
+    if (timer === null) return;
+    clearTimeout(timer);
+    pendingWatchRefresh.current = null;
+    const shouldCheckCompletion = checkCompletion.current;
+    checkCompletion.current = false;
+    const season = pendingSeason.current;
+    pendingSeason.current = { ids: new Set() };
+    void fetchProfile();
+    void fetchWatchlist().then(() => {
+      if (!shouldCheckCompletion) return;
+      const { to_watch, up_to_date, archived } = useWatchStore.getState().watchlist;
+      const entry = [...to_watch.results, ...up_to_date.results, ...archived.results]
+        .find((item) => item.show.tmdb_id === tmdbId);
+      if (entry && isShowComplete(entry)) {
+        useWatchStore.setState({
+          completedShow: { showId: tmdbId, title: entry.show.title, posterPath: entry.show.poster_path },
+        });
+      } else {
+        const completion = finishedSeason(season.before, entry, season.ids);
+        if (completion) useWatchStore.setState({ completedShow: completion });
+      }
+    });
+  }, [fetchProfile, fetchWatchlist, tmdbId]);
+
+  const scheduleWatchRefresh = useCallback((mayCompleteShow = false) => {
+    checkCompletion.current ||= mayCompleteShow;
+    if (pendingWatchRefresh.current !== null) clearTimeout(pendingWatchRefresh.current);
+    // Watch ticks update instantly. Let a run of ticks share the profile
+    // and watchlist reads that reconcile them.
+    pendingWatchRefresh.current = setTimeout(refreshAfterWatch, 700);
+  }, [refreshAfterWatch]);
+
+  useEffect(() => () => refreshAfterWatch(), [refreshAfterWatch]);
 
   /** Immediate single-episode toggle — no catch-up check. Used for
    *  un-watching (always immediate) and for watching when there's
@@ -194,26 +227,11 @@ export default function SeasonScreen() {
 
       try {
         await api.post('/watch-state/toggle/', { episode_id: episodeId });
-        inFlightIds.current.delete(episodeId);
-        fetchProfile();
-        // Awaited (unlike the fire-and-forget calls around it) specifically
-        // so the completion check below reads a fresh entry, not whatever
-        // was cached before this toggle.
-        await fetchWatchlist();
-        refreshContinueWatching();
-
-        if (optimisticWatched && !wasComplete) {
-          const entryAfter = findShowEntry(useWatchStore.getState().watchlist);
-          if (entryAfter && isShowComplete(entryAfter)) {
-            useWatchStore.setState({
-              completedShow: {
-                showId: entryAfter.show.tmdb_id,
-                title: entryAfter.show.title,
-                posterPath: entryAfter.show.poster_path,
-              },
-            });
-          }
+        if (optimisticWatched && entryBefore) {
+          pendingSeason.current.before ??= entryBefore;
+          pendingSeason.current.ids.add(episodeId);
         }
+        scheduleWatchRefresh(optimisticWatched && !wasComplete);
       } catch (err) {
         setEpisodes((prev) =>
           prev.map((ep) =>
@@ -225,7 +243,7 @@ export default function SeasonScreen() {
         inFlightIds.current.delete(episodeId);
       }
     },
-    [episodes, fetchProfile, fetchWatchlist, refreshContinueWatching, tmdbId]
+    [episodes, scheduleWatchRefresh, tmdbId]
   );
 
   /** Marks the given episode ids watched in a single batched request
@@ -258,13 +276,12 @@ export default function SeasonScreen() {
           prev.map((ep) => (before.has(ep.tmdb_id) ? { ...ep, is_watched: before.get(ep.tmdb_id)! } : ep))
         );
         setError(useWatchStore.getState().error ?? "Couldn't save. Check your connection and try again.");
+        return;
       }
 
-      fetchProfile();
-      fetchWatchlist();
-      refreshContinueWatching();
+      scheduleWatchRefresh();
     },
-    [bulkToggleWatchState, fetchProfile, fetchWatchlist, refreshContinueWatching]
+    [bulkToggleWatchState, scheduleWatchRefresh]
   );
 
   // The tick went on before the catch-up check; nothing was sent yet.
@@ -444,27 +461,26 @@ export default function SeasonScreen() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.listHeader}>
-            {continueWatchingItem && (
-              <ContinueWatchingCard
-                item={continueWatchingItem}
-                onPress={() =>
-                  continueWatchingItem.next_episode &&
-                  router.push(`/episode/${continueWatchingItem.next_episode.tmdb_id}`)
-                }
-              />
-            )}
-
-            <GlassSurface radius={16} style={styles.progressCard}>
-              <ProgressRing percentage={progressPercentage} size={52} strokeWidth={5} celebrate />
-              <View style={styles.progressTextColumn}>
-                <Text style={[styles.progressTitle, { color: isRewatchActive ? c.accentInk : c.textPrimary }]}>
-                  {isRewatchActive ? 'Rewatch Progress' : 'Season Progress'}
-                </Text>
-                <Text style={[styles.progressSubtitle, { color: c.textSecondary }]}>
-                  {watchedCount} of {airedEpisodes.length} aired episodes watched
-                </Text>
-              </View>
-            </GlassSurface>
+            <PressableScale
+              disabled={!nextUp}
+              onPress={() => nextUp && handleEpisodePress(nextUp.tmdb_id)}
+              accessibilityRole={nextUp ? 'button' : 'summary'}
+              accessibilityLabel={`${watchedCount} of ${airedEpisodes.length} watched. ${nextLine}`}
+            >
+              <GlassSurface radius={16} style={styles.progressCard}>
+                <ProgressRing percentage={progressPercentage} size={52} strokeWidth={5} celebrate />
+                <View style={styles.progressTextColumn}>
+                  <Text style={[styles.progressTitle, { color: isRewatchActive ? c.accentInk : c.textPrimary }]}>
+                    {watchedCount} of {airedEpisodes.length} {isRewatchActive ? 'rewatched' : 'watched'}
+                    {toCome > 0 ? ` · ${toCome} to come` : ''}
+                  </Text>
+                  {!!nextLine && (
+                    <Text numberOfLines={2} style={[styles.progressSubtitle, { color: c.textSecondary }]}>{nextLine}</Text>
+                  )}
+                </View>
+                {nextUp && <ChevronRight color={c.textTertiary} size={18} />}
+              </GlassSurface>
+            </PressableScale>
 
             {/* No bulk endpoint for rewatch ticks (RewatchEpisodeToggleView
                 is per-episode only) — hidden during an active round rather
@@ -579,11 +595,11 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   progressTitle: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
   },
   progressSubtitle: {
-    fontSize: 12,
+    fontSize: 13,
   },
   markButton: {
     flexDirection: 'row',

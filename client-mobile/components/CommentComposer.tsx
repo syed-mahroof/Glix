@@ -94,6 +94,7 @@ export function CommentComposer({
           <PressableScale
             onPress={handleSubmit}
             disabled={!canSubmit}
+            hitSlop={6}
             style={[styles.submitButton, { backgroundColor: c.accentFill }, !canSubmit && styles.submitButtonDisabled]}
           >
             {isSubmitting ? (
@@ -114,12 +115,12 @@ export function CommentComposer({
 const styles = StyleSheet.create({
   wrap: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    padding: 10,
-    gap: 8,
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
   },
   input: {
-    fontSize: 13,
+    fontSize: 14.5,
     minHeight: 40,
     maxHeight: 120,
     textAlignVertical: 'top',
@@ -134,12 +135,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    borderRadius: 13,
+    height: 36,
+    paddingHorizontal: 12,
   },
   spoilerChipText: {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   actionsRow: {
@@ -159,15 +160,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 12,
-    paddingVertical: 7,
+    borderRadius: 13,
+    height: 36,
     paddingHorizontal: 14,
   },
   submitButtonDisabled: {
     opacity: 0.4,
   },
   submitButtonText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   errorText: {

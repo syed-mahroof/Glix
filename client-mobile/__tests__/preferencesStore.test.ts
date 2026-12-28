@@ -10,6 +10,7 @@
 // than driving zustand's async persist/hydration timing end to end — see
 // that function's own comment in preferencesStore.ts for why.
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   parseLegacyLayoutFromBlob,
   usePreferencesStore,
@@ -73,9 +74,27 @@ describe('usePreferencesStore', () => {
   });
 
   it('remembers the watch planner pace (1h every day until changed)', () => {
-    expect(usePreferencesStore.getState().watchPace).toEqual({ minutes: 60, days: [true, true, true, true, true, true, true] });
+    expect(usePreferencesStore.getState().watchPace).toEqual({ mode: 'time', minutes: 60, episodes: 2, days: [true, true, true, true, true, true, true] });
     const weeknights = { minutes: 90, days: [true, true, true, true, true, false, false] };
     usePreferencesStore.getState().setWatchPace(weeknights);
-    expect(usePreferencesStore.getState().watchPace).toEqual(weeknights);
+    expect(usePreferencesStore.getState().watchPace).toEqual({ ...weeknights, mode: 'time', episodes: 2 });
+  });
+
+  it('rehydrates older and new planner preferences without losing their pace or watch days', async () => {
+    const oldPace = { minutes: 105, days: [false, false, false, false, false, true, true] };
+    await AsyncStorage.setItem('watchtracker-prefs', JSON.stringify({ state: { watchPace: oldPace, seededFromLegacyStore: true } }));
+    await usePreferencesStore.persist.rehydrate();
+    expect(usePreferencesStore.getState().watchPace).toEqual({ ...oldPace, mode: 'time', episodes: 2 });
+
+    const newPace = { ...oldPace, mode: 'episodes' as const, episodes: 3 };
+    usePreferencesStore.getState().setWatchPace(newPace);
+    await usePreferencesStore.persist.rehydrate();
+    expect(usePreferencesStore.getState().watchPace).toEqual(newPace);
+
+    await AsyncStorage.setItem('watchtracker-prefs', JSON.stringify({ state: {
+      watchPace: { mode: 'episodes', episodes: 0, minutes: -5, days: Array(7).fill(false) }, seededFromLegacyStore: true,
+    } }));
+    await usePreferencesStore.persist.rehydrate();
+    expect(usePreferencesStore.getState().watchPace).toEqual({ mode: 'episodes', minutes: 60, episodes: 2, days: Array(7).fill(true) });
   });
 });

@@ -5,7 +5,7 @@ import pytest
 from django.utils import timezone
 
 from core.release_sources import cached_tvmaze_releases, recent_release_items, watchmode_releases
-from core.services import TMDBServiceError
+from core.services import TMDBRateLimitError, TMDBServiceError
 
 
 @pytest.fixture(autouse=True)
@@ -30,25 +30,27 @@ def test_two_pages_merge_and_deduplicate_free_sources(settings):
     assert tmdb.discover_movies.call_args.kwargs["page"] == 2
 
 
-def test_failure_uses_only_same_query_backup_and_successful_empty_is_authoritative(settings, isolated_cache):
+@pytest.mark.parametrize("failure", [TMDBServiceError("Offline"), TMDBRateLimitError("Limited", retry_after="15")])
+def test_failure_uses_only_same_query_backup_and_successful_empty_is_authoritative(settings, isolated_cache, failure):
     settings.WATCHMODE_API_KEY = ""
     tmdb = Mock()
     tmdb.discover_movies.return_value = {"results": [item(1)]}
     recent_release_items(tmdb, "movie", "IN", (8,), "flatrate")
     isolated_cache.pop(next(key for key in isolated_cache if not key.endswith(":backup")))
-    tmdb.discover_movies.side_effect = TMDBServiceError("Offline")
+    tmdb.discover_movies.side_effect = failure
     assert recent_release_items(tmdb, "movie", "IN", (8,), "flatrate")["is_stale"]
-    with pytest.raises(TMDBServiceError):
+    with pytest.raises(type(failure)):
         recent_release_items(tmdb, "movie", "IN", (350,), "flatrate")
     tmdb.discover_movies.side_effect = None
     tmdb.discover_movies.return_value = {"results": []}
     assert recent_release_items(tmdb, "movie", "IN", (8,), "flatrate")["items"] == []
 
 
-def test_independent_tvmaze_evidence_survives_tmdb_failure(settings):
+@pytest.mark.parametrize("failure", [TMDBServiceError("Offline"), TMDBRateLimitError("Limited")])
+def test_independent_tvmaze_evidence_survives_tmdb_failure(settings, failure):
     settings.WATCHMODE_API_KEY = ""
     tmdb = Mock()
-    tmdb.discover_tv.side_effect = TMDBServiceError("Offline")
+    tmdb.discover_tv.side_effect = failure
     with patch("core.release_sources.cached_tvmaze_releases", return_value=[{**item(2), "media_type": "tv", "release_source": "tvmaze"}]):
         data = recent_release_items(tmdb, "tv", "IN", (), "flatrate")
     assert data["items"][0]["release_source"] == "tvmaze"

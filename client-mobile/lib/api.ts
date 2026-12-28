@@ -4,6 +4,8 @@ import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { deviceTimeZone } from './dateFormat';
+import { responseHeader, retryAfterMs } from './errors';
+import { waitForBackend } from './warmup';
 
 // Determine the correct backend host:
 //   - Web (browser):        localhost — same machine
@@ -43,6 +45,25 @@ interface RetryableConfig extends InternalAxiosRequestConfig {
   _retryCount?: number;
 }
 
+function logRateLimit(error: AxiosError, route: string, method: string): void {
+  if (error.response?.status !== 429) return;
+  const headers = error.response.headers;
+  const safeToken = (value: unknown) => typeof value === 'string' && /^[\w.:-]{1,128}$/.test(value) ? value : undefined;
+  const source = safeToken(responseHeader(headers, 'X-Glix-Rate-Limit-Source'));
+  // Query strings, request/response bodies and credentials are deliberately excluded.
+  console.warn('[Glix] HTTP 429', {
+    source: source ?? 'unmarked',
+    route: route.split(/[?#]/, 1)[0]
+      .replace(/^https?:\/\/[^/]+/i, '')
+      .replace(/(\/users\/)[^/]+/g, '$1:username')
+      .replace(/\/(?:\d+|[0-9a-f]{8}(?:-[0-9a-f]+){4})(?=\/|$)/gi, '/:id'),
+    method: method.toUpperCase(),
+    requestId: safeToken(responseHeader(headers, 'X-Glix-Request-Id')),
+    renderId: safeToken(responseHeader(headers, 'Rndr-Id')),
+    retryAfterMs: retryAfterMs(error),
+  });
+}
+
 // Transient-failure retry for idempotent reads. User-reported bug
 // (2026-07-21): screens intermittently showed "Can't reach Glix right now"
 // (lib/errors.ts) on a phone with a fine connection — a single dropped
@@ -67,7 +88,30 @@ function isRetryableFailure(error: AxiosError): boolean {
   // connection refused, DNS hiccup) — worth a retry. A 4xx got a real
   // answer from the server and will fail the same way again.
   if (!error.response) return true;
-  return error.response.status >= 500;
+  return error.response.status >= 500 || isWakingServer429(error);
+}
+
+// User-reported bug (2026-12-25): "Request failed with status code 429" on
+// Shows after reopening the app. Every 429 from our backend carries a source
+// header or a `detail`; one with neither came from the host in front of it,
+// most likely while the free server was still waking. Real Glix and TMDB
+// limits, and cooldowns too long to sit through, are never retried.
+const MAX_QUIET_COOLDOWN_MS = 60000;
+
+function isWakingServer429(error: AxiosError): boolean {
+  if (error.response?.status !== 429) return false;
+  const data = error.response.data as { detail?: unknown } | undefined;
+  return !responseHeader(error.response.headers, 'X-Glix-Rate-Limit-Source') &&
+    !data?.detail &&
+    (retryAfterMs(error) ?? 0) <= MAX_QUIET_COOLDOWN_MS;
+}
+
+// Reads that fail together share one health poll instead of one each.
+let serverWake: Promise<unknown> | null = null;
+
+function waitForWake(): Promise<unknown> {
+  serverWake ??= waitForBackend().finally(() => { serverWake = null; });
+  return serverWake;
 }
 
 export const api: AxiosInstance = axios.create({
@@ -113,6 +157,8 @@ export function setSessionExpiredHandler(handler: SessionExpiredHandler | null) 
 // every request forever.
 let cachedAccessToken: string | null | undefined = undefined;
 let tokenCacheVersion = 0;
+// Counts sign-outs only; tokenCacheVersion also moves on a plain refresh.
+let signOutCount = 0;
 let inFlightTokenRead: Promise<string | null> | null = null;
 
 const TOKEN_READ_TIMEOUT_MS = 2000;
@@ -173,6 +219,7 @@ export async function setTokens(access: string, refresh?: string): Promise<void>
 
 export async function clearTokens(): Promise<void> {
   tokenCacheVersion += 1;
+  signOutCount += 1;
   cachedAccessToken = null;
   authChangeListeners.forEach((listener) => listener(false));
   await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
@@ -259,6 +306,7 @@ async function performRefresh(): Promise<RefreshOutcome> {
     // not proof the session is over, so the stored tokens survive it and
     // the next natural request just retries the whole flow fresh.
     const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+    if (axios.isAxiosError(err)) logRateLimit(err, '/auth/refresh/', 'post');
     if (version !== tokenCacheVersion) return { status: 'transient_failure' };
     if (status === 401 || status === 403) {
       await clearTokens();
@@ -290,6 +338,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const originalRequest = error.config as RetryableConfig | undefined;
+    logRateLimit(error, originalRequest?.url ?? '', originalRequest?.method ?? 'get');
 
     if (
       originalRequest &&
@@ -299,9 +348,17 @@ api.interceptors.response.use(
       const retryCount = originalRequest._retryCount ?? 0;
       if (retryCount < MAX_NETWORK_RETRIES) {
         originalRequest._retryCount = retryCount + 1;
+        const waking = isWakingServer429(error);
+        const signOuts = signOutCount;
         await new Promise((resolve) =>
-          setTimeout(resolve, RETRY_DELAYS_MS[retryCount] ?? 1500)
+          setTimeout(resolve, Math.max(RETRY_DELAYS_MS[retryCount] ?? 1500, waking ? retryAfterMs(error) ?? 0 : 0))
         );
+        if (waking) {
+          await waitForWake();
+          // This wait can outlast the session, and the request still carries
+          // the old account's token.
+          if (signOuts !== signOutCount) return Promise.reject(error);
+        }
         return api(originalRequest);
       }
     }

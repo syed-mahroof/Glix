@@ -73,6 +73,7 @@ export default function SettingsScreen() {
   const profile = useWatchStore((state) => state.profile);
   const updateProfilePicture = useWatchStore((state) => state.updateProfilePicture);
   const updateUsername = useWatchStore((state) => state.updateUsername);
+  const [savingTaste, setSavingTaste] = useState(false);
   const updateIsPrivate = useWatchStore((state) => state.updateIsPrivate);
   const defaultLayout = usePreferencesStore((state) => state.defaultLayout);
   const setDefaultLayout = usePreferencesStore((state) => state.setDefaultLayout);
@@ -282,6 +283,38 @@ export default function SettingsScreen() {
           <Text style={[styles.privacyHint, { color: c.textTertiary }]}>
             Hides you from search, activity feeds, and everyone else's view of your profile.
           </Text>
+          <SwitchRow label="Taste comparison" value={!!profile?.share_taste}
+            disabled={!profile || savingTaste || (profile.is_private && !profile.share_taste)}
+            onValueChange={async next => {
+              if (savingTaste || !profile) return;
+              setSavingTaste(true);
+              try {
+                const { data } = await api.patch('/profile/', { share_taste: next });
+                if (data.share_taste !== next) throw new Error();
+                useWatchStore.setState(s => s.profile?.id === profile.id
+                  ? { profile: { ...s.profile, share_taste: next } } : {});
+              } catch {
+                Alert.alert('Update failed', 'Could not change taste comparison. Please try again.');
+              } finally {
+                setSavingTaste(false);
+              }
+            }} />
+          <Text style={[styles.privacyHint, { color: c.textTertiary }]}>
+            Other opted-in users can see how often your ratings agree and titles you both rated 4 stars or higher. Notes stay private. Comparison pauses while your account is private.
+          </Text>
+        </View>
+
+        <Text style={[styles.sectionTitle, { color: c.textSecondary }]}>Help</Text>
+        <View style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+          <PressableScale style={styles.row} onPress={() => router.push('/tour?mode=steps')}>
+            <Text style={[styles.rowLabel, { color: c.textPrimary }]}>Take the tour</Text>
+            <ChevronRight color={c.textTertiary} size={16} />
+          </PressableScale>
+          <View style={[styles.divider, { backgroundColor: c.hairline }]} />
+          <PressableScale style={styles.row} onPress={() => router.push('/tour?mode=guide')}>
+            <Text style={[styles.rowLabel, { color: c.textPrimary }]}>What every button does</Text>
+            <ChevronRight color={c.textTertiary} size={16} />
+          </PressableScale>
         </View>
 
         <PressableScale

@@ -61,6 +61,8 @@ class UserProfile(models.Model):
     # follow-request/approve flow is the over-engineered version of this
     # and is not built (see Follow model's own docstring for why a request
     # flow would also break its presence-based convention).
+    appearance = models.JSONField(default=dict, blank=True)
+    share_taste = models.BooleanField(default=False)
     is_private = models.BooleanField(
         default=False,
         help_text="Ghost mode: excluded from user search, activity feed, and public profile.",

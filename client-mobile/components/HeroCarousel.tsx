@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
 import { useWindowDimensions, StyleSheet, Text, View } from 'react-native';
+import { Eye } from 'lucide-react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -63,10 +64,13 @@ export interface HeroMedia {
   // which entry point the user tapped from.
   poster_path?: string | null;
   vote_average?: number;
+  release_date?: string | null;
 }
 
 interface Props {
   items: HeroMedia[];
+  onQuickPeek?: (item: HeroMedia, openDetails: () => void) => void;
+  pauseAutoplay?: boolean;
 }
 
 function useAutoPlay(
@@ -108,6 +112,7 @@ interface HeroSlideProps {
   index: number;
   scrollX: SharedValue<number>;
   onPress: (item: HeroMedia) => void;
+  onQuickPeek?: Props['onQuickPeek'];
   width: number;
   height: number;
   reducedMotion: boolean;
@@ -121,6 +126,7 @@ const HeroSlide = React.memo(function HeroSlide({
   index,
   scrollX,
   onPress,
+  onQuickPeek,
   width,
   height,
   reducedMotion,
@@ -187,9 +193,17 @@ const HeroSlide = React.memo(function HeroSlide({
           {item.overview}
         </Text>
 
-        <PressableScale accessibilityRole="button" accessibilityLabel={`View ${item.title}`} style={styles.btn} onPress={() => onPress(item)}>
-          <Text style={styles.btnText}>View Details</Text>
-        </PressableScale>
+        <View style={styles.actions}>
+          <PressableScale accessibilityRole="button" accessibilityLabel={`View ${item.title}`} style={styles.btn} onPress={() => onPress(item)}>
+            <Text style={styles.btnText}>View Details</Text>
+          </PressableScale>
+          {onQuickPeek && (
+            <PressableScale accessibilityRole="button" accessibilityLabel={`Quick Peek for ${item.title}`} style={[styles.btn, styles.peekBtn]}
+              onPress={() => onQuickPeek(item, () => onPress(item))}>
+              <Eye size={21} color="#FFFFFF" />
+            </PressableScale>
+          )}
+        </View>
       </View>
     </View>
   );
@@ -256,7 +270,7 @@ const HeroDot = React.memo(function HeroDot({ index, scrollX, activeColor, baseC
   return <Animated.View style={[styles.dot, dotStyle]} />;
 });
 
-function HeroCarousel({ items }: Props) {
+function HeroCarousel({ items, onQuickPeek, pauseAutoplay }: Props) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -268,7 +282,7 @@ function HeroCarousel({ items }: Props) {
   const { width, fontScale } = useWindowDimensions();
   const height = HEIGHT + Math.max(0, fontScale - 1) * 120;
   const [dragging, setDragging] = useState(false);
-  const [currentIndex, setCurrentIndex] = useAutoPlay(scrollRef, items.length, width, screenActive && !reducedMotion && !dragging);
+  const [currentIndex, setCurrentIndex] = useAutoPlay(scrollRef, items.length, width, screenActive && !reducedMotion && !dragging && !pauseAutoplay);
 
   // Soft tick when a user's swipe lands on a new slide; autoplay is silent.
   const swiped = useRef(false);
@@ -366,6 +380,7 @@ function HeroCarousel({ items }: Props) {
             index={index}
             scrollX={scrollX}
             onPress={handlePress}
+            onQuickPeek={onQuickPeek}
             width={width}
             height={height}
             reducedMotion={reducedMotion}
@@ -376,7 +391,7 @@ function HeroCarousel({ items }: Props) {
       </Animated.ScrollView>
 
       {/* Pagination dots: on the photo, right of View Details. */}
-      <View pointerEvents="none" style={[styles.pagination, { top: height - CAPTION_INSET - 27 }]}>
+      <View pointerEvents="none" style={[styles.pagination, { top: onQuickPeek ? height - 17 : height - CAPTION_INSET - 27 }]}>
         {items.map((_, i) => (
           <HeroDot
             key={i}
@@ -479,6 +494,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  peekBtn: { width: 48, height: 48, paddingHorizontal: 0, paddingVertical: 0, alignSelf: 'center' },
   clipAll: {
     overflow: 'hidden',
   },

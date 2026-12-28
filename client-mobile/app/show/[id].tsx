@@ -1,4 +1,5 @@
 // client-mobile/app/show/[id].tsx
+import EditablePoster from '../../components/EditablePoster';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -41,8 +42,10 @@ import ArtworkWash from '../../components/ArtworkWash';
 import CascadeModal from '../../components/CascadeModal';
 import { CastCard } from '../../components/CastCard';
 import ProgressiveBlur from '../../components/ProgressiveBlur';
+import LastTime from '../../components/LastTime';
 import GlassSurface from '../../components/GlassSurface';
 import PressableScale from '../../components/PressableScale';
+import TitlePeekPressable from '../../components/TitlePeekPressable';
 import TrailerButton from '../../components/TrailerButton';
 import { ProgressRing } from '../../components/ProgressRing';
 import { ProviderBadge } from '../../components/ProviderBadge';
@@ -61,7 +64,6 @@ import { useCatchupCascade } from '../../lib/useCatchupCascade';
 import { Episode, RemovedShowSnapshot, Show, useWatchStore } from '../../store/watchStore';
 
 const BACKDROP_BASE_URL = 'https://image.tmdb.org/t/p/w780';
-const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
 // Blurred artwork tint behind the progress card: tiny source, decoded once.
 const TINT_BASE_URL = 'https://image.tmdb.org/t/p/w300';
 const BACKDROP_HEIGHT = 220;
@@ -547,7 +549,7 @@ export default function ShowDetailScreen() {
             </PressableScale>
             <View style={styles.headerActions}>
               <PressableScale
-                onPress={() => router.push(`/show/${tmdbId}/comments`)}
+                onPress={() => router.push({ pathname: '/show/[id]/comments', params: { id: String(tmdbId), ...(displayShow && { title: displayShow.title }), ...(displayShow?.poster_path && { art: displayShow.poster_path }) } })}
                 hitSlop={8}
                 style={styles.iconButton}
                 accessibilityRole="button"
@@ -618,12 +620,8 @@ export default function ShowDetailScreen() {
 
         <View style={styles.heroRow}>
           <Animated.View entering={POSTER_ENTER}>
-            <Image
-              source={displayShow?.poster_path ? { uri: `${POSTER_BASE_URL}${displayShow.poster_path}` } : undefined}
-              style={[styles.poster, { backgroundColor: c.bgElevated, borderColor: c.bg }]}
-              contentFit="cover"
-              transition={200}
-            />
+            <EditablePoster kind="show" id={tmdbId} original={displayShow?.poster_path ?? null}
+              saved={!!watchlistEntry} style={styles.poster} />
           </Animated.View>
           <View style={styles.heroTextColumn}>
             <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={3}>
@@ -681,6 +679,7 @@ export default function ShowDetailScreen() {
           </View>
         )}
 
+        {watchlistEntry && <LastTime key={tmdbId} entry={watchlistEntry} />}
         {watchlistEntry && (
           <GlassSurface radius={16} style={styles.progressCard}>
             {/* The card picks up this show's own colours: a blurred copy of
@@ -790,7 +789,7 @@ export default function ShowDetailScreen() {
           </View>
         )}
 
-        {show && <View style={{ marginTop: 20 }}><SeriesWatchCalculator show={show} entry={watchlistEntry} /></View>}
+        {show && <View style={{ marginTop: 20 }}><SeriesWatchCalculator key={show.tmdb_id} show={show} entry={watchlistEntry} /></View>}
 
         {displayShow?.total_seasons && displayShow.total_seasons > 0 ? (
         <View style={styles.section}>
@@ -870,7 +869,7 @@ export default function ShowDetailScreen() {
             <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>You Might Also Like</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
               {recommendations.map((item) => (
-                <PressableScale
+                <TitlePeekPressable item={{ ...item, media_type: 'tv', release_date: item.first_air_date }}
                   key={item.tmdb_id}
                   style={styles.recCard}
                   onPress={() =>
@@ -895,7 +894,7 @@ export default function ShowDetailScreen() {
                   <Text style={[styles.recTitle, { color: c.textSecondary }]} numberOfLines={2}>
                     {item.title}
                   </Text>
-                </PressableScale>
+                </TitlePeekPressable>
               ))}
             </ScrollView>
           </View>

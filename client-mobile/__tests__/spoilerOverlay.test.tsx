@@ -1,6 +1,6 @@
 // client-mobile/__tests__/spoilerOverlay.test.tsx
-// Spoilers (2026-12-04 audit P2 #9): hidden text must not reach screen
-// readers, and a revealed spoiler must hide again when a recycled list row
+// Spoilers (2026-12-04 audit P2 #9): hidden text must not reach the screen or
+// screen readers (since 2026-12-28 it is not drawn at all), and a revealed spoiler must hide again when a recycled list row
 // gets a different comment.
 
 jest.mock('../lib/api', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
@@ -10,17 +10,17 @@ jest.mock('../components/PressableScale', () => require('react-native').Pressabl
 
 import React from 'react';
 import { Text } from 'react-native';
-import { fireEvent, isHiddenFromAccessibility, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { CommentCard } from '../components/CommentCard';
 import { SpoilerOverlay } from '../components/SpoilerOverlay';
 
-it('hides the spoiler text from screen readers until revealed', async () => {
+it('does not draw the spoiler text until revealed', async () => {
   await render(<SpoilerOverlay isSpoiler><Text>Bran dies</Text></SpoilerOverlay>);
-  expect(isHiddenFromAccessibility(screen.getByText('Bran dies', { includeHiddenElements: true }))).toBe(true);
+  expect(screen.queryByText('Bran dies', { includeHiddenElements: true })).toBeNull();
 
   await fireEvent.press(screen.getByRole('button', { name: /spoiler/i }));
-  expect(isHiddenFromAccessibility(screen.getByText('Bran dies'))).toBe(false);
+  expect(screen.getByText('Bran dies')).toBeTruthy();
 });
 
 const comment = (id: string, body: string) => ({
@@ -32,8 +32,9 @@ const comment = (id: string, body: string) => ({
 it('hides the spoiler again when a recycled row shows another comment', async () => {
   const view = await render(<CommentCard comment={comment('a', 'Body A') as any} />);
   await fireEvent.press(screen.getByRole('button', { name: /spoiler/i }));
-  expect(isHiddenFromAccessibility(screen.getByText('Body A'))).toBe(false);
+  expect(screen.getByText('Body A')).toBeTruthy();
 
   await view.rerender(<CommentCard comment={comment('b', 'Body B') as any} />);
-  expect(isHiddenFromAccessibility(screen.getByText('Body B', { includeHiddenElements: true }))).toBe(true);
+  expect(screen.getByRole('button', { name: /spoiler/i })).toBeTruthy();
+  expect(screen.queryByText('Body B', { includeHiddenElements: true })).toBeNull();
 });

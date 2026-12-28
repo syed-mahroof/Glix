@@ -1,3 +1,5 @@
+import { useLibraryPoster } from '../store/libraryPosters';
+import { flyPoster } from '../lib/posterFlight';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { memo } from 'react';
@@ -22,6 +24,7 @@ function HistoryRow({
    *  longer on the watchlist) — the tick then stays a plain badge. */
   onUntick?: (item: HistoryEntry) => void;
 }) {
+  const cover = useLibraryPoster('show', item.show_id, item.show_poster_path);
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -35,11 +38,11 @@ function HistoryRow({
   return (
     <PressableScale
       style={[styles.row, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
-      onPress={() => router.push(`/show/${item.show_id}`)}
+      onPress={(event) => { flyPoster(event, cover, false, { width: 54, inset: 10 }); router.push(`/show/${item.show_id}`); }}
       accessibilityRole="button"
     >
       <Image
-        source={item.show_poster_path ? { uri: `${POSTER_BASE_URL}${item.show_poster_path}` } : undefined}
+        source={cover ? { uri: `${POSTER_BASE_URL}${cover}` } : undefined}
         style={[styles.poster, { backgroundColor: c.bgElevated }]}
         contentFit="cover"
         transition={150}

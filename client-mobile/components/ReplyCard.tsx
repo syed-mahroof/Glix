@@ -50,7 +50,13 @@ export interface CommentItem {
   is_owner: boolean;
   created_at: string;
   updated_at: string;
+  /** What the comment is on. Only the Community feed sends it, and older
+   *  servers do not. */
+  about?: { show: number; title: string; poster_path: string | null; season: number | null; episode: number | null };
 }
+
+/** "View 1 reply", "View 2 replies". */
+export const viewReplies = (count: number) => `View ${count} ${count === 1 ? 'reply' : 'replies'}`;
 
 interface PaginatedComments {
   count: number;
@@ -77,9 +83,11 @@ export interface ReplyCardProps {
   reply: CommentItem;
   depth?: number;
   onDeleted?: (id: string) => void;
+  /** What a spoiler here spoils (see SpoilerOverlay). */
+  spoils?: string;
 }
 
-function ReplyCardComponent({ reply, depth = 0, onDeleted }: ReplyCardProps) {
+function ReplyCardComponent({ reply, depth = 0, onDeleted, spoils }: ReplyCardProps) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
@@ -218,7 +226,7 @@ function ReplyCardComponent({ reply, depth = 0, onDeleted }: ReplyCardProps) {
       ) : comment.is_deleted ? (
         <Text style={[styles.deletedText, { color: c.textTertiary }]}>[This comment was deleted]</Text>
       ) : (
-        <SpoilerOverlay key={comment.id} isSpoiler={comment.is_spoiler}>
+        <SpoilerOverlay key={comment.id} isSpoiler={comment.is_spoiler} about={spoils}>
           <Text style={[styles.body, { color: c.textPrimary }]}>{comment.body}</Text>
         </SpoilerOverlay>
       )}
@@ -261,7 +269,7 @@ function ReplyCardComponent({ reply, depth = 0, onDeleted }: ReplyCardProps) {
             <ChevronDown color={c.accentInk} size={13} />
           )}
           <Text style={[styles.viewRepliesText, { color: c.accentInk }]}>
-            {areChildrenExpanded ? 'Hide replies' : `View ${comment.reply_count} replies`}
+            {areChildrenExpanded ? 'Hide replies' : viewReplies(comment.reply_count)}
           </Text>
         </PressableScale>
       )}
@@ -272,6 +280,7 @@ function ReplyCardComponent({ reply, depth = 0, onDeleted }: ReplyCardProps) {
             key={child.id}
             reply={child}
             depth={depth + 1}
+            spoils={spoils}
             onDeleted={(id) =>
               setChildReplies((prev) => prev.map((c) => (c.id === id ? { ...c, is_deleted: true } : c)))
             }

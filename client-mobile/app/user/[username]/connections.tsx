@@ -3,14 +3,14 @@
 // GET /users/<username>/followers/ or /following/, picked by ?tab=.
 
 import { FlashList } from '@shopify/flash-list';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import ErrorState from '../../../components/ErrorState';
-import PressableScale from '../../../components/PressableScale';
+import HaloGlow from '../../../components/HaloGlow';
+import PageHead from '../../../components/PageHead';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import UserRow from '../../../components/UserRow';
 import { useAppTheme } from '../../../lib/theme';
@@ -19,7 +19,6 @@ import { useSocialStore } from '../../../store/socialStore';
 type Tab = 'followers' | 'following';
 
 export default function ConnectionsScreen() {
-  const router = useRouter();
   const { theme } = useAppTheme();
   const c = theme.colors;
   const { username, tab: initialTab } = useLocalSearchParams<{ username: string; tab?: string }>();
@@ -40,18 +39,16 @@ export default function ConnectionsScreen() {
   }, [username, tab]);
 
   const data = tab === 'followers' ? followers : following;
+  // Known when you came from the person's profile, which is the usual way here.
+  const profile = useSocialStore((s) => (username ? s.profiles[username.toLowerCase()] : undefined));
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
-      <View style={styles.header}>
-        <PressableScale accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={8} style={styles.iconButton}>
-          <ArrowLeft color={c.textPrimary} size={22} />
-        </PressableScale>
-        <Text style={[styles.headerTitle, { color: c.textPrimary }]} numberOfLines={1}>
-          @{username}
-        </Text>
-        <View style={styles.iconButton} />
-      </View>
+      <HaloGlow variant="subtle" />
+      <PageHead
+        title={username}
+        sub={profile && `${profile.follower_count} ${profile.follower_count === 1 ? 'follower' : 'followers'} · ${profile.following_count} following`}
+      />
 
       <View style={styles.segmentWrap}>
         <SegmentedControl
@@ -81,6 +78,7 @@ export default function ConnectionsScreen() {
               profilePicture={item.profile_picture}
               isFollowing={item.is_following}
               isSelf={item.is_self}
+              subtitle={item.shows_in_common ? `${item.shows_in_common} ${item.shows_in_common === 1 ? 'show' : 'shows'} in common` : undefined}
             />
           )}
           ListEmptyComponent={
@@ -98,29 +96,9 @@ export default function ConnectionsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    flex: 1,
-    textAlign: 'center',
-  },
   segmentWrap: {
     paddingHorizontal: 16,
-    marginBottom: 8,
+    marginBottom: 12,
   },
   centered: {
     flex: 1,

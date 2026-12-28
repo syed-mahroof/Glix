@@ -35,9 +35,13 @@ from core.models import (
     Watchlist,
     WatchState,
     NotificationPreference,
+    MovieReview,
+    ShowReview,
+    TheaterVisit,
 )
 from core.cache_keys import CACHE_TTL_SECONDS, movie_watchlist_cache_key, watchlist_cache_key
 from core.dates import aired_cutoff_date, has_released
+from core.theater_views import _newest_first as newest_visit_first, format_label
 from core.pagination import StandardResultsPagination
 from core.serializers import (
     LEAN_EPISODE_FIELDS,
@@ -50,7 +54,7 @@ from core.serializers import (
     NotificationPreferenceSerializer,
     WatchHistorySerializer,
 )
-from core.services import ANIME_GENRE_ID, ANIME_ORIGINAL_LANGUAGE, TMDBService, TMDBServiceError
+from core.services import ANIME_GENRE_ID, ANIME_ORIGINAL_LANGUAGE, TMDBRateLimitError, TMDBService, TMDBServiceError
 from core.release_sources import recent_release_items
 from core.tasks import (
     cache_next_missing_season,
@@ -103,6 +107,8 @@ class DiscoverProvidersView(APIView):
             return Response({"detail": "Choose shows or movies."}, status=400)
         try:
             data = TMDBService().get_discover_providers(media_type, values["region"])
+        except TMDBRateLimitError:
+            raise
         except TMDBServiceError:
             return Response({"detail": "Streaming platforms are temporarily unavailable."}, status=502)
         return Response({**data, "region": values["region"]})
@@ -122,6 +128,8 @@ class DiscoverReleasesView(APIView):
             if media_type == "movie" and "monetization" not in request.query_params:
                 access = "flatrate|free|ads|rent|buy"
             data = recent_release_items(tmdb, media_type, values["region"], values.get("providers", ()), access)
+        except TMDBRateLimitError:
+            raise
         except TMDBServiceError:
             return Response({"detail": "Recent streaming releases are temporarily unavailable."}, status=502)
         # A capped rail, not an unbounded catalogue. TV dates describe recent
@@ -416,6 +424,8 @@ class DiscoverFilterView(APIView):
                 else:
                     data = tmdb.discover_movies(**discover_kwargs)
 
+        except TMDBRateLimitError:
+            raise
         except TMDBServiceError:
             return Response({"detail": "Discovery is temporarily unavailable. Please try again."}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -605,7 +615,13 @@ class WatchlistView(APIView):
                 .values_list("show_id", "c")
             )
 
+        # The user's own rating, for the My Shows page.
+        my_ratings = dict(
+            ShowReview.objects.filter(user=request.user, show_id__in=show_ids).values_list("show_id", "rating")
+        )
+
         for entry in entries:
+            entry.my_rating = my_ratings.get(entry.show_id)
             entry.aired_count = aired_counts.get(entry.show_id, 0)
             entry.watched_count = watched_counts.get(entry.show_id, 0)
             entry.last_watched_at = last_watched_map.get(entry.show_id)
@@ -1386,6 +1402,8 @@ class ShowAddView(APIView):
         try:
             tmdb = TMDBService()
             show = tmdb.get_show_details(int(show_id))
+        except TMDBRateLimitError:
+            raise
         except (TMDBServiceError, ValueError) as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1713,9 +1731,18 @@ class MovieWatchlistView(APIView):
             .values_list("movie_id", flat=True)
         )
 
+        # For the My Movies page: the user's own rating, and the format of the
+        # latest theater visit ("" when visited but no format was logged). An
+        # undated visit counts from the day it was logged, as in theater_views.
+        my_ratings = dict(MovieReview.objects.filter(user=request.user).values_list("movie_id", "rating"))
+        visits = sorted(TheaterVisit.objects.filter(user=request.user), key=newest_visit_first)
+        theater_formats = {v.movie_id: format_label(v.screen, v.is_3d) for v in visits}
+
         watch_next = []
         watched = []
         for entry in entries:
+            entry.my_rating = my_ratings.get(entry.movie_id)
+            entry.theater_format = theater_formats.get(entry.movie_id)
             if entry.movie_id in watched_ids:
                 watched.append(entry)
             else:
@@ -1838,6 +1865,8 @@ class MovieAddView(APIView):
         try:
             tmdb = TMDBService()
             movie = tmdb.get_movie_details(int(movie_id))
+        except TMDBRateLimitError:
+            raise
         except (TMDBServiceError, ValueError) as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 

@@ -13,6 +13,7 @@ a username by the more general pattern.
 from django.urls import path
 
 from core.social_views import (
+    TasteView,
     FollowerListView,
     FollowingListView,
     FollowToggleView,
@@ -22,6 +23,7 @@ from core.social_views import (
 )
 
 urlpatterns = [
+    path("users/<str:username>/taste/", TasteView.as_view(), name="user-taste"),
     path("users/search/", UserSearchView.as_view(), name="user-search"),
     path("feed/activity/", FriendsActivityView.as_view(), name="friends-activity"),
     path("users/<str:username>/follow/", FollowToggleView.as_view(), name="user-follow-toggle"),

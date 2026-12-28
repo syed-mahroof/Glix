@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { API_BASE_URL, setTokens } from '../lib/api';
+import AuthHead from '../components/AuthHead';
 import PressableScale from '../components/PressableScale';
 import SocialSignInButtons from '../components/SocialSignInButtons';
 import { extractErrorMessage } from '../lib/errors';
@@ -82,8 +83,7 @@ export default function RegisterScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={[styles.wordmark, { color: c.textPrimary }]}>Create Account</Text>
-          <Text style={[styles.subtitle, { color: c.textSecondary }]}>Start tracking every show you watch.</Text>
+          <AuthHead title="Create your account" text="Start tracking every show you watch." />
 
           {error && (
             <View style={[styles.errorBanner, { backgroundColor: c.negativeDim, borderColor: c.negativeBorder }]}>
@@ -203,19 +203,8 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 28,
-    paddingVertical: 40,
+    paddingVertical: 28,
     gap: 14,
-  },
-  wordmark: {
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 14,
-    textAlign: 'center',
-    marginBottom: 18,
   },
   inputRow: {
     flexDirection: 'row',

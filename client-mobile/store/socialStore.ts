@@ -42,6 +42,9 @@ export interface PublicUser {
 
 export interface FollowEdge extends PublicUser {
   followed_at: string;
+  /** Shows you both track. Null when there are none or the person is private;
+   *  absent from older servers. */
+  shows_in_common?: number | null;
 }
 
 export interface TopShow {
@@ -65,6 +68,7 @@ export interface PublicListSummary {
 }
 
 export interface PublicProfile {
+  appearance?: import('../lib/profileAppearance').ProfileAppearance;
   username: string;
   profile_picture: string | null;
   member_since: string;

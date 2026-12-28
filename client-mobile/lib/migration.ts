@@ -7,12 +7,14 @@
 //         movies — mirroring the TV Time import's own two-file shape) and
 //         shares each via the native share sheet in turn.
 
+import axios from 'axios';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Alert } from 'react-native';
 
 import { api } from './api';
+import { retryAfterMs } from './errors';
 import { useWatchStore } from '../store/watchStore';
 
 // ─── TV Time JSON Shape (Refract export format) ──────────────────────────────
@@ -282,6 +284,7 @@ export async function pollImportJob(
 
   while (Date.now() - startedAt < ABSOLUTE_CEILING_MS) {
     let job: ImportResult | null = null;
+    let nextPollMs = intervalMs;
     try {
       job = await fetchImportJob(jobId);
       consecutiveFailures = 0;
@@ -290,6 +293,9 @@ export async function pollImportJob(
       lastError = err;
       if (consecutiveFailures >= maxConsecutiveFailures) {
         throw err;
+      }
+      if (axios.isAxiosError(err) && err.response?.status === 429) {
+        nextPollMs = Math.max(intervalMs, retryAfterMs(err) ?? 10_000);
       }
     }
 
@@ -311,7 +317,10 @@ export async function pollImportJob(
         );
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    const remainingMs = startedAt + ABSOLUTE_CEILING_MS - Date.now();
+    if (remainingMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(nextPollMs, remainingMs)));
+    }
   }
   if (lastError) throw lastError;
   throw new Error('Import is taking longer than expected. Check back shortly.');

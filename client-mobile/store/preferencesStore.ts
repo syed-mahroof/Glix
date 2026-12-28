@@ -25,7 +25,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { readPersistedString } from '../lib/persistStorage';
-import type { WatchPace } from '../lib/watchPlan';
+import { normalizeWatchPace, type WatchPace } from '../lib/watchPlan';
 
 export type LayoutMode = 'list' | 'grid';
 /** One entry per screen that owns its own list/grid choice. */
@@ -45,9 +45,8 @@ interface PreferencesState {
   /** True once the one-time read out of the legacy watchStore blob has been
    *  attempted (successfully or not), so it never runs a second time. */
   seededFromLegacyStore: boolean;
-  /** Show page "Plan your watch" pace, shared by every show: minutes per
-   *  watch day and which days (Monday first). */
-  watchPace: WatchPace;
+  /** The selected pace mode, both amounts and watch days, shared across shows. */
+  watchPace: Required<WatchPace>;
   /** Year whose End Credits banner the user closed on the Shows tab; it
    *  stays hidden for that year only, so next December it comes back. */
   endCreditsHiddenYear: number | null;
@@ -70,7 +69,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       defaultLayout: 'list',
       layoutOverrides: {},
       seededFromLegacyStore: false,
-      watchPace: { minutes: 60, days: [true, true, true, true, true, true, true] },
+      watchPace: normalizeWatchPace(),
 
       setDefaultLayout: (mode) =>
         set({ defaultLayout: mode, layoutOverrides: {}, seededFromLegacyStore: true }),
@@ -79,7 +78,7 @@ export const usePreferencesStore = create<PreferencesState>()(
           layoutOverrides: { ...state.layoutOverrides, [scope]: mode },
           seededFromLegacyStore: true,
         })),
-      setWatchPace: (pace) => set({ watchPace: pace }),
+      setWatchPace: (pace) => set({ watchPace: normalizeWatchPace(pace) }),
       endCreditsHiddenYear: null,
       hideEndCredits: (year) => set({ endCreditsHiddenYear: year }),
       seenTips: {},
@@ -88,6 +87,10 @@ export const usePreferencesStore = create<PreferencesState>()(
     {
       name: 'watchtracker-prefs',
       storage: createJSONStorage(() => AsyncStorage),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<PreferencesState> | undefined;
+        return { ...current, ...saved, watchPace: normalizeWatchPace(saved?.watchPace ?? current.watchPace) };
+      },
       onRehydrateStorage: () => (state) => {
         // Nothing persisted here yet — this is either a first-ever install or
         // an existing user upgrading from the version that kept these two

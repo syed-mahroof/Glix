@@ -1,14 +1,15 @@
 // client-mobile/app/(tabs)/index.tsx
 // Glix V2 — Shows Hub
 // Dual-tab layout (mirrors TV Time): a top-level segmented control switches
-// between WATCH LIST (dense FlashList of tracked episodes with pill filters
-// and the circular checkmarks) and UPCOMING (a nested List/Calendar toggle
+// between WATCH LIST (dense FlashList of tracked episodes with icon sections
+// and the circular checkmarks) and UPCOMING (a nested List/Grid/Calendar row
 // showing everything airing next).
 
+import { flyPoster } from '../../lib/posterFlight';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarDays, ChevronDown, ChevronUp, LayoutGrid, List as ListIcon, ListChecks, RefreshCw, Tv } from 'lucide-react-native';
+import { Bookmark, CalendarDays, History, Hourglass, LayoutGrid, List as ListIcon, ListChecks, Play, RefreshCw, Tv } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   RefreshControl,
@@ -22,33 +23,36 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import CalendarGrid from '../../components/CalendarGrid';
 import CascadeModal from '../../components/CascadeModal';
 import EaseIn from '../../components/EaseIn';
-import FilterPill from '../../components/FilterPill';
 import GlassSurface from '../../components/GlassSurface';
 import HaloGlow from '../../components/HaloGlow';
 import EndCreditsBanner from '../../components/EndCreditsBanner';
 import HistoryRow from '../../components/HistoryRow';
 import HubHeadingSwitch, { HubKind } from '../../components/HubHeadingSwitch';
-import LayoutToggle from '../../components/LayoutToggle';
+import IconTabs, { IconTab } from '../../components/IconTabs';
 import PressableScale from '../../components/PressableScale';
-import RollingText from '../../components/RollingText';
 import RowSkeleton from '../../components/RowSkeleton';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import ShowPosterCard from '../../components/ShowPosterCard';
+import { coverKey, useCovers } from '../../store/libraryPosters';
+import { useSwipeUndo } from '../../components/SwipeWatched';
 import ShowRow from '../../components/ShowRow';
 import Snackbar from '../../components/Snackbar';
+import { DayHeading, DayPill, GridCells, PastPills } from '../../components/UpcomingDay';
 import UpcomingGroupCard from '../../components/UpcomingGroupCard';
+import UpcomingRow from '../../components/UpcomingRow';
+import ViewToggle from '../../components/ViewToggle';
 import { isAnimeByGenresAndLanguage } from '../../lib/anime';
 import {
-  formatCountdown,
-  formatDaysAgo,
   hasAiredAt,
   pad,
   resolveAirInstant,
   resolveDisplayDateIso,
   todayLocalIso,
 } from '../../lib/dateFormat';
+import { episodeReel } from '../../lib/episodeReel';
 import { clearFlashListLayoutCacheOnChange } from '../../lib/flashListLayout';
 import { useIntroWindow } from '../../lib/motion';
+import { useNow } from '../../lib/useNow';
 import { useScreenActive } from '../../lib/useScreenActive';
 import { useCardHighlight } from '../../lib/useCardHighlight';
 import { useAppTheme } from '../../lib/theme';
@@ -58,8 +62,8 @@ import {
   groupUpcomingItemsByDate,
   pickNextEpisode,
   UpcomingItem,
-  UpcomingListEntry,
 } from '../../lib/upcoming';
+import { gridDays, layoutUpcoming, type UpcomingGridEntry, type UpcomingRowEntry } from '../../lib/upcomingLayout';
 import { useCatchupCascade } from '../../lib/useCatchupCascade';
 import { Episode, HistoryEntry, isShowFullyCovered, useWatchStore, WatchlistBuckets, WatchlistEntry } from '../../store/watchStore';
 import { useLayoutFor, usePreferencesStore } from '../../store/preferencesStore';
@@ -75,11 +79,17 @@ type UpcomingView = 'list' | 'calendar';
 
 type FilterKey = 'WATCH_NEXT' | 'ATTENTION' | 'NOT_STARTED' | 'HISTORY';
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'WATCH_NEXT', label: 'WATCH NEXT' },
-  { key: 'ATTENTION', label: "HAVEN'T WATCHED FOR A WHILE" },
-  { key: 'NOT_STARTED', label: "HAVEN'T STARTED" },
-  { key: 'HISTORY', label: 'WATCH HISTORY' },
+const FILTERS: IconTab<FilterKey>[] = [
+  { value: 'WATCH_NEXT', label: 'Watch next', Icon: Play },
+  { value: 'ATTENTION', label: 'Been a while', Icon: Hourglass },
+  { value: 'NOT_STARTED', label: 'Not started', Icon: Bookmark },
+  { value: 'HISTORY', label: 'History', Icon: History },
+];
+
+const UPCOMING_VIEWS: IconTab<'list' | 'grid' | 'calendar'>[] = [
+  { value: 'list', label: 'List', Icon: ListIcon },
+  { value: 'grid', label: 'Grid', Icon: LayoutGrid },
+  { value: 'calendar', label: 'Calendar', Icon: CalendarDays },
 ];
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -97,11 +107,18 @@ interface ShowEpisodeRow {
   /** Whether the row's next episode has already aired. When false the
    *  checkmark is disabled — a future episode can't be marked watched. */
   isAired: boolean;
+  rewatching: boolean;
+  /** The season strip for ShowRow, from lib/episodeReel.ts. */
+  reel: string;
+  reelIndex: number;
   /** episode.air_date resolved to the DEVICE's local calendar day via
    *  resolveDisplayDateIso (lib/dateFormat.ts), not the raw TMDB string —
    *  see buildRows' own comment on why this row-level field exists at all.
    *  Null iff there's no episode or no air_date at all. */
   displayAirDate: string | null;
+  /** Grid card: 0–100, and how many aired episodes are still to watch. */
+  progress: number;
+  left: number;
   /** For recency-aware pill sorting. ISO string or null. */
   lastWatchedAt: string | null;
 }
@@ -215,8 +232,12 @@ function buildRows(entries: WatchlistEntry[], filter: FilterKey): ShowEpisodeRow
       showTitle: entry.show.title,
       posterPath: entry.show.poster_path,
       episode,
+      rewatching: !!entry.active_rewatch,
+      ...(episode ? episodeReel(entry.show.episodes, episode) : { reel: '', reelIndex: 0 }),
       isAired: hasAiredAt(episode?.air_date, episode?.air_datetime, entry.show.airs_time, entry.show.airs_timezone),
       displayAirDate,
+      progress: entry.progress_percentage,
+      left: Math.max(0, aired_episode_count - watched_episode_count),
       lastWatchedAt: entry.last_watched_at,
     });
   }
@@ -240,43 +261,17 @@ function getAllEntries(watchlist: WatchlistBuckets): WatchlistEntry[] {
   ];
 }
 
-/** Ticking "now" for the UPCOMING tab's live countdowns. `active` gates the
- *  interval: the WATCH LIST tab is a heavy FlashList (posters + progress
- *  rings) and doesn't show any per-second countdown, so ticking there
- *  re-rendered the whole Shows Hub once a second for nothing. Only tick while
- *  the countdowns are actually on screen. Refreshes immediately on
- *  (re)activation so a value frozen from the last active period isn't shown
- *  for up to a second after switching back. */
-function useNow(intervalMs: number, active: boolean = true): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    if (!active) return;
-    setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs, active]);
-  return now;
-}
-
-/** Grid card overlay badge for a Watch List row: episode label when aired,
- *  or a countdown when the next episode hasn't aired yet (highlighted for
- *  same-day/next-day urgency) — the "premiere tag/countdown" badge the
- *  poster-grid design calls for. */
-function gridBadgeForRow(item: ShowEpisodeRow): { label: string; highlighted: boolean } {
-  if (!item.episode) return { label: 'NO DATA', highlighted: false };
-  if (item.isAired) {
-    return {
-      label: `S${pad(item.episode.season_number)} · E${pad(item.episode.episode_number)}`,
-      highlighted: false,
-    };
-  }
-  if (!item.displayAirDate) return { label: 'UPCOMING', highlighted: false };
+/** The line under the episode on a Watch List grid card: how much is left, or
+ *  when the next episode airs (lime when that is today or tomorrow). */
+function gridNote(item: ShowEpisodeRow): { note?: string; noteHot?: boolean } {
+  if (item.isAired) return { note: item.left > 0 ? `${item.left} left` : undefined };
+  if (!item.displayAirDate) return { note: 'No date yet' };
   const todayMs = new Date().setHours(0, 0, 0, 0);
   const airMs = new Date(`${item.displayAirDate}T00:00:00`).getTime();
   const diffDays = Math.round((airMs - todayMs) / 86400000);
-  if (diffDays <= 0) return { label: 'TODAY', highlighted: true };
-  if (diffDays === 1) return { label: 'TOMORROW', highlighted: true };
-  return { label: `+${diffDays} DAYS`, highlighted: false };
+  if (diffDays <= 0) return { note: 'Today', noteHot: true };
+  if (diffDays === 1) return { note: 'Tomorrow', noteHot: true };
+  return { note: `In ${diffDays} days` };
 }
 
 // ─── Zombie Row (List view fallback for zero-cached-episode entries) ──────────
@@ -304,7 +299,7 @@ function ZombieRow({
     <PressableScale
       {...highlightProps}
       style={[styles.zombieRow, { backgroundColor: highlighted ? c.accentFill : c.glassFill, borderColor: highlighted ? c.accentFill : c.hairline }]}
-      onPress={() => router.push(`/show/${showId}`)}
+      onPress={(event) => { flyPoster(event, posterPath, false, { width: 56, inset: 8 }); router.push(`/show/${showId}`); }}
       accessibilityRole="button"
       accessibilityLabel={`${showTitle} — episode data unavailable, tap to retry`}
     >
@@ -329,159 +324,6 @@ function ZombieRow({
   );
 }
 
-// ─── Upcoming Row (Upcoming > List tab) ────────────────────────────────────────
-
-function UpcomingRow({
-  item,
-  now,
-  onMarkWatched,
-}: {
-  item: UpcomingItem;
-  now: Date;
-  /** Omitted (no checkmark rendered) when the episode hasn't aired yet — a
-   *  future episode can't be marked watched (WatchStateToggleView rejects
-   *  it server-side), so there's no point showing a tappable control that
-   *  would just error. Present for TODAY items and for the aired-but-
-   *  overdue items buildUpcomingItems() now keeps in this list (Phase G). */
-  onMarkWatched?: (item: UpcomingItem) => void;
-}) {
-  const router = useRouter();
-  const { theme } = useAppTheme();
-  const c = theme.colors;
-  const target = resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
-  const { formatted, isImminent, dayOfWeek } = formatCountdown(target, now);
-  const displayDateIso = resolveDisplayDateIso(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
-  const isAired = hasAiredAt(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone, now);
-  // Distinct from isAired: a TODAY item is technically "aired" (markable —
-  // WatchStateToggleView's own gate is air_date <= today) but still shows
-  // its normal countdown text; only a genuinely past date (Phase G's
-  // overdue items) swaps to the "OVERDUE" label — formatCountdown clamps a
-  // negative diff to 00:00:00, which would misleadingly read as "airing
-  // right now" instead of "N days ago" for those.
-  const isOverdue = displayDateIso < todayLocalIso(now);
-  const canMarkWatched = isAired && item.episodeId != null && !!onMarkWatched;
-
-  return (
-    <PressableScale
-      style={[styles.upcomingRow, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
-      onPress={() =>
-        router.push({
-          pathname: `/show/${item.tmdbShowId}` as any,
-          params: { title: item.showTitle, poster_path: item.posterPath ?? '' },
-        })
-      }
-      accessibilityRole="button"
-      accessibilityLabel={`${item.showTitle} — S${pad(item.seasonNumber)}E${pad(item.episodeNumber)}`}
-    >
-      <Image
-        source={item.posterPath ? { uri: `${POSTER_BASE_URL}${item.posterPath}` } : undefined}
-        style={[styles.upcomingPoster, { backgroundColor: c.bgElevated }]}
-        contentFit="cover"
-        transition={150}
-        recyclingKey={String(item.tmdbShowId)}
-        cachePolicy="memory-disk"
-      />
-      <View style={styles.upcomingTextCol}>
-        <Text style={[styles.upcomingShowTitle, { color: c.textPrimary }]} numberOfLines={1}>
-          {item.showTitle}
-        </Text>
-        <Text style={[styles.upcomingEpLabel, { color: c.textSecondary }]} numberOfLines={1}>
-          S{pad(item.seasonNumber)}E{pad(item.episodeNumber)} · {item.episodeTitle}
-        </Text>
-        <RollingText
-          itemKey={item.key}
-          text={isOverdue ? formatDaysAgo(displayDateIso, now) : `${formatted} (${dayOfWeek})`}
-          style={[
-            styles.upcomingCountdown,
-            { color: c.textSecondary },
-            isImminent && { color: c.accentInk },
-            isOverdue && { color: c.negative },
-          ]}
-        />
-      </View>
-      {canMarkWatched && (
-        <PressableScale
-          onPress={(event) => {
-            event.stopPropagation();
-            onMarkWatched!(item);
-          }}
-          hitSlop={10}
-          style={[styles.upcomingCheckBtn, { borderColor: c.hairline }]}
-          accessibilityRole="button"
-          accessibilityLabel="Mark as watched"
-        >
-          <View style={[styles.upcomingCheckCircle, { borderColor: c.accentFill }]} />
-        </PressableScale>
-      )}
-    </PressableScale>
-  );
-}
-
-// ─── Upcoming Section Header (day-wise grouping) ───────────────────────────────
-
-/** Past-dated headers (LAST WEEK / LAST MONTH — recently-aired episodes the
- *  user hasn't marked) are collapsible and default closed, so a catch-up
- *  section can never swallow the screen ahead of the genuinely future
- *  TODAY/TOMORROW/weekday sections. Every future header is a plain,
- *  non-interactive date label, unchanged from Phase 18. */
-function UpcomingSectionHeader({
-  label,
-  count,
-  collapsible,
-  collapsed,
-  onToggleCollapse,
-}: {
-  label: string;
-  count: number;
-  collapsible?: boolean;
-  collapsed?: boolean;
-  onToggleCollapse?: () => void;
-}) {
-  const { theme } = useAppTheme();
-  const c = theme.colors;
-  const isCollapsible = !!collapsible && onToggleCollapse != null;
-
-  const pill = (
-    <View style={styles.upcomingSectionHeaderRow}>
-      <View
-        style={[
-          styles.upcomingSectionPill,
-          { backgroundColor: c.glassFill, borderColor: c.hairline },
-          isCollapsible && { borderColor: c.negative },
-        ]}
-      >
-        <Text
-          style={[
-            styles.upcomingSectionPillText,
-            { color: isCollapsible ? c.negative : c.textSecondary },
-          ]}
-        >
-          {isCollapsible ? `${label} (${count})` : label}
-        </Text>
-        {isCollapsible &&
-          (collapsed ? (
-            <ChevronDown size={14} color={c.negative} style={styles.upcomingSectionChevron} />
-          ) : (
-            <ChevronUp size={14} color={c.negative} style={styles.upcomingSectionChevron} />
-          ))}
-      </View>
-    </View>
-  );
-
-  if (!isCollapsible) return pill;
-
-  return (
-    <PressableScale
-      onPress={onToggleCollapse}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${count} missed episodes`}
-      accessibilityState={{ expanded: !collapsed }}
-    >
-      {pill}
-    </PressableScale>
-  );
-}
-
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function ShowsScreen() {
@@ -495,6 +337,8 @@ export default function ShowsScreen() {
   const isLoadingWatchlist = useWatchStore((s) => s.isLoadingWatchlist);
   const isLoadingHistory = useWatchStore((s) => s.isLoadingHistory);
   const error = useWatchStore((s) => s.error);
+  const watchlistSyncedAt = useWatchStore((s) => s.watchlistSyncedAt);
+  const watchlistReadFailed = useWatchStore((s) => s.watchlistReadFailed);
   const fetchWatchlist = useWatchStore((s) => s.fetchWatchlist);
   const fetchHistory = useWatchStore((s) => s.fetchHistory);
   const fetchNextHistoryPage = useWatchStore((s) => s.fetchNextHistoryPage);
@@ -525,7 +369,7 @@ export default function ShowsScreen() {
    *  Screen-level so FlashList cell recycling can't leak it between groups. */
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const watchlistListRef = useRef<FlashListRef<ShowEpisodeRow>>(null);
-  const upcomingListRef = useRef<FlashListRef<UpcomingListEntry>>(null);
+  const upcomingListRef = useRef<FlashListRef<UpcomingRowEntry | UpcomingGridEntry>>(null);
   // Two independent refs, not one shared between them — each FlashList
   // mounts/unmounts on its own (e.g. Upcoming's Calendar view unmounts
   // upcomingListRef while watchlistListRef stays mounted), so a single
@@ -553,56 +397,36 @@ export default function ShowsScreen() {
     );
   }
 
-  const upcomingItems = useMemo(
-    () => buildUpcomingItems([...watchlist.to_watch.results, ...watchlist.up_to_date.results]),
-    [watchlist]
+  const account = useWatchStore(s => s.profile?.id);
+  const covers = useCovers(s => s.covers);
+  // Chosen covers replace the show's own poster in all three Upcoming views.
+  const upcomingShows = useMemo(
+    () => [...watchlist.to_watch.results, ...watchlist.up_to_date.results].map((entry) => {
+      const cover = account && covers[coverKey(account, 'show', entry.show.tmdb_id)];
+      return cover ? { ...entry, show: { ...entry.show, poster_path: cover } } : entry;
+    }),
+    [watchlist, account, covers]
   );
-  // Resolved once per watchlist change; the countdown tick below and the
-  // release-refetch timer used to re-resolve every item on every tick.
+  const upcomingItems = useMemo(() => buildUpcomingItems(upcomingShows), [upcomingShows]);
+  // Resolved once per watchlist change, for the release-refetch timer.
   const upcomingInstants = useMemo(
     () => upcomingItems.map((item) => resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone).getTime()),
     [upcomingItems]
   );
 
-  // Phase 75.8: ticked at a flat 1s whenever the Upcoming List view was
-  // active, regardless of whether anything was actually about to air —
-  // re-rendering the whole list every second even when the soonest item
-  // was weeks out. Only ticks that fast when something is genuinely
-  // imminent (<1h away); otherwise a 60s tick is plenty for a countdown
-  // measured in days. Deliberately NOT memoized on `upcomingItems` alone —
-  // this component already re-renders once per tick (useNow's own state
-  // update below) while active, so a plain recompute against Date.now() at
-  // each of those renders is what lets crossing the 1h boundary self-correct
-  // without waiting on the next watchlist refetch.
-  //
-  // Perf fix (2026-08-07): this used to run unconditionally on every render
-  // of ShowsScreen, including every render of the WATCH LIST tab and the
-  // Upcoming GRID view, where its result (tickIntervalMs) is never read —
-  // useNow(_, active=false) below ignores it entirely. Each iteration calls
-  // resolveAirInstant(), which was the single most expensive routine
-  // operation in the app before dateFormat.ts's Intl.DateTimeFormat caching,
-  // and even post-cache still allocates Dates per item. Skipping the whole
-  // pass whenever nothing on screen actually consumes it is strictly free.
+  // The page's own clock moves once a minute, and only while Upcoming is on
+  // screen. A row in its last day runs its own seconds (UpcomingCountdown), so
+  // the list as a whole never re-renders every second.
   const screenActive = useScreenActive();
-  const isUpcomingListTicking = screenActive && activeTab === 'upcoming' && upcomingView === 'list';
-  let soonestFutureMs = Infinity;
-  if (isUpcomingListTicking) {
-    const nowMs = Date.now();
-    for (const instant of upcomingInstants) {
-      const delta = instant - nowMs;
-      if (delta > 0 && delta < soonestFutureMs) soonestFutureMs = delta;
-    }
-  }
-  const ONE_HOUR_MS = 60 * 60 * 1000;
-  const tickIntervalMs = soonestFutureMs < ONE_HOUR_MS ? 1000 : 60000;
-  const now = useNow(tickIntervalMs, isUpcomingListTicking);
+  const upcomingLive = screenActive && activeTab === 'upcoming';
+  const now = useNow(60000, upcomingLive);
 
   // Arriving from "Add to Watchlist" (show detail) passes highlightFilter
   // so the newly added show's bucket is on-screen immediately instead of
   // requiring the user to hunt through pills. Also forces the WATCH LIST
   // top-level tab, in case this screen stayed mounted on UPCOMING.
   useEffect(() => {
-    if (highlightFilter && FILTERS.some((f) => f.key === highlightFilter)) {
+    if (highlightFilter && FILTERS.some((f) => f.value === highlightFilter)) {
       setFilter(highlightFilter as FilterKey);
       setActiveTab('watchlist');
     }
@@ -622,7 +446,7 @@ export default function ShowsScreen() {
   useEffect(() => {
     if (!screenActive || Date.now() - lastRefresh.current < 60_000) return;
     lastRefresh.current = Date.now();
-    void Promise.all([fetchWatchlist(), fetchHistory()]);
+    void Promise.all([fetchWatchlist({ reuseRecent: true }), fetchHistory()]);
   }, [screenActive, fetchWatchlist, fetchHistory]);
 
   useEffect(() => {
@@ -722,28 +546,14 @@ export default function ShowsScreen() {
   // releasing on the same day land under one shared header instead of an
   // undifferentiated flat list. See lib/upcoming.ts's groupUpcomingItemsByDate.
   const currentDay = todayLocalIso(now);
-  const upcomingEntries = useMemo(
-    () => groupUpcomingItemsByDate(upcomingItems, new Date(`${currentDay}T12:00:00`)),
-    [upcomingItems, currentDay]
+  const upcomingRows = useMemo(() => {
+    const day = new Date(`${currentDay}T12:00:00`);
+    return layoutUpcoming(groupUpcomingItemsByDate(upcomingItems, day), expandedPastLabels, day);
+  }, [upcomingItems, currentDay, expandedPastLabels]);
+  const upcomingData: (UpcomingRowEntry | UpcomingGridEntry)[] = useMemo(
+    () => (layout === 'grid' ? gridDays(upcomingRows) : upcomingRows),
+    [layout, upcomingRows]
   );
-
-  // A collapsible header itself always renders (it's the toggle affordance);
-  // only the item rows beneath it hide while collapsed. Items of one bucket
-  // are contiguous right after their header (buildUpcomingItems sorts by
-  // airDate), so a single pass tracking "am I inside a hidden section" works.
-  const visibleUpcomingEntries = useMemo(() => {
-    const result: UpcomingListEntry[] = [];
-    let hidingItems = false;
-    for (const entry of upcomingEntries) {
-      if (entry.type === 'header') {
-        hidingItems = entry.collapsible && !expandedPastLabels.includes(entry.label);
-        result.push(entry);
-        continue;
-      }
-      if (!hidingItems) result.push(entry);
-    }
-    return result;
-  }, [upcomingEntries, expandedPastLabels]);
 
   const togglePastSection = useCallback(
     (label: string) =>
@@ -860,6 +670,24 @@ export default function ShowsScreen() {
     [catchup, bulkToggleWatchState]
   );
 
+  const { offerUndo, undoBar } = useSwipeUndo();
+  const swipeEpisode = useCallback(async (episodeId: number) => {
+    const findEntry = () => getAllEntries(useWatchStore.getState().watchlist)
+      .find(e => e.show.episodes.some(ep => ep.tmdb_id === episodeId));
+    const entry = findEntry();
+    const episode = entry?.show.episodes.find(ep => ep.tmdb_id === episodeId);
+    if (!entry || entry.active_rewatch || !episode || episode.is_watched ||
+        !hasAiredAt(episode.air_date, episode.air_datetime, entry.show.airs_time, entry.show.airs_timezone)) return;
+    const label = `S${pad(episode.season_number)}E${pad(episode.episode_number)}`;
+    catchup.checkEpisode(entry.show.tmdb_id, episodeId, entry.show.title, label);
+    await toggleWatchState(episodeId);
+    const marked = findEntry()?.show.episodes.find(ep => ep.tmdb_id === episodeId);
+    if (!marked?.is_watched) return;
+    offerUndo(`${entry.show.title} · ${label} watched`, () => {
+      if (findEntry()?.show.episodes.includes(marked)) void bulkToggleWatchState([episodeId], false);
+    });
+  }, [bulkToggleWatchState, catchup, offerUndo, toggleWatchState]);
+
   const renderRow = useCallback(
     ({ item }: { item: ShowEpisodeRow }): React.ReactElement => {
       if (!item.episode) {
@@ -878,6 +706,8 @@ export default function ShowsScreen() {
           episodeId={episode.tmdb_id}
           airDate={item.displayAirDate}
           isWatched={episode.is_watched}
+          reel={item.reel}
+          reelIndex={item.reelIndex}
           isAired={item.isAired}
           // Direct stable reference, not an inline wrapper — an inline
           // arrow here would be a fresh function every renderRow call,
@@ -885,17 +715,18 @@ export default function ShowsScreen() {
           // stability. handleCheckPress now takes only episodeId (see its
           // definition above) specifically so it can be passed straight
           // through like this.
+          onSwipeWatched={item.rewatching ? undefined : swipeEpisode}
           onCheckPress={handleCheckPress}
         />
       );
     },
-    [handleCheckPress, filter]
+    [handleCheckPress, filter, swipeEpisode]
   );
 
   // First-load ease-in (list layouts only): rows rise in a quick wave the
   // first time each list has data, never on scroll/recycle/refresh.
   const rowsIntro = useIntroWindow(rows.length > 0);
-  const upcomingIntro = useIntroWindow(activeTab === 'upcoming' && visibleUpcomingEntries.length > 0);
+  const upcomingIntro = useIntroWindow(activeTab === 'upcoming' && upcomingData.length > 0);
   const historyIntro = useIntroWindow(filter === 'HISTORY' && historyRows.length > 0);
   const renderRowEased = useCallback(
     (args: { item: ShowEpisodeRow; index: number }) => (
@@ -906,7 +737,6 @@ export default function ShowsScreen() {
 
   const renderGridRow = useCallback(
     ({ item }: { item: ShowEpisodeRow }): React.ReactElement => {
-      const badge = gridBadgeForRow(item);
       if (!item.episode) {
         return (
           <ShowPosterCard
@@ -914,8 +744,8 @@ export default function ShowsScreen() {
             showId={item.showId}
             title={item.showTitle}
             posterPath={item.posterPath}
-            overlayBadge={badge.label}
-            subtitle="Tap to retry"
+            label="No data"
+            note="Tap to retry"
           />
         );
       }
@@ -926,9 +756,10 @@ export default function ShowsScreen() {
           showId={item.showId}
           title={item.showTitle}
           posterPath={item.posterPath}
-          overlayBadge={badge.label}
-          overlayBadgeHighlighted={badge.highlighted}
+          label={`S${pad(episode.season_number)} E${pad(episode.episode_number)}`}
+          {...gridNote(item)}
           subtitle={episode.title}
+          progressPercentage={item.progress}
           checkmark={{
             isWatched: episode.is_watched,
             disabled: !item.isAired && !episode.is_watched,
@@ -949,102 +780,44 @@ export default function ShowsScreen() {
     [handleGridCheckPress, filter]
   );
 
-  const renderUpcomingEntry = useCallback(
-    ({ item: entry }: { item: UpcomingListEntry }): React.ReactElement =>
-      entry.type === 'header' ? (
-        <UpcomingSectionHeader
-          label={entry.label}
-          count={entry.count}
-          collapsible={entry.collapsible}
-          collapsed={!expandedPastLabels.includes(entry.label)}
-          onToggleCollapse={entry.collapsible ? () => togglePastSection(entry.label) : undefined}
-        />
-      ) : entry.type === 'group' ? (
-        <UpcomingGroupCard
-          groupKey={entry.key}
-          items={entry.items}
-          now={now}
-          expanded={expandedGroups.includes(entry.key)}
-          onToggle={toggleUpcomingGroup}
-          onMarkWatched={handleUpcomingMarkWatched}
-          onMarkAllWatched={handleUpcomingMarkAll}
-        />
-      ) : (
-        <UpcomingRow item={entry.data} now={now} onMarkWatched={handleUpcomingMarkWatched} />
-      ),
-    [now, handleUpcomingMarkWatched, handleUpcomingMarkAll, expandedPastLabels, togglePastSection, expandedGroups, toggleUpcomingGroup]
-  );
-  const renderUpcomingEased = useCallback(
-    (args: { item: UpcomingListEntry; index: number }) => (
-      <EaseIn index={args.index} active={upcomingIntro}>{renderUpcomingEntry(args)}</EaseIn>
-    ),
-    [renderUpcomingEntry, upcomingIntro]
-  );
-
-  const renderUpcomingGridEntry = useCallback(
-    ({ item: entry }: { item: UpcomingListEntry }): React.ReactElement => {
-      if (entry.type === 'header')
-        return (
-          <UpcomingSectionHeader
-            label={entry.label}
-            count={entry.count}
-            collapsible={entry.collapsible}
-            collapsed={!expandedPastLabels.includes(entry.label)}
-            onToggleCollapse={entry.collapsible ? () => togglePastSection(entry.label) : undefined}
-          />
-        );
-      // Grid: one poster for the whole drop; tapping opens the show, where
-      // the season screen already lists and bulk-marks these episodes.
-      const item = entry.type === 'group' ? entry.items[0] : entry.data;
-      const displayDateIso = resolveDisplayDateIso(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
-      const isOverdue = displayDateIso < todayLocalIso(now);
-      const isAired = hasAiredAt(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone, now);
-      const target = resolveAirInstant(item.airDate, item.airDateTime, item.airsTime, item.airsTimezone);
-      const { formatted, isImminent, dayOfWeek } = formatCountdown(target, now);
-      if (entry.type === 'group')
-        return (
-          <ShowPosterCard
-            showId={item.tmdbShowId}
-            title={item.showTitle}
-            posterPath={item.posterPath}
-            overlayBadge={`${entry.items.length} EPISODES`}
-            overlayBadgeHighlighted
-            subtitle={formatEpisodeRange(entry.items)}
-          />
-        );
-      return (
-        <ShowPosterCard
-          showId={item.tmdbShowId}
-          title={item.showTitle}
-          posterPath={item.posterPath}
-          overlayBadge={isOverdue ? formatDaysAgo(displayDateIso, now) : `${formatted} (${dayOfWeek})`}
-          overlayBadgeHighlighted={isImminent}
-          subtitle={`S${pad(item.seasonNumber)}E${pad(item.episodeNumber)} · ${item.episodeTitle}`}
-          checkmark={
-            isAired && item.episodeId != null
-              ? { isWatched: false, itemId: item.episodeId, onPress: () => handleUpcomingMarkWatched(item) }
-              : undefined
-          }
-        />
-      );
+  const renderUpcoming = useCallback(
+    ({ item: row, index }: { item: UpcomingRowEntry | UpcomingGridEntry; index: number }): React.ReactElement => {
+      const shared = { now, live: upcomingLive, onMarkWatched: handleUpcomingMarkWatched };
+      switch (row.type) {
+        case 'past':
+          return <PastPills sections={row.sections} onToggle={togglePastSection} />;
+        case 'day':
+          return layout === 'grid'
+            ? <DayHeading title={row.title} date={row.date} hot={row.hot} shows={row.shows} />
+            : <DayPill title={row.title} date={row.date} hot={row.hot} />;
+        case 'cells':
+          return <GridCells look={row.look} cells={row.cells} {...shared} />;
+        case 'group':
+          return (
+            <EaseIn index={index} active={upcomingIntro}>
+              <UpcomingGroupCard
+                groupKey={row.key}
+                items={row.items}
+                past={row.past}
+                next={row.next}
+                expanded={expandedGroups.includes(row.key)}
+                onToggle={toggleUpcomingGroup}
+                onMarkAllWatched={handleUpcomingMarkAll}
+                {...shared}
+              />
+            </EaseIn>
+          );
+        case 'item':
+          return (
+            <EaseIn index={index} active={upcomingIntro}>
+              <UpcomingRow item={row.data} past={row.past} next={row.next} {...shared} />
+            </EaseIn>
+          );
+      }
     },
-    [now, handleUpcomingMarkWatched, expandedPastLabels, togglePastSection]
+    [now, upcomingLive, layout, upcomingIntro, handleUpcomingMarkWatched, handleUpcomingMarkAll, togglePastSection, expandedGroups, toggleUpcomingGroup]
   );
-
-  const upcomingItemType = useCallback(
-    (entry: UpcomingListEntry) => entry.type,
-    []
-  );
-
-  const upcomingOverrideLayout = useCallback(
-    (layout: { span?: number }, entry: UpcomingListEntry, _index: number, maxColumns: number) => {
-      // Section headers always span the full row width, even in the
-      // 2-column grid view — otherwise a header would sit awkwardly next
-      // to a poster card instead of separating the day's items cleanly.
-      if (entry.type === 'header') layout.span = maxColumns;
-    },
-    []
-  );
+  const upcomingItemType = useCallback((row: UpcomingRowEntry | UpcomingGridEntry) => (row.type === 'cells' ? row.look : row.type), []);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
@@ -1084,9 +857,10 @@ export default function ShowsScreen() {
       {/* ── Top-level Tabs: Watch List / Upcoming ── */}
       <View style={styles.topTabsWrapper}>
         <SegmentedControl
+          large
           segments={[
-            { value: 'watchlist', label: 'WATCH LIST' },
-            { value: 'upcoming', label: 'UPCOMING' },
+            { value: 'watchlist', label: 'Watch list' },
+            { value: 'upcoming', label: 'Upcoming' },
           ]}
           selectedValue={activeTab}
           onValueChange={setActiveTab}
@@ -1095,27 +869,13 @@ export default function ShowsScreen() {
 
       {activeTab === 'watchlist' ? (
         <>
-          {/* ── Filter Pills ── */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.pillsContainer}
-            style={styles.pillsScroll}
-          >
-            {FILTERS.map((f) => (
-              <FilterPill
-                key={f.key}
-                label={f.label}
-                active={filter === f.key}
-                onPress={() => setFilter(f.key)}
-              />
-            ))}
-          </ScrollView>
-
-          {/* ── Layout toggle: right-aligned below the pills ── */}
-          <View style={styles.layoutToggleRow}>
-            <LayoutToggle scope="shows" />
-          </View>
+          {/* ── Sections, with list/grid at the end (History has one layout) ── */}
+          <IconTabs
+            items={FILTERS}
+            value={filter}
+            onChange={setFilter}
+            end={filter !== 'HISTORY' && <ViewToggle scope="shows" box={styles.layoutBtn} />}
+          />
 
           {/* ── List ── */}
           {filter === 'HISTORY' ? (
@@ -1155,7 +915,7 @@ export default function ShowsScreen() {
                />
              )
           ) : isLoadingWatchlist && rows.length === 0 ? (
-            <RowSkeleton />
+            <RowSkeleton card="reel" />
           ) : rows.length === 0 ? (
             <View style={styles.centered}>
               <GlassSurface radius={20} style={styles.emptyCard}>
@@ -1203,99 +963,20 @@ export default function ShowsScreen() {
         </>
       ) : (
         <View style={styles.upcomingContainer}>
-          {/* ── View toggle: List / Grid / Calendar ──
-              Deliberately NOT another full-width SegmentedControl — stacked
-              directly under the WATCH LIST/UPCOMING bar, a second identical
-              full-width pill read as "4 stacked bars." This is a compact,
-              icon-only, right-aligned utility control instead — visually a
-              tier below the primary tab switch, not a peer to it.
-              3-way, not a separate global-toggle-plus-2-way-control: List
-              and Grid both drive the same 'shows'-scoped layout the pills
-              row's toggle drives on WATCH LIST, so a duplicate toggle
-              stacked on top of this one would just be a second control for
-              the same state. Calendar is its own view, orthogonal to
-              list/grid. */}
-          <View
-            style={[
-              styles.viewToggleRow,
-              { backgroundColor: c.glassFill, borderColor: c.hairline },
-            ]}
-          >
-            <PressableScale
-              onPress={() => {
-                setUpcomingView('list');
-                if (layout !== 'list') setLayoutForScope('shows', 'list');
-              }}
-              style={[
-                styles.viewToggleBtn,
-                upcomingView === 'list' &&
-                  layout === 'list' && { backgroundColor: c.accentFill },
-              ]}
-              // Asymmetric, not a flat 8 — these three sit in a row with only
-              // a 4pt gap between them (viewToggleRow), so an 8pt hitSlop on
-              // every side would make adjacent buttons' hit regions overlap
-              // (mis-tap risk the checklist itself warns about). Vertical has
-              // no neighbor, so it gets the full 8pt; horizontal stays at 2pt
-              // so the two 2pt slops from neighboring buttons meet exactly at
-              // the 4pt gap's midpoint, never overlapping.
-              hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
-              accessibilityRole="button"
-              accessibilityLabel="List view"
-              accessibilityState={{ selected: upcomingView === 'list' && layout === 'list' }}
-            >
-              <ListIcon
-                color={
-                  upcomingView === 'list' && layout === 'list' ? c.onAccent : c.textSecondary
-                }
-                size={16}
-                strokeWidth={2.25}
-              />
-            </PressableScale>
-            <PressableScale
-              onPress={() => {
-                setUpcomingView('list');
-                if (layout !== 'grid') setLayoutForScope('shows', 'grid');
-              }}
-              style={[
-                styles.viewToggleBtn,
-                upcomingView === 'list' &&
-                  layout === 'grid' && { backgroundColor: c.accentFill },
-              ]}
-              hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
-              accessibilityRole="button"
-              accessibilityLabel="Grid view"
-              accessibilityState={{ selected: upcomingView === 'list' && layout === 'grid' }}
-            >
-              <LayoutGrid
-                color={
-                  upcomingView === 'list' && layout === 'grid' ? c.onAccent : c.textSecondary
-                }
-                size={16}
-                strokeWidth={2.25}
-              />
-            </PressableScale>
-            <PressableScale
-              onPress={() => setUpcomingView('calendar')}
-              style={[
-                styles.viewToggleBtn,
-                upcomingView === 'calendar' && { backgroundColor: c.accentFill },
-              ]}
-              hitSlop={{ top: 8, bottom: 8, left: 2, right: 8 }}
-              accessibilityRole="button"
-              accessibilityLabel="Calendar view"
-              accessibilityState={{ selected: upcomingView === 'calendar' }}
-            >
-              <CalendarDays
-                color={upcomingView === 'calendar' ? c.onAccent : c.textSecondary}
-                size={16}
-                strokeWidth={2.25}
-              />
-            </PressableScale>
-          </View>
+          {/* ── View: List / Grid / Calendar. List and Grid share the 'shows'
+              layout with WATCH LIST; Calendar is its own view. ── */}
+          <IconTabs
+            items={UPCOMING_VIEWS}
+            value={upcomingView === 'calendar' ? 'calendar' : layout}
+            onChange={(view) => {
+              setUpcomingView(view === 'calendar' ? 'calendar' : 'list');
+              if (view !== 'calendar' && view !== layout) setLayoutForScope('shows', view);
+            }}
+          />
 
           {isLoadingWatchlist && upcomingItems.length === 0 ? (
             <RowSkeleton />
-          ) : upcomingItems.length === 0 ? (
+          ) : upcomingItems.length === 0 && (upcomingView === 'list' || upcomingShows.length === 0) ? (
             <View style={styles.centered}>
               <GlassSurface radius={20} style={styles.emptyCard}>
                 <CalendarDays color={c.textTertiary} size={48} strokeWidth={1.5} />
@@ -1308,13 +989,10 @@ export default function ShowsScreen() {
           ) : upcomingView === 'list' ? (
             <FlashList
               ref={upcomingListRef}
-              data={visibleUpcomingEntries}
-              keyExtractor={(entry) => entry.key}
-              renderItem={layout === 'grid' ? renderUpcomingGridEntry : renderUpcomingEased}
+              data={upcomingData}
+              keyExtractor={(row) => row.key}
+              renderItem={renderUpcoming}
               getItemType={upcomingItemType}
-              overrideItemLayout={layout === 'grid' ? upcomingOverrideLayout : undefined}
-              numColumns={layout === 'grid' ? 3 : 1}
-              extraData={[layout, expandedPastLabels, expandedGroups]}
               contentContainerStyle={styles.listContent}
               refreshControl={
                 <RefreshControl
@@ -1337,7 +1015,13 @@ export default function ShowsScreen() {
                 />
               }
             >
-              <CalendarGrid items={upcomingItems} />
+              <CalendarGrid
+                entries={upcomingShows}
+                upcoming={upcomingItems}
+                now={now}
+                onMarkWatched={handleUpcomingMarkWatched}
+                offline={watchlistReadFailed ? { savedAt: watchlistSyncedAt } : undefined}
+              />
             </ScrollView>
           )}
         </View>
@@ -1355,6 +1039,7 @@ export default function ShowsScreen() {
         onNeverForThisShow={catchup.neverForShow}
       />
 
+      {undoBar}
       <Snackbar
         visible={catchup.undoVisible}
         message={`Marked ${catchup.undoCount} episode${catchup.undoCount !== 1 ? 's' : ''} watched`}
@@ -1417,38 +1102,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     marginBottom: 12,
   },
-  viewToggleRow: {
-    flexDirection: 'row',
-    alignSelf: 'flex-end',
-    gap: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    padding: 3,
-    marginHorizontal: 20,
-    marginBottom: 12,
-  },
-  viewToggleBtn: {
-    width: 32,
-    height: 28,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   upcomingContainer: {
     flex: 1,
   },
-  layoutToggleRow: {
-    alignItems: 'flex-end',
-    paddingHorizontal: 16,
-    marginBottom: 12,
-  },
-  pillsScroll: { flexGrow: 0 },
-  pillsContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 8,
-    flexDirection: 'row',
-  },
+  layoutBtn: { height: 36, borderRadius: 11 },
   listContent: {
     paddingHorizontal: 14,
     paddingBottom: 120, // space for floating tab bar
@@ -1480,65 +1137,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
   },
-  upcomingSectionHeaderRow: {
-    alignItems: 'center',
-    marginTop: 6,
-    marginBottom: 10,
-  },
-  upcomingSectionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  upcomingSectionPillText: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  upcomingSectionChevron: {
-    marginLeft: 6,
-  },
-  upcomingRow: {
-    flexDirection: 'row',
-    gap: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
-    padding: 10,
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  upcomingPoster: { width: 54, height: 80, borderRadius: 10 },
-  upcomingTextCol: { flex: 1, gap: 4 },
-  upcomingShowTitle: { fontSize: 15, fontWeight: '700' },
-  upcomingEpLabel: { fontSize: 12 },
-  upcomingCountdown: {
-    fontSize: 15,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    marginTop: 2,
-  },
-  upcomingCheckBtn: {
-    padding: 2,
-  },
-  upcomingCheckCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2,
-  },
   zombieRow: {
     flexDirection: 'row',
     gap: 12,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 16,
-    padding: 10,
+    padding: 8,
+    paddingRight: 24,
     alignItems: 'center',
     marginBottom: 8,
   },
-  zombiePoster: { width: 54, height: 80, borderRadius: 10, opacity: 0.6 },
+  zombiePoster: { width: 56, height: 84, borderRadius: 10, opacity: 0.6 },
   zombieTextCol: { flex: 1, gap: 3 },
   zombieShowTitle: { fontSize: 15, fontWeight: '700', letterSpacing: -0.2 },
   zombieSubtitle: { fontSize: 12, fontStyle: 'italic' },

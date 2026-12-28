@@ -4,6 +4,7 @@
 // number, and a trend chip verdict on hours watched vs. last month.
 
 import { useFocusEffect } from '@react-navigation/native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
   Activity,
@@ -25,6 +26,7 @@ import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AmbientGlow from '../components/AmbientGlow';
+import BarRow, { type Bar } from '../components/BarRow';
 import CompletionRateCard from '../components/CompletionRateCard';
 import ErrorState from '../components/ErrorState';
 import GenreChart from '../components/GenreChart';
@@ -32,6 +34,7 @@ import GlassSurface from '../components/GlassSurface';
 import HorizontalMediaList, { type MediaItem } from '../components/HorizontalMediaList';
 import { languageDisplayName } from '../components/LanguageFilterModal';
 import MonthlyBarStrip from '../components/MonthlyBarStrip';
+import MonthlySummaryCard from '../components/MonthlySummaryCard';
 import PressableScale from '../components/PressableScale';
 import { SegmentedControl } from '../components/SegmentedControl';
 import StatsCard from '../components/StatsCard';
@@ -40,11 +43,12 @@ import TrendChip from '../components/TrendChip';
 import WatchHeatmap from '../components/WatchHeatmap';
 import WatchStreakCard from '../components/WatchStreakCard';
 import { hoursTrend as getHoursTrend } from '../lib/hoursTrend';
+import { formatRuntime } from '../lib/libraryShelves';
 import { staggerEntering, usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
 import { monoLabelStyle } from '../lib/typography';
 import { useScreenActive } from '../lib/useScreenActive';
-import { useWatchStore } from '../store/watchStore';
+import { useWatchStore, type PeriodStat } from '../store/watchStore';
 import HaloGlow from '../components/HaloGlow';
 
 function NavRow({ label, onPress }: { label: string; onPress: () => void }) {
@@ -60,8 +64,51 @@ function NavRow({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
+const PERIODS = [
+  { value: 'daily', label: 'Day' },
+  { value: 'weekly', label: 'Week' },
+  { value: 'monthly', label: 'Month' },
+  { value: 'yearly', label: 'Year' },
+] as const;
+type Period = typeof PERIODS[number]['value'];
+
+/** "Dec 04", "Week 49", "Dec 2026" and "2026" as short names below the bars. */
+function periodBars(stats: PeriodStat[], period: Period): Bar[] {
+  return stats.map(({ period: key, label, episodes_watched: value }, index) => ({
+    key, value,
+    said: `${label}: ${value} ${value === 1 ? 'episode' : 'episodes'}`,
+    label: period === 'monthly' ? label[0] : period === 'yearly' ? label
+      : period === 'weekly' ? label.replace('Week ', '')
+        : (stats.length - 1 - index) % 7 === 0 ? String(Number(label.slice(-2))) : '',
+  }));
+}
+
+/** Episodes watched by day, week, month or year; a tapped bar is named above. */
+function EpisodesChart({ statistics }: { statistics: Record<Period, PeriodStat[]> }) {
+  const { theme: { colors: c } } = useAppTheme();
+  const [period, setPeriod] = useState<Period>('monthly');
+  const [picked, setPicked] = useState<string | null>(null);
+  const bars = periodBars(statistics[period], period);
+  const lit = bars.find((bar) => bar.key === picked) ?? bars[bars.length - 1];
+  return (
+    <GlassSurface radius={16} style={styles.chartCard}>
+      <Text style={[styles.chartTitle, { color: c.textPrimary }]}>Episodes watched</Text>
+      <SegmentedControl segments={[...PERIODS]} selectedValue={period} onValueChange={(next) => { setPeriod(next); setPicked(null); }} />
+      {lit ? (
+        <>
+          <Text accessibilityLiveRegion="polite" style={[styles.chartRead, { color: c.textSecondary }]}>{lit.said}</Text>
+          <BarRow bars={bars} selected={lit.key} onSelect={setPicked} />
+        </>
+      ) : <Text style={[styles.chartRead, { color: c.textSecondary }]}>No data yet</Text>}
+    </GlassSurface>
+  );
+}
+
 export default function AnalyticsScreen() {
   const router = useRouter();
+  const today = new Date();
+  const year = today.getFullYear();
+  const currentMonth = today.getMonth() + 1;
   const { theme } = useAppTheme();
   const c = theme.colors;
   const reduceMotion = usePrefersReducedMotion();
@@ -72,9 +119,11 @@ export default function AnalyticsScreen() {
   const fetchStreak = useWatchStore((s) => s.fetchStreak);
   const fetchCompletion = useWatchStore((s) => s.fetchCompletion);
   const fetchMonthlyRecap = useWatchStore((s) => s.fetchMonthlyRecap);
+  const fetchStatistics = useWatchStore((s) => s.fetchStatistics);
   const analyticsDirtyAt = useWatchStore((s) => s.analyticsDirtyAt);
 
   const dashboard = useWatchStore((s) => s.dashboard);
+  const statistics = useWatchStore((s) => s.statistics);
   const genres = useWatchStore((s) => s.genres);
   const heatmap = useWatchStore((s) => s.heatmap);
   const streak = useWatchStore((s) => s.streak);
@@ -84,10 +133,10 @@ export default function AnalyticsScreen() {
   const analyticsError = useWatchStore((s) => s.analyticsError);
 
   // Movies segment (Phase 74/Group H) — deliberately its own lazy fetch,
-  // not part of the useFocusEffect batch below (already 6 unconditional
+  // not part of the useFocusEffect batch below (already 7 unconditional
   // requests on a 4-thread Render box). Fires once, the first time the
   // user switches to the Movies segment.
-  const [segment, setSegment] = useState<'shows' | 'movies'>('shows');
+  const [segment, setSegment] = useState<'all' | 'shows' | 'movies'>('all');
   const movieAnalytics = useWatchStore((s) => s.movieAnalytics);
   const isLoadingMovieAnalytics = useWatchStore((s) => s.isLoadingMovieAnalytics);
   const fetchMovieAnalytics = useWatchStore((s) => s.fetchMovieAnalytics);
@@ -136,6 +185,16 @@ export default function AnalyticsScreen() {
   const STALE_AFTER_MS = 60_000;
   const MIN_REFETCH_MS = 2_000;
 
+  const loadAll = useCallback(() => {
+    fetchDashboard();
+    fetchStatistics();
+    fetchGenres();
+    fetchHeatmap();
+    fetchStreak();
+    fetchCompletion();
+    fetchMonthlyRecap();
+  }, [fetchDashboard, fetchStatistics, fetchGenres, fetchHeatmap, fetchStreak, fetchCompletion, fetchMonthlyRecap]);
+
   useFocusEffect(
     useCallback(() => {
       const now = Date.now();
@@ -148,20 +207,8 @@ export default function AnalyticsScreen() {
 
       lastFetchedAtRef.current = now;
       lastSeenDirtyAtRef.current = dirtyAt;
-      fetchDashboard();
-      fetchGenres();
-      fetchHeatmap();
-      fetchStreak();
-      fetchCompletion();
-      fetchMonthlyRecap();
-    }, [
-      fetchDashboard,
-      fetchGenres,
-      fetchHeatmap,
-      fetchStreak,
-      fetchCompletion,
-      fetchMonthlyRecap,
-    ])
+      loadAll();
+    }, [loadAll])
   );
 
   const seriesMinutes = dashboard?.series_minutes_watched ?? dashboard?.total_minutes_watched ?? 0;
@@ -176,6 +223,55 @@ export default function AnalyticsScreen() {
     { label: 'Streak', value: `${dashboard?.current_streak ?? 0}d`, Icon: Flame },
     { label: 'Best Streak', value: `${dashboard?.longest_streak ?? 0}d`, Icon: Activity },
   ];
+
+  // Quick stats — sequenced entrance, not a dump
+  const quickRows = (
+    <>
+      <View style={styles.statsRow}>
+        {quickStats.map((stat, index) => (
+          <Animated.View
+            key={stat.label}
+            entering={reduceMotion ? undefined : staggerEntering(index)}
+            style={styles.statCard}
+          >
+            <StatsCard label={stat.label} value={stat.value} Icon={stat.Icon} />
+          </Animated.View>
+        ))}
+      </View>
+
+      {completion && <View style={styles.statsRow}>
+        <StatsCard label="Eps left" value={Math.max(0, completion.episodes_aired - completion.episodes_watched)} Icon={Clapperboard} />
+        <StatsCard label="Caught up" value={completion.shows_completed} Icon={Trophy} />
+        <StatsCard label="Eps a day" value={dashboard?.series_daily_pace ?? '—'} Icon={Activity} />
+      </View>}
+      {completion && <Text style={{ color: c.textTertiary, fontSize: 11 }}>Daily pace uses first-watch episodes from the last 30 days.</Text>}
+    </>
+  );
+  const streakAndRings = (
+    <>
+      {streak && (
+        <WatchStreakCard
+          currentStreak={streak.current_streak}
+          longestStreak={streak.longest_streak}
+          totalDays={streak.total_streak_days}
+          recentActivity={streak.recent_activity}
+        />
+      )}
+
+      {/* Completion rings */}
+      {completion && (
+        <CompletionRateCard
+          episodePct={completion.episode_completion_pct}
+          seasonPct={completion.season_completion_pct}
+          showPct={completion.show_completion_pct}
+          moviePct={completion.movie_completion_pct}
+        />
+      )}
+    </>
+  );
+  // Series and movies together, as Profile counts them.
+  const totalMinutes = dashboard?.total_minutes_watched ?? (statistics?.watch_time.total_hours ?? 0) * 60;
+  const recap = monthlyRecap.filter((month) => month.episodes_watched > 0);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
@@ -203,11 +299,12 @@ export default function AnalyticsScreen() {
         <View style={styles.segmentWrap}>
           <SegmentedControl
             segments={[
+              { value: 'all', label: 'All' },
               { value: 'shows', label: 'Shows' },
               { value: 'movies', label: 'Movies' },
             ]}
             selectedValue={segment}
-            onValueChange={(v) => setSegment(v as 'shows' | 'movies')}
+            onValueChange={(v) => setSegment(v)}
           />
         </View>
 
@@ -220,6 +317,8 @@ export default function AnalyticsScreen() {
             <ErrorState message={analyticsError} onRetry={fetchMovieAnalytics} />
           ) : movieAnalytics ? (
             <>
+              <MonthlyBarStrip key={year} data={movieAnalytics.by_month} year={year} initialMonth={currentMonth} />
+
               <TimeWatchedCard
                 days={Math.floor(movieAnalytics.total_runtime_minutes / 1440)}
                 hours={Math.floor((movieAnalytics.total_runtime_minutes % 1440) / 60)}
@@ -229,13 +328,12 @@ export default function AnalyticsScreen() {
               <View style={styles.statsRow}>
                 <StatsCard label="Watched" value={movieAnalytics.movies_watched} Icon={Clapperboard} />
                 <StatsCard label="Tracked" value={movieAnalytics.movies_tracked} Icon={Clapperboard} />
-                <StatsCard label="This Year" value={movieAnalytics.watched_this_year} Icon={Clapperboard} />
               </View>
 
               <View style={styles.statsRow}>
                 <StatsCard label="Left to watch" value={Math.max(0, movieAnalytics.movies_tracked - movieAnalytics.movies_watched)} Icon={Clapperboard} />
                 <StatsCard label="Average length" value={movieAnalytics.average_runtime_minutes > 0 ? `${Math.round(movieAnalytics.average_runtime_minutes)}m` : '—'} Icon={Activity} />
-                <StatsCard label="This month" value={movieAnalytics.by_month.find((month) => month.month === new Date().getMonth() + 1)?.count ?? 0} Icon={Clapperboard} />
+                <StatsCard label="This month" value={movieAnalytics.by_month.find((month) => month.month === currentMonth)?.count ?? 0} Icon={Clapperboard} />
               </View>
               {!!movieAnalytics.rewatch_count && <Text style={{ color: c.textSecondary, fontSize: 12 }}>Includes {movieAnalytics.rewatch_count} rewatches · {Math.round((movieAnalytics.rewatch_minutes ?? 0) / 60 * 10) / 10}h revisiting favourites</Text>}
 
@@ -282,8 +380,6 @@ export default function AnalyticsScreen() {
                 />
               )}
 
-              <MonthlyBarStrip data={movieAnalytics.by_month} />
-
               {movieAnalytics.rated_count > 0 && (
                 <GenreChart
                   title="Ratings"
@@ -312,7 +408,7 @@ export default function AnalyticsScreen() {
 
               {movieAnalytics.this_year_movies.length > 0 && (
                 <HorizontalMediaList
-                  title={`Watched in ${new Date().getFullYear()}`}
+                  title={`Watched in ${year}`}
                   items={movieAnalytics.this_year_movies.map(
                     (m): MediaItem => ({
                       tmdb_id: m.tmdb_id,
@@ -346,18 +442,59 @@ export default function AnalyticsScreen() {
             dashboard with no indication anything went wrong. Same silent-
             failure class fixed on achievements.tsx/statistics.tsx; show a
             real retry card instead of a fabricated "0 episodes, 0 shows". */
-        analyticsError && !dashboard && !isLoading ? (
+        analyticsError && !dashboard && !statistics && !isLoading ? (
           <ErrorState
             message={analyticsError}
-            onRetry={() => {
-              fetchDashboard();
-              fetchGenres();
-              fetchHeatmap();
-              fetchStreak();
-              fetchCompletion();
-              fetchMonthlyRecap();
-            }}
+            onRetry={loadAll}
           />
+        ) : segment === 'all' ? (
+          <>
+            <GlassSurface radius={20} level={2} style={[styles.heroCard, { borderColor: c.accentDim }]}>
+              <AmbientGlow size={260} />
+              <Text style={[styles.heroValue, { color: c.accentInk }]} numberOfLines={1} adjustsFontSizeToFit>
+                {Math.floor(totalMinutes / 60)}h
+              </Text>
+              <Text style={[styles.heroUnit, { color: c.textSecondary }]}>watched in total</Text>
+              {statistics && (
+                <>
+                  <View style={[styles.heroDivider, { backgroundColor: c.hairline }]} />
+                  <View style={styles.heroThirds}>
+                    {([
+                      [formatRuntime(Math.round(statistics.watch_time.avg_minutes_per_day)) || '0m', 'a day'],
+                      [formatRuntime(Math.round(statistics.watch_time.avg_minutes_per_week)) || '0m', 'a week'],
+                      [statistics.most_watched_day ?? '—', 'busiest day'],
+                    ] as const).map(([value, label]) => (
+                      <View key={label} style={styles.heroThird}>
+                        <Text style={[styles.heroThirdValue, { color: c.textPrimary }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+                        <Text style={[styles.heroThirdLabel, { color: c.textSecondary }]} numberOfLines={1}>{label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </>
+              )}
+            </GlassSurface>
+
+            {quickRows}
+            {statistics && <EpisodesChart statistics={statistics} />}
+
+            {statistics && statistics.top_shows.length > 0 && (
+              <GlassSurface radius={16} style={styles.chartCard}>
+                <Text style={[styles.chartTitle, { color: c.textPrimary }]}>Top shows</Text>
+                {statistics.top_shows.map((show, index) => (
+                  <PressableScale key={show.tmdb_id} onPress={() => router.push(`/show/${show.tmdb_id}`)} style={styles.topRow}>
+                    <Text style={[styles.topRank, { color: c.accentInk }]}>{index + 1}</Text>
+                    <Image source={show.poster_path ? { uri: `https://image.tmdb.org/t/p/w92${show.poster_path}` } : undefined}
+                      style={[styles.topPoster, { backgroundColor: c.bgElevated }]} contentFit="cover" cachePolicy="memory-disk" />
+                    <Text style={[styles.topTitle, { color: c.textPrimary }]} numberOfLines={2}>{show.title}</Text>
+                    <Text style={[styles.topCount, { color: c.textSecondary }]}>{show.episodes_watched} eps</Text>
+                  </PressableScale>
+                ))}
+              </GlassSurface>
+            )}
+
+            {streakAndRings}
+            {heatmap.length > 0 && <WatchHeatmap data={heatmap} />}
+          </>
         ) : (
           <>
             {/* Hero stat */}
@@ -394,57 +531,20 @@ export default function AnalyticsScreen() {
               minutes={seriesMinutes % 60}
             />
 
-            {/* Quick stats row — sequenced entrance, not a dump */}
-            <View style={styles.statsRow}>
-              {quickStats.map((stat, index) => (
-                <Animated.View
-                  key={stat.label}
-                  entering={reduceMotion ? undefined : staggerEntering(index)}
-                  style={styles.statCard}
-                >
-                  <StatsCard label={stat.label} value={stat.value} Icon={stat.Icon} />
-                </Animated.View>
-              ))}
-            </View>
-
-            {completion && <View style={styles.statsRow}>
-              <StatsCard label="Episodes left" value={Math.max(0, completion.episodes_aired - completion.episodes_watched)} Icon={Clapperboard} />
-              <StatsCard label="Shows caught up" value={completion.shows_completed} Icon={Trophy} />
-              <StatsCard label="Episodes / day" value={dashboard?.series_daily_pace ?? '—'} Icon={Activity} />
-            </View>}
-            {completion && <Text style={{ color: c.textTertiary, fontSize: 11 }}>Daily pace uses first-watch episodes from the last 30 days.</Text>}
-
-            {/* Streak card */}
-            {streak && (
-              <WatchStreakCard
-                currentStreak={streak.current_streak}
-                longestStreak={streak.longest_streak}
-                totalDays={streak.total_streak_days}
-                recentActivity={streak.recent_activity}
-              />
-            )}
-
-            {/* Completion rings */}
-            {completion && (
-              <CompletionRateCard
-                episodePct={completion.episode_completion_pct}
-                seasonPct={completion.season_completion_pct}
-                showPct={completion.show_completion_pct}
-                moviePct={completion.movie_completion_pct}
-              />
-            )}
-
             {/* Genre chart */}
             {genres.length > 0 && <GenreChart data={genres} />}
 
-            {/* Heatmap */}
-            {heatmap.length > 0 && <WatchHeatmap data={heatmap} />}
+            {recap.length > 0 && (
+              <>
+                <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Month by month</Text>
+                {recap.map((item) => <MonthlySummaryCard key={item.month} item={item} />)}
+              </>
+            )}
           </>
         )}
 
         {/* Navigation rows */}
         <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>More Insights</Text>
-        <NavRow label="Detailed Statistics" onPress={() => router.push('/statistics')} />
         <NavRow label="Achievements & Badges" onPress={() => router.push('/achievements')} />
         <NavRow label="Year in Review" onPress={() => router.push('/year-review')} />
       </ScrollView>
@@ -572,6 +672,18 @@ const styles = StyleSheet.create({
   heroSubLabel: {
     fontSize: 10,
   },
+  heroThirds: { flexDirection: 'row', alignSelf: 'stretch' },
+  heroThird: { flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: 4 },
+  heroThirdValue: { fontSize: 18, fontWeight: '800' },
+  heroThirdLabel: { fontSize: 12, fontWeight: '600' },
+  chartCard: { padding: 16, gap: 10 },
+  chartTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
+  chartRead: { fontSize: 13, fontWeight: '600' },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
+  topRank: { width: 16, fontSize: 14, fontWeight: '800' },
+  topPoster: { width: 32, height: 48, borderRadius: 6 },
+  topTitle: { flex: 1, fontSize: 14, fontWeight: '700' },
+  topCount: { fontSize: 12, fontWeight: '600' },
   statsRow: {
     flexDirection: 'row',
     gap: 10,

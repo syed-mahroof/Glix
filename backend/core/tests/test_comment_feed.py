@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from core.models import CachedShow, Comment, Watchlist
+from core.models import CachedEpisode, CachedShow, Comment, Watchlist, WatchState
 
 User = get_user_model()
 
@@ -70,3 +70,31 @@ def test_comment_feed_empty_when_nothing_tracked(api_client, create_user):
     response = api_client.get(reverse("comment-feed"))
     assert response.status_code == 200
     assert response.data["results"] == []
+
+
+@pytest.mark.django_db
+def test_comment_feed_says_what_each_comment_is_about(api_client, create_user, django_assert_num_queries):
+    """The feed mixes shows, so each row names its show and episode. Episode
+    comments appear only once the viewer has watched that episode, and the
+    names cost no query per comment."""
+    user = create_user("viewer4")
+    show = CachedShow.objects.create(tmdb_id=8004, title="Silo", poster_path="/silo.jpg", status=CachedShow.Status.RETURNING)
+    seen, unseen = (
+        CachedEpisode.objects.create(tmdb_id=80040 + n, show=show, season_number=3, episode_number=n, title=f"E{n}")
+        for n in (6, 7)
+    )
+    Watchlist.objects.create(user=user, show=show)
+    WatchState.objects.create(user=user, episode=seen)
+    other = create_user("commenter4")
+    Comment.objects.create(user=other, show=show, body="About the show")
+    Comment.objects.create(user=other, episode=seen, body="About E06")
+    Comment.objects.create(user=other, episode=unseen, body="About E07")
+
+    api_client.force_authenticate(user=user)
+    with django_assert_num_queries(2):  # the page's count and its rows
+        rows = {row["body"]: row for row in api_client.get(reverse("comment-feed")).data["results"]}
+
+    about = {"show": 8004, "title": "Silo", "poster_path": "/silo.jpg"}
+    assert set(rows) == {"About the show", "About E06"}
+    assert rows["About the show"]["about"] == {**about, "season": None, "episode": None}
+    assert rows["About E06"]["about"] == {**about, "season": 3, "episode": 6}

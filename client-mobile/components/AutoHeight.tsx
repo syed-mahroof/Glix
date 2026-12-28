@@ -10,7 +10,7 @@ import React from 'react';
 import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
-import { isReduceMotionEnabled } from '../lib/motion';
+import { prefersStill } from '../lib/motion';
 
 const SPRING = { damping: 22, stiffness: 240, mass: 0.9 };
 
@@ -18,7 +18,7 @@ export default function AutoHeight({ children, style }: { children: React.ReactN
   const h = useSharedValue(-1);
   const onLayout = (e: LayoutChangeEvent) => {
     const next = e.nativeEvent.layout.height;
-    h.value = h.value < 0 || isReduceMotionEnabled() ? next : withSpring(next, SPRING);
+    h.value = h.value < 0 || prefersStill() ? next : withSpring(next, SPRING);
   };
   const animated = useAnimatedStyle(() => (h.value < 0 ? {} : { height: h.value }));
   return (

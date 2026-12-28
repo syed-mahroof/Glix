@@ -33,7 +33,7 @@ from core.cache_keys import (
     public_profile_cache_key,
 )
 from core.cache_utils import safe_cache_delete, safe_cache_get, safe_cache_set
-from core.models import Follow, MovieReview, MovieWatchState, ShowReview, Watchlist, WatchState
+from core.models import Follow, MovieReview, MovieWatchState, ShowReview, UserProfile, Watchlist, WatchState
 from core.pagination import StandardResultsPagination
 from core.social_serializers import FollowEdgeSerializer, PublicUserSerializer
 
@@ -55,6 +55,38 @@ def _visible_or_404(username: str, viewer):
     if not is_self and getattr(target.profile, "is_private", False):
         raise Http404
     return target, is_self
+
+
+class TasteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, username):
+        target, is_self = _visible_or_404(username, request.user)
+        if is_self or not target.is_active:
+            raise Http404
+        if not UserProfile.objects.filter(user=request.user, share_taste=True, is_private=False).exists():
+            return Response({"detail": "Enable taste comparison in Privacy."}, status=403)
+        if not target.profile.share_taste:
+            raise Http404
+
+        shared = agreed = 0
+        favourites = []
+        for model, field in ((ShowReview, "show"), (MovieReview, "movie")):
+            mine = dict(model.objects.filter(user=request.user).values_list(field, "rating"))
+            if not mine:
+                continue
+            theirs = model.objects.filter(user=target, **{f"{field}__in": mine}).values_list(
+                field, "rating", f"{field}__title", f"{field}__poster_path"
+            )
+            for pk, rating, title, poster in theirs:
+                shared += 1
+                if abs(mine[pk] - rating) <= 1:
+                    agreed += 1
+                if min(mine[pk], rating) >= 4:
+                    favourites.append({"kind": field, "tmdb_id": pk, "title": title, "poster_path": poster})
+        favourites.sort(key=lambda item: item["title"].casefold())
+        return Response({"shared": shared, "agreed": agreed, "favourites": favourites[:12]},
+                        headers={"Cache-Control": "private, no-store"})
 
 
 class UserSearchView(APIView):
@@ -157,10 +189,28 @@ def _paginate_edges(request, view, queryset, edge_side: str):
         )
     )
 
+    # One grouped query for the page. A private person's row says nothing about
+    # what they track.
+    shows_in_common = dict(
+        Watchlist.objects.filter(
+            user_id__in=user_ids,
+            user__profile__is_private=False,
+            show_id__in=Watchlist.objects.filter(user=request.user).values("show_id"),
+        )
+        .exclude(user=request.user)
+        .values_list("user_id")
+        .annotate(shared=Count("id"))
+    )
+
     serializer = FollowEdgeSerializer(
         page,
         many=True,
-        context={"edge_side": edge_side, "is_following_ids": is_following_ids, "viewer_id": request.user.id},
+        context={
+            "edge_side": edge_side,
+            "is_following_ids": is_following_ids,
+            "shows_in_common": shows_in_common,
+            "viewer_id": request.user.id,
+        },
     )
     return paginator.get_paginated_response(serializer.data)
 
@@ -297,6 +347,7 @@ class UserProfileDetailView(APIView):
             safe_cache_set(cache_key, blob, PUBLIC_PROFILE_CACHE_TTL_SECONDS)
 
         data = dict(blob)
+        data["appearance"] = target.profile.appearance
         data["is_self"] = is_self
         if is_self:
             data["is_following"] = False

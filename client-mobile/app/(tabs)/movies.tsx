@@ -1,6 +1,6 @@
 // client-mobile/app/(tabs)/movies.tsx
 // Glix V2 — Movies Hub
-// Dense FlashList of movie rows with horizontal pill filters,
+// Dense FlashList of movie rows under two main tabs,
 // animated checkmarks identical to Phase 2.5 ShowRow, and
 // deferred commits that survive cell recycling.
 
@@ -9,7 +9,6 @@ import { Film, ListChecks } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -17,14 +16,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import FilterPill from '../../components/FilterPill';
 import GlassSurface from '../../components/GlassSurface';
 import HaloGlow from '../../components/HaloGlow';
-import LayoutToggle from '../../components/LayoutToggle';
 import MoviePosterCard from '../../components/MoviePosterCard';
+import ViewToggle from '../../components/ViewToggle';
+import { useSwipeUndo } from '../../components/SwipeWatched';
 import MovieRow from '../../components/MovieRow';
 import PressableScale from '../../components/PressableScale';
 import RowSkeleton from '../../components/RowSkeleton';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { hasAired } from '../../lib/dateFormat';
 import { clearFlashListLayoutCacheOnChange } from '../../lib/flashListLayout';
 import { useAppTheme } from '../../lib/theme';
@@ -33,12 +33,11 @@ import { useLayoutFor } from '../../store/preferencesStore';
 
 // ─── Filter categories ────────────────────────────────────────────────────────
 
-type FilterKey = 'WATCH_NEXT' | 'WATCHED' | 'LAST_WATCHED';
+type FilterKey = 'WATCH_NEXT' | 'WATCHED';
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'WATCH_NEXT', label: 'WATCH NEXT' },
-  { key: 'WATCHED', label: 'WATCHED' },
-  { key: 'LAST_WATCHED', label: 'LAST WATCHED' },
+const FILTERS: { value: FilterKey; label: string }[] = [
+  { value: 'WATCH_NEXT', label: 'Watch next' },
+  { value: 'WATCHED', label: 'Watched' },
 ];
 
 function formatRuntime(minutes: number): string {
@@ -86,7 +85,7 @@ export default function MoviesScreen() {
   // Arriving from "Add to Watchlist" (movie detail) passes highlightFilter
   // so the newly added movie's bucket is on-screen immediately.
   useEffect(() => {
-    if (highlightFilter && FILTERS.some((f) => f.key === highlightFilter)) {
+    if (highlightFilter && FILTERS.some((f) => f.value === highlightFilter)) {
       setFilter(highlightFilter as FilterKey);
     }
   }, [highlightFilter]);
@@ -105,17 +104,14 @@ export default function MoviesScreen() {
   // We keep items in the list until onAnimationComplete fires to avoid jumps.
   const rows = useMemo<MovieWatchlistItem[]>(() => {
     if (filter === 'WATCH_NEXT') return movieWatchlist.watch_next;
-    if (filter === 'LAST_WATCHED') {
-      // Client-side re-sort of the already-loaded (and typically short —
-      // see MovieWatchlistView's own docstring) watched bucket, by actual
-      // watch time rather than the list's default -updated_at order. Cheap
-      // enough in a useMemo that it isn't worth a new backend query param
-      // on a shared, already-cached endpoint (see cache_keys.py).
-      return [...movieWatchlist.watched].sort(
-        (a, b) => new Date(b.watched_at ?? 0).getTime() - new Date(a.watched_at ?? 0).getTime()
-      );
-    }
-    return movieWatchlist.watched;
+    // Client-side re-sort of the already-loaded (and typically short —
+    // see MovieWatchlistView's own docstring) watched bucket, by actual
+    // watch time rather than the list's default -updated_at order. Cheap
+    // enough in a useMemo that it isn't worth a new backend query param
+    // on a shared, already-cached endpoint (see cache_keys.py).
+    return [...movieWatchlist.watched].sort(
+      (a, b) => new Date(b.watched_at ?? 0).getTime() - new Date(a.watched_at ?? 0).getTime()
+    );
   }, [movieWatchlist, filter]);
 
   // Perf fix (same cause/fix as index.tsx's handleCheckPress): closing over
@@ -148,6 +144,20 @@ export default function MoviesScreen() {
     [toggleMovieWatchState]
   );
 
+  const { offerUndo, undoBar } = useSwipeUndo();
+  const swipeMovie = useCallback(async (movieId: number) => {
+    const current = useWatchStore.getState();
+    const row = current.movieWatchlist.watch_next.find(item => item.movie.tmdb_id === movieId);
+    if (!row || row.movie.is_watched || !hasAired(row.movie.release_date)) return;
+    if (!await toggleMovieWatchState(movieId)) return;
+    const watched = () => useWatchStore.getState().movieWatchlist.watched.find(item => item.movie.tmdb_id === movieId);
+    const marked = watched();
+    if (!marked?.movie.is_watched) return;
+    offerUndo(`${row.movie.title} marked watched`, () => {
+      if (watched() === marked) void toggleMovieWatchState(movieId);
+    });
+  }, [offerUndo, toggleMovieWatchState]);
+
   const renderItem = useCallback(
     ({ item }: { item: MovieWatchlistItem }) => (
       <MovieRow
@@ -158,25 +168,28 @@ export default function MoviesScreen() {
         runtimeMinutes={item.movie.runtime_minutes}
         genresString={item.movie.genres_string}
         isWatched={item.movie.is_watched}
+        releaseYear={item.movie.release_date?.slice(0, 4)}
+        watchedAt={item.watched_at}
         isReleased={hasAired(item.movie.release_date)}
+        onSwipeWatched={swipeMovie}
         onCheckPress={handleCheckPress}
         onAnimationComplete={handleAnimationComplete}
       />
     ),
-    [handleCheckPress, handleAnimationComplete, filter]
+    [handleCheckPress, handleAnimationComplete, filter, swipeMovie]
   );
 
   const renderGridItem = useCallback(
     ({ item }: { item: MovieWatchlistItem }) => {
-      const runtime = formatRuntime(item.movie.runtime_minutes);
-      const subtitle = [runtime, item.movie.genres_string].filter(Boolean).join(' · ');
       return (
         <MoviePosterCard
           highlightEnabled={filter === 'WATCH_NEXT'}
           movieId={item.movie.tmdb_id}
           title={item.movie.title}
           posterPath={item.movie.poster_path}
-          subtitle={subtitle || undefined}
+          runtime={formatRuntime(item.movie.runtime_minutes)}
+          year={item.movie.release_date?.slice(0, 4)}
+          subtitle={item.movie.genres_string || undefined}
           ratingBadge={item.movie.vote_average > 0 ? `★ ${item.movie.vote_average.toFixed(1)}` : undefined}
           checkmark={{
             isWatched: item.movie.is_watched,
@@ -226,34 +239,17 @@ export default function MoviesScreen() {
         </PressableScale>
       )}
 
-      {/* ── Filter Pills ── */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.pillsContainer}
-        style={styles.pillsScroll}
-      >
-        {FILTERS.map((f) => (
-          <FilterPill
-            key={f.key}
-            label={f.label}
-            active={filter === f.key}
-            onPress={() => setFilter(f.key)}
-            paddingHorizontal={16}
-            letterSpacing={0.6}
-          />
-        ))}
-      </ScrollView>
-
-      {/* ── Layout toggle: right-aligned below the pills, matching the
-          Shows Hub's position for the same control. ── */}
-      <View style={styles.layoutToggleRow}>
-        <LayoutToggle scope="movies" />
+      {/* ── Main tabs, with list/grid beside them ── */}
+      <View style={styles.tabsRow}>
+        <View style={styles.tabs}>
+          <SegmentedControl large segments={FILTERS} selectedValue={filter} onValueChange={setFilter} />
+        </View>
+        <ViewToggle scope="movies" box={styles.layoutBtn} />
       </View>
 
       {/* ── Content ── */}
       {isLoadingMovies && rows.length === 0 ? (
-        <RowSkeleton />
+        <RowSkeleton card="ticket" />
       ) : isEmpty ? (
         <View style={styles.centered}>
           <GlassSurface radius={20} style={styles.emptyCard}>
@@ -300,6 +296,7 @@ export default function MoviesScreen() {
           showsVerticalScrollIndicator={false}
         />
       )}
+      {undoBar}
     </SafeAreaView>
   );
 }
@@ -342,18 +339,14 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   errorText: { fontSize: 13 },
-  layoutToggleRow: {
-    alignItems: 'flex-end',
-    paddingHorizontal: 16,
+  tabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 20,
     marginBottom: 12,
   },
-  pillsScroll: { flexGrow: 0 },
-  pillsContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 8,
-    flexDirection: 'row',
-  },
+  tabs: { flex: 1 },
+  layoutBtn: { width: 50, height: 50 },
   listContent: {
     paddingHorizontal: 14,
     paddingBottom: 120,

@@ -12,7 +12,6 @@ jest.mock('../lib/theme', () => { const actual = jest.requireActual('../lib/them
 jest.mock('../components/PressableScale', () => require('react-native').Pressable);
 jest.mock('../components/ArtworkWash', () => () => null);
 jest.mock('../components/CascadeModal', () => () => null);
-jest.mock('../components/ContinueWatchingCard', () => ({ ContinueWatchingCard: () => null }));
 jest.mock('../components/GlassSurface', () => require('react-native').View);
 jest.mock('../components/ProgressRing', () => ({ ProgressRing: () => null }));
 jest.mock('../components/Snackbar', () => () => null);

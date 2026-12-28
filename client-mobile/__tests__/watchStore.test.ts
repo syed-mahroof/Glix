@@ -2,6 +2,7 @@ jest.mock('../lib/api', () => ({
   api: { get: jest.fn(), post: jest.fn() },
 }));
 
+import { lastTime } from '../lib/episodeMilestones';
 import { api } from '../lib/api';
 import { flushPersist } from '../lib/persistStorage';
 import { pickNextEpisode } from '../lib/upcoming';
@@ -42,6 +43,61 @@ describe('optimistic episode mutations', () => {
   });
   afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
+  it('reuses boot data on focus and fetches again after a watch change or manual refresh', async () => {
+    const fetchWatchlist = useWatchStore.getState().fetchWatchlist;
+    const get = api.get as jest.Mock;
+    const reads = () => get.mock.calls.filter(([url]) => url === '/watchlist/?page_size=all').length;
+    await fetchWatchlist();
+    await fetchWatchlist({ reuseRecent: true });
+    expect(reads()).toBe(1);
+
+    (api.post as jest.Mock).mockResolvedValueOnce({ data: { watched: true, total_time_watched: 30 } });
+    await useWatchStore.getState().toggleWatchState(1);
+    await fetchWatchlist({ reuseRecent: true });
+    expect(reads()).toBe(2);
+    expect(useWatchStore.getState().watchlist.to_watch.results[0].show.episodes[0].is_watched).toBe(true);
+
+    await fetchWatchlist();
+    expect(reads()).toBe(3);
+  });
+
+  it('joins an in-flight boot read and revalidates when the focus cache expires', async () => {
+    const get = api.get as jest.Mock;
+    let finish: () => void = () => {};
+    get.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ data: fixture() }); }));
+    const fetchWatchlist = useWatchStore.getState().fetchWatchlist;
+    const boot = fetchWatchlist();
+    const focus = fetchWatchlist({ reuseRecent: true });
+    expect(get).toHaveBeenCalledTimes(1);
+    finish();
+    await Promise.all([boot, focus]);
+
+    jest.advanceTimersByTime(60_001);
+    await fetchWatchlist({ reuseRecent: true });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers watched recaps only after two weeks and hides unaired next episodes', () => {
+    const entry = fixture().to_watch.results[0];
+    entry.last_watched_at = '2025-01-01T00:00:00Z';
+    entry.show.episodes[0].is_watched = true;
+    expect(lastTime(entry, Date.parse('2025-01-14'))).toBeNull();
+    const info = lastTime(entry, Date.parse('2025-01-15'));
+    expect(info?.recaps.map(ep => ep.tmdb_id)).toEqual([1]);
+    expect(info?.next.tmdb_id).toBe(2);
+    entry.show.episodes[1].air_date = '2099-01-01';
+    expect(lastTime(entry)).toBeNull();
+  });
+
+  it('celebrates a confirmed prior season but not weekly catch-up', async () => {
+    const watchlist = fixture();
+    watchlist.to_watch.results[0].show.total_seasons = 2;
+    useWatchStore.setState({ watchlist });
+    (api.post as jest.Mock).mockResolvedValue({ data: { total_time_watched: 60 } });
+    await useWatchStore.getState().bulkToggleWatchState([1, 2], true);
+    expect(useWatchStore.getState().completedShow?.season).toMatchObject({ count: 2, minutes: 60, number: 1 });
+  });
+
   it('moves a final-episode cascade out of Watch Next while keeping watched history', async () => {
     (api.post as jest.Mock).mockResolvedValue({ data: { total_time_watched: 60 } });
     await useWatchStore.getState().bulkToggleWatchState([1, 2], true);
@@ -49,6 +105,7 @@ describe('optimistic episode mutations', () => {
     expect(state.watchlist.to_watch.results).toHaveLength(0);
     expect(pickNextEpisode(state.watchlist.up_to_date.results[0])).toBeNull();
     expect(state.history.results).toHaveLength(2);
+    expect(state.completedShow).toBeNull();
   });
 
   it('reconciles server-cached predecessor episodes after a successful cascade', async () => {
@@ -440,6 +497,15 @@ describe('movie ticks do not undo each other (audit P2 #14)', () => {
     expect(useWatchStore.getState().profile!.total_time_watched).toBe(100);
     // Overlapping ticks answer out of order: the server total is re-read.
     expect(useWatchStore.getState().fetchProfile).toHaveBeenCalled();
+  });
+
+  it('dates a tick at once, and clears the date on undo', async () => {
+    (api.post as jest.Mock).mockResolvedValue({ data: { total_time_watched: 100 } });
+    await useWatchStore.getState().toggleMovieWatchState(1);
+    const [item] = useWatchStore.getState().movieWatchlist.watched;
+    expect(Date.now() - Date.parse(item.watched_at!)).toBeLessThan(5000);
+    await useWatchStore.getState().toggleMovieWatchState(1);
+    expect(useWatchStore.getState().movieWatchlist.watch_next[0].watched_at).toBeNull();
   });
 
   it('ignores a second tap while the same movie is on the wire', async () => {

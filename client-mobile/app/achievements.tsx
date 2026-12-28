@@ -19,13 +19,15 @@ import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import AchievementCard from '../components/AchievementCard';
+import { BadgeUnlockModal } from '../components/BadgeUnlockModal';
 import AmbientGlow from '../components/AmbientGlow';
 import ErrorState from '../components/ErrorState';
 import MilestoneCard from '../components/MilestoneCard';
 import PressableScale from '../components/PressableScale';
 import { staggerEntering, usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
-import { useWatchStore } from '../store/watchStore';
+import { BADGE_ICON_MAP } from '../lib/badges';
+import { type AchievementItem, useWatchStore } from '../store/watchStore';
 import HaloGlow from '../components/HaloGlow';
 
 const CATEGORY_TABS = ['All', 'Earned', 'milestone', 'streak', 'binge', 'genre', 'time'] as const;
@@ -56,6 +58,7 @@ export default function AchievementsScreen() {
   const isLoading = useWatchStore((s) => s.isLoadingAnalytics);
   const analyticsError = useWatchStore((s) => s.analyticsError);
   const [activeTab, setActiveTab] = useState<CategoryTab>('All');
+  const [selectedBadge, setSelectedBadge] = useState<AchievementItem | null>(null);
 
   useEffect(() => {
     fetchAchievements();
@@ -94,10 +97,19 @@ export default function AchievementsScreen() {
   const milestones = filteredItems.filter((a) => MILESTONE_SLUGS.has(a.slug));
   const badges = filteredItems.filter((a) => !MILESTONE_SLUGS.has(a.slug));
 
+  const withBadgePreview = (item: AchievementItem, card: React.ReactNode) => item.earned ? (
+    <PressableScale accessibilityRole="button" accessibilityLabel={`View ${item.label} badge`}
+      onPress={() => setSelectedBadge(item)}>
+      {card}
+    </PressableScale>
+  ) : card;
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <HaloGlow variant="subtle" />
       <FlatList
+        accessibilityElementsHidden={selectedBadge !== null}
+        importantForAccessibility={selectedBadge ? 'no-hide-descendants' : 'auto'}
         data={badges}
         keyExtractor={(item) => item.slug}
         contentContainerStyle={styles.content}
@@ -168,13 +180,15 @@ export default function AchievementsScreen() {
                     key={item.slug}
                     entering={reduceMotion ? undefined : staggerEntering(index)}
                   >
-                    <MilestoneCard
-                      label={item.label}
-                      description={item.description}
-                      progress={item.progress}
-                      progressLabel={item.progress_label}
-                      earned={item.earned}
-                    />
+                    {withBadgePreview(item, (
+                      <MilestoneCard
+                        label={item.label}
+                        description={item.description}
+                        progress={item.progress}
+                        progressLabel={item.progress_label}
+                        earned={item.earned}
+                      />
+                    ))}
                   </Animated.View>
                 ))}
                 <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Badges</Text>
@@ -184,7 +198,7 @@ export default function AchievementsScreen() {
         }
         renderItem={({ item, index }) => (
           <Animated.View entering={reduceMotion ? undefined : staggerEntering(index)}>
-            <AchievementCard item={item} />
+            {withBadgePreview(item, <AchievementCard item={item} />)}
           </Animated.View>
         )}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
@@ -196,6 +210,10 @@ export default function AchievementsScreen() {
           ) : null
         }
       />
+      {selectedBadge && (
+        <BadgeUnlockModal visible preview badgeName={selectedBadge.label} badgeDescription={selectedBadge.description}
+          icon={BADGE_ICON_MAP[selectedBadge.icon]} onClose={() => setSelectedBadge(null)} />
+      )}
     </SafeAreaView>
   );
 }

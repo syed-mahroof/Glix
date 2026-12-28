@@ -12,9 +12,8 @@ jest.mock('../components/PressableScale', () => require('react-native').Pressabl
 jest.mock('../components/GlassSurface', () => require('react-native').View);
 jest.mock('../components/CascadeModal', () => () => null);
 jest.mock('../components/Snackbar', () => () => null);
-jest.mock('../components/CastCard', () => ({ CastCard: () => null }));
+jest.mock('../components/CastFaces', () => () => null);
 jest.mock('../components/EmotionPicker', () => ({ EmotionPicker: () => null }));
-jest.mock('../components/MVPVotingSheet', () => ({ MVPVotingSheet: () => null }));
 jest.mock('../components/ProviderBadge', () => ({ ProviderBadge: () => null }));
 
 import React from 'react';

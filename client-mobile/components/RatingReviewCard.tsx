@@ -33,13 +33,15 @@ import Animated, {
 
 import { api } from '../lib/api';
 import { extractErrorMessage } from '../lib/errors';
-import { reviewDate, verdict } from '../lib/reviewShare';
+import { ABSOLUTE_CINEMA, pickReviewVerdict, reviewDate, verdict } from '../lib/reviewShare';
 import { useAppTheme, withAlpha } from '../lib/theme';
 import { useWatchStore } from '../store/watchStore';
 import { usePreferencesStore } from '../store/preferencesStore';
 import AutoHeight from './AutoHeight';
 import Highlight from './Highlight';
 import IntroTip from './IntroTip';
+import * as Haptics from 'expo-haptics';
+import { usePrefersReducedMotion } from '../lib/motion';
 import PressableScale from './PressableScale';
 import type { ReviewShareData } from './ReviewShareImage';
 import ReviewShareSheet from './ReviewShareSheet';
@@ -72,6 +74,7 @@ interface RatingReviewCardProps {
 }
 
 interface AnimatedStarProps {
+  preview: number | null;
   /** This star's integer position, 1-5 — used for the ripple stagger
    *  delay and the half/full hit-zone math, NOT the rating value itself. */
   value: number;
@@ -85,12 +88,17 @@ interface AnimatedStarProps {
   onSelect: (starValue: number) => void;
 }
 
-function AnimatedStar({ value, fillLevel, color, inactiveColor, disabled, onSelect }: AnimatedStarProps) {
+function AnimatedStar({ preview, value, fillLevel, color, inactiveColor, disabled, onSelect }: AnimatedStarProps) {
   const scale = useSharedValue(1);
+  const reduced = usePrefersReducedMotion();
   const prevFillLevel = useRef(fillLevel);
 
   useEffect(() => {
-    if (fillLevel > prevFillLevel.current) {
+    if (reduced) {
+      scale.value = 1;
+    } else if (preview !== null) {
+      scale.value = withTiming(Math.ceil(preview) === value ? 1.16 : 1, { duration: 75 });
+    } else if (fillLevel > prevFillLevel.current) {
       // Ripple left-to-right (staggered by position) so jumping straight
       // from e.g. 1 to 5 stars reads as one sweeping gesture instead of
       // five stars popping in unison. Keyed on "fill increased" (not
@@ -100,9 +108,11 @@ function AnimatedStar({ value, fillLevel, color, inactiveColor, disabled, onSele
         (value - 1) * 35,
         withSequence(withTiming(1.35, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 300 }))
       );
+    } else {
+      scale.value = withTiming(1, { duration: 100 });
     }
     prevFillLevel.current = fillLevel;
-  }, [fillLevel, value]);
+  }, [fillLevel, value, reduced, preview, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
@@ -157,7 +167,11 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
   const endpoint = mediaType === 'show' ? `/reviews/shows/${tmdbId}/` : `/reviews/movies/${tmdbId}/`;
 
   const [isLoading, setIsLoading] = useState(true);
-  const [rating, setRating] = useState(0);
+  const [reviewRating, setReviewRating] = useState<{ rating: number; phrases: Partial<Record<number, string>> }>({
+    rating: 0,
+    phrases: {},
+  });
+  const { rating, phrases } = reviewRating;
   const [note, setNote] = useState('');
   const [savedNote, setSavedNote] = useState('');
   const [hasReview, setHasReview] = useState(false);
@@ -183,7 +197,9 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
       try {
         const res = await api.get<ReviewResponse>(endpoint);
         if (!isMounted) return;
-        setRating(res.data.rating);
+        const savedRating = res.data.rating;
+        const defaultPhrase = verdict(savedRating);
+        setReviewRating({ rating: savedRating, phrases: defaultPhrase ? { [savedRating]: defaultPhrase } : {} });
         setNote(res.data.note ?? '');
         setSavedNote(res.data.note ?? '');
         setUpdatedAt(res.data.updated_at ?? null);
@@ -196,7 +212,7 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
         }
         // 404 = no review left yet — the normal starting state, not an
         // error worth surfacing.
-        setRating(0);
+        setReviewRating({ rating: 0, phrases: {} });
         setNote('');
         setSavedNote('');
         setHasReview(false);
@@ -208,6 +224,18 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
       isMounted = false;
     };
   }, [endpoint, tmdbId, reloadKey]);
+
+  const stars = useRef<View>(null);
+  const drag = useRef({ x: 0, y: 0, left: 0, value: 0 });
+  const [preview, setPreview] = useState<number | null>(null);
+  const scrub = ({ nativeEvent }: GestureResponderEvent) => {
+    const offset = nativeEvent.pageX - drag.current.left;
+    const value = Math.min(5, Math.max(0.5, (Math.floor((offset + 5) / ((STAR_SIZE + 10) / 2)) + 1) / 2));
+    if (value === drag.current.value) return;
+    drag.current.value = value;
+    setPreview(value);
+    void Haptics.selectionAsync().catch(() => {});
+  };
 
   const handleSelectStar = async (value: number) => {
     if (isSaving || Number.isNaN(tmdbId)) return;
@@ -224,19 +252,23 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
       return;
     }
 
-    const previousRating = rating;
+    const phrase = pickReviewVerdict(value, phrases[value]);
+    if (!phrase) return;
+
+    const nextReviewRating = { rating: value, phrases: { ...phrases, [value]: phrase } };
     const previousHasReview = hasReview;
-    setRating(value);
+    setReviewRating(nextReviewRating);
     setHasReview(true);
     setIsSaving(true);
     setError(null);
     try {
       const res = await api.post<ReviewResponse>(endpoint, { rating: value, note });
+      useWatchStore.getState().setMyRating(mediaType, tmdbId, value);
       setSavedNote(note);
       setUpdatedAt(res.data?.updated_at ?? new Date().toISOString());
       onSaved?.('Rating saved');
     } catch (err) {
-      setRating(previousRating);
+      setReviewRating((current) => current === nextReviewRating ? reviewRating : current);
       setHasReview(previousHasReview);
       setError(extractErrorMessage(err));
     } finally {
@@ -279,7 +311,8 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
     setError(null);
     try {
       await api.delete(endpoint);
-      setRating(0);
+      useWatchStore.getState().setMyRating(mediaType, tmdbId, null);
+      setReviewRating((current) => ({ ...current, rating: 0 }));
       setNote('');
       setSavedNote('');
       setUpdatedAt(null);
@@ -294,7 +327,7 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
   };
 
   const isNoteDirty = note !== savedNote;
-  const word = verdict(rating);
+  const word = phrases[rating] ?? verdict(rating);
   const date = reviewDate(updatedAt);
   // Light theme: ink stars and a lime highlighter behind the verdict — lime
   // as a foreground on paper reads as muddy olive (same call as End Credits).
@@ -320,6 +353,22 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
     );
   }
 
+  const verdictContent = (
+    <>
+      <Text style={[styles.verdict, { color: word ? (light ? c.onAccent : c.accentInk) : c.textPrimary }]}>
+        {word ?? 'How was it?'}
+      </Text>
+      {word === ABSOLUTE_CINEMA && (
+        <View testID="absolute-cinema-reaction" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+          style={styles.cinemaReaction}>
+          <Text allowFontScaling={false} style={[styles.cinemaPalm, styles.cinemaLeftPalm]}>🖐🏻</Text>
+          <Text allowFontScaling={false} style={styles.cinemaFace}>👨🏻‍🦳</Text>
+          <Text allowFontScaling={false} style={[styles.cinemaPalm, styles.cinemaRightPalm]}>🖐🏻</Text>
+        </View>
+      )}
+    </>
+  );
+
   return (
     <View style={[styles.card, { backgroundColor: surface, borderColor: c.hairline }]}>
       {rating > 0 && (
@@ -343,16 +392,36 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
 
       {canReview && (light && word ? (
         <Highlight color={c.accentFill} radius={7} trigger={word} style={styles.verdictWrap}>
-          <Text style={[styles.verdict, { color: c.onAccent }]}>{word}</Text>
+          {verdictContent}
         </Highlight>
       ) : (
         <View style={[styles.verdictWrap, styles.verdictBare]}>
-          <Text style={[styles.verdict, { color: word ? c.accentInk : c.textPrimary }]}>{word ?? 'How was it?'}</Text>
+          {verdictContent}
         </View>
       ))}
 
       <View
+        ref={stars}
         style={styles.starsRow}
+        onStartShouldSetResponderCapture={({ nativeEvent: e }) => {
+          const start = { x: e.pageX, y: e.pageY, left: e.pageX - e.locationX, value: 0 };
+          drag.current = start;
+          stars.current?.measureInWindow(left => { start.left = left; });
+          return false;
+        }}
+        onMoveShouldSetResponderCapture={({ nativeEvent: e }) => {
+          const dx = Math.abs(e.pageX - drag.current.x);
+          return canReview && !isSaving && dx > 7 && dx > Math.abs(e.pageY - drag.current.y);
+        }}
+        onResponderGrant={scrub}
+        onResponderMove={scrub}
+        onResponderTerminate={() => setPreview(null)}
+        onResponderRelease={(event) => {
+          scrub(event);
+          setPreview(null);
+          const value = drag.current.value;
+          if (canReview && value !== rating) void handleSelectStar(value);
+        }}
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Rating"
@@ -367,11 +436,12 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
         {[1, 2, 3, 4, 5].map((value) => {
           // rating only ever moves in 0.5 steps (see ALLOWED_RATINGS on the
           // backend), so this clamp always lands on exactly 0, 0.5, or 1.
-          const fillLevel = Math.max(0, Math.min(1, rating - (value - 1))) as 0 | 0.5 | 1;
+          const fillLevel = Math.max(0, Math.min(1, (preview ?? rating) - (value - 1))) as 0 | 0.5 | 1;
           return (
             <AnimatedStar
               key={value}
               value={value}
+              preview={preview}
               fillLevel={fillLevel}
               color={starColor}
               inactiveColor={light ? withAlpha(c.textPrimary, 0.22) : c.textTertiary}
@@ -385,7 +455,7 @@ export default function RatingReviewCard({ mediaType, tmdbId, onSaved, canReview
       <Text style={[styles.noteCaption, { color: c.textTertiary }]}>
         {!canReview
           ? mediaType === 'show' ? 'Watch an episode to rate' : 'Mark as watched to rate'
-          : rating > 0 ? `${rating} of 5 · tap the left half of a star for a half` : 'Tap a star to rate. Left half gives a half star.'}
+          : preview !== null ? `${preview} of 5` : rating > 0 ? `${rating} of 5 · tap or drag to rate` : 'Tap or drag to rate. Left half gives a half star.'}
       </Text>
 
       <AutoHeight>
@@ -473,6 +543,10 @@ const styles = StyleSheet.create({
   },
   verdictWrap: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '100%',
     borderRadius: 7,
     paddingHorizontal: 7,
     paddingVertical: 1,
@@ -481,11 +555,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
   },
   verdict: {
+    flexShrink: 1,
     fontSize: 26,
     fontWeight: '900',
     letterSpacing: -0.8,
   },
+  cinemaReaction: {
+    width: 43,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  cinemaPalm: {
+    position: 'absolute',
+    top: 0,
+    fontSize: 14,
+    includeFontPadding: false,
+  },
+  cinemaLeftPalm: {
+    left: 0,
+    transform: [{ rotate: '-15deg' }],
+  },
+  cinemaRightPalm: {
+    right: 0,
+    transform: [{ scaleX: -1 }, { rotate: '-15deg' }],
+  },
+  cinemaFace: {
+    fontSize: 19,
+    includeFontPadding: false,
+  },
   starsRow: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     gap: 10,
   },

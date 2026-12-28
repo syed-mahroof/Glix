@@ -1,8 +1,8 @@
 import { signOutGoogle } from './socialAuth';
-import { useDiscoverStore } from '../store/discoverStore';
+import { cancelForYouRequest, useDiscoverStore } from '../store/discoverStore';
 import { useListsStore } from '../store/listsStore';
 import { useSocialStore } from '../store/socialStore';
-import { useWatchStore } from '../store/watchStore';
+import { invalidateWatchlistReads, useWatchStore } from '../store/watchStore';
 
 type ResettableStore<S> = {
   setState: (state: S, replace: true) => void;
@@ -24,6 +24,8 @@ function reset<S>(store: ResettableStore<S>): void {
 export async function resetAccountStores(): Promise<void> {
   await signOutGoogle();
   await useWatchStore.getState().clearWidgetData();
+  invalidateWatchlistReads();
+  cancelForYouRequest();
   reset(useWatchStore);
   reset(useDiscoverStore);
   reset(useSocialStore);

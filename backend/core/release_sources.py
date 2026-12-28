@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from core.cache_utils import safe_cache_get, safe_cache_set
 from core.models import CachedEpisode, CachedShow
-from core.services import TMDBService, TMDBServiceError
+from core.services import TMDBRateLimitError, TMDBService, TMDBServiceError
 
 logger = logging.getLogger(__name__)
 RAIL_CAP = 40
@@ -116,6 +116,7 @@ def recent_release_items(tmdb, media_type, region, provider_ids, monetization):
     kwargs = dict(watch_region=region, provider_ids=provider_ids, monetization=monetization, recent_releases=True)
     items = []
     available = False
+    rate_limit = None
     try:
         first = discover(**kwargs)
         available = True
@@ -125,6 +126,8 @@ def recent_release_items(tmdb, media_type, region, provider_ids, monetization):
                 items.extend({**item, "release_source": "tmdb"} for item in discover(page=2, **kwargs)["results"])
             except TMDBServiceError:
                 pass  # Page one's confirmed releases remain usable.
+    except TMDBRateLimitError as exc:
+        rate_limit = exc
     except TMDBServiceError:
         pass
     if media_type == "tv":
@@ -146,6 +149,8 @@ def recent_release_items(tmdb, media_type, region, provider_ids, monetization):
         backup = safe_cache_get(key + ":backup")
         if backup is not None:
             return {**backup, "is_stale": True}
+        if rate_limit is not None:
+            raise rate_limit
         raise TMDBServiceError("Recent streaming releases are temporarily unavailable.")
     # A successful empty catalogue is authoritative; never resurrect removed
     # items from a backup when an upstream actually answered with no matches.

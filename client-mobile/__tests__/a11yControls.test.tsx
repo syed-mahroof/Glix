@@ -26,7 +26,7 @@ afterEach(() => flushPersist());
 it('reports the episode tick as a checkbox with its state', async () => {
   const episode = { tmdb_id: 1, episode_number: 1, title: 'Pilot', air_date: '2020-01-01', is_watched: true } as any;
   await render(<EpisodeRow episode={episode} onToggleWatched={jest.fn()} onPress={jest.fn()} />);
-  expect(screen.getByRole('checkbox', { name: 'Mark as unwatched', checked: true })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'Mark episode 1, Pilot as unwatched', checked: true })).toBeTruthy();
 });
 
 it('closes the badge popup on Android back', async () => {

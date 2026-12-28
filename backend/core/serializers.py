@@ -47,7 +47,29 @@ class DiscoverAvailabilitySerializer(serializers.Serializer):
         return ids
 
 
+class ProfileAppearanceSerializer(serializers.Serializer):
+    avatar = serializers.ChoiceField(choices=(
+        "initials", "astronaut", "black-cat", "director", "mint-robot", "retro-robot",
+        "cyber-pilot", "sprout", "red-panda", "ghost", "director-dog", "paper-crane",
+        "dragon", "film-camera",
+    ), allow_null=True, required=False)
+    cover = serializers.RegexField(r"\A/[a-zA-Z0-9_-]+\.(?:jpg|png|webp)\Z",
+                                   allow_null=True, required=False, max_length=160)
+    crop = serializers.IntegerField(min_value=0, max_value=100, required=False)
+    frame = serializers.ChoiceField(choices=("lime", "champagne", "silver", "jade"), required=False)
+    badge = serializers.SlugField(max_length=80, allow_null=True, required=False)
+    bio = serializers.CharField(max_length=56, allow_blank=True, required=False)
+
+
 class UserProfileSerializer(serializers.ModelSerializer):
+    appearance = ProfileAppearanceSerializer(required=False)
+
+    def validate_appearance(self, appearance):
+        badge = appearance.get("badge")
+        if badge and (not self.instance or badge not in self.instance.earned_badges):
+            raise serializers.ValidationError({"badge": "Choose an earned badge."})
+        return appearance
+
     # source="user.username" is writable (Phase 74) — DRF's nested source
     # builds validated_data["user"] = {"username": ...} on write, which
     # update() below pops and saves onto the related User row. email stays
@@ -72,6 +94,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "email",
             "profile_picture",
             "is_private",
+            "share_taste",
+            "appearance",
             "total_time_watched",
             "watched_days",
             "watched_hours",
@@ -105,6 +129,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
         return value
 
     def update(self, instance, validated_data):
+        appearance = validated_data.pop("appearance", None)
+        # A remote-photo selection made by an older client replaces the preset.
+        if appearance is not None or "profile_picture" in validated_data:
+            legacy_avatar_reset = {"avatar": None} if "profile_picture" in validated_data else {}
+            validated_data["appearance"] = {**instance.appearance, **legacy_avatar_reset, **(appearance or {})}
         user_data = validated_data.pop("user", None)
         if user_data and "username" in user_data:
             instance.user.username = user_data["username"]
@@ -270,6 +299,9 @@ class WatchlistSerializer(serializers.ModelSerializer):
     # and _enqueue_season_backfill_if_caught_up's docstring for the full
     # story.
     seasons_cached = serializers.SerializerMethodField()
+    # Set by WatchlistView for the whole list; null when unrated, or for any
+    # other caller. Optional on the client, like the two movie fields below.
+    my_rating = serializers.SerializerMethodField()
 
     class Meta:
         model = Watchlist
@@ -285,9 +317,14 @@ class WatchlistSerializer(serializers.ModelSerializer):
             "last_watched_at",
             "active_rewatch",
             "seasons_cached",
+            "my_rating",
             "added_at",
             "updated_at",
         ]
+
+    def get_my_rating(self, obj: Watchlist):
+        rating = getattr(obj, "my_rating", None)
+        return None if rating is None else float(rating)
 
     def get_last_watched_at(self, obj: Watchlist):
         # Annotated by WatchlistView; null if the user has watched nothing
@@ -461,6 +498,9 @@ class MovieWatchlistSerializer(serializers.ModelSerializer):
     # Populated via the view's `rewatch_count_annotated` Count annotation —
     # see watched_at's comment above, same convention.
     rewatch_count = serializers.SerializerMethodField()
+    my_rating = serializers.SerializerMethodField()
+    # "IMAX 3D"; "" = seen in a theater, format not logged; null = no visit.
+    theater_format = serializers.SerializerMethodField()
 
     class Meta:
         model = MovieWatchlist
@@ -471,7 +511,16 @@ class MovieWatchlistSerializer(serializers.ModelSerializer):
             "updated_at",
             "watched_at",
             "rewatch_count",
+            "my_rating",
+            "theater_format",
         ]
+
+    def get_my_rating(self, obj):
+        rating = getattr(obj, "my_rating", None)
+        return None if rating is None else float(rating)
+
+    def get_theater_format(self, obj):
+        return getattr(obj, "theater_format", None)
 
     def get_watched_at(self, obj):
         return getattr(obj, "watch_state_watched_at", None)

@@ -1,3 +1,4 @@
+import { flyPoster } from '../lib/posterFlight';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -10,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import AmbientGlow from '../components/AmbientGlow';
+import BarRow from '../components/BarRow';
 import BigScreenYearCard from '../components/BigScreenYearCard';
 import CountUp from '../components/CountUp';
 import ErrorState from '../components/ErrorState';
@@ -84,7 +86,10 @@ export default function YearReviewScreen() {
     router.push(item.media_type === 'movie' ? `/movie/${item.tmdb_id}` : `/show/${item.tmdb_id}`);
   };
   const titleRow = (item: YearReviewTitle, rank: number) => (
-    <PressableScale key={`${item.media_type}-${item.tmdb_id}`} onPress={() => openTitle(item)}
+    <PressableScale key={`${item.media_type}-${item.tmdb_id}`} onPress={(event) => {
+      flyPoster(event, item.poster_path, item.media_type === 'movie', { width: 40, inset: 36 });
+      openTitle(item);
+    }}
       accessibilityRole="button" accessibilityLabel={`View ${item.title}`} style={styles.titleRow}>
       <Text style={[styles.rank, { color: c.accentInk }]}>{rank + 1}</Text>
       {item.poster_path ? <Image source={{ uri: `${TMDB_IMAGE}${item.poster_path}` }} style={styles.poster} contentFit="cover" cachePolicy="memory-disk" recyclingKey={`${item.media_type}-${item.tmdb_id}`} />
@@ -102,7 +107,8 @@ export default function YearReviewScreen() {
     </PressableScale>
   );
   const selectedMonth = review?.months?.find((m) => m.month === month);
-  const peak = Math.max(1, ...(review?.months ?? []).map((m) => m.series_minutes + m.movie_minutes));
+  const monthTitle = selectedMonth?.top_show ? review?.watched_shows?.find((t) => t.tmdb_id === selectedMonth.top_show?.tmdb_id)
+    : review?.watched_movies?.find((t) => t.tmdb_id === selectedMonth?.top_movie?.tmdb_id);
   const hasActivity = !!review && (review.episodes_watched + (review.movies_watched ?? 0) > 0);
 
   return (
@@ -170,19 +176,23 @@ export default function YearReviewScreen() {
             </View>
             {!!review.months?.length && <View style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
               <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>The chapters of your year</Text>
-              <Text style={[styles.detail, { color: c.textSecondary }]}>Series in accent · Movies in grey · Tap a month</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chart}>
-                {review.months.map((m) => <PressableScale key={m.month} style={[styles.monthColumn, { borderColor: month === m.month ? c.accentInk : 'transparent' }]}
-                  accessibilityRole="button" accessibilityState={{ selected: month === m.month }} accessibilityLabel={`${m.label}: ${m.episodes} episodes, ${m.movies} movie watches`} onPress={() => setMonth(m.month)}>
-                  <View style={styles.barSpace}><View style={{ width: 20, height: 88 * m.movie_minutes / peak, backgroundColor: c.textSecondary, borderTopLeftRadius: 4, borderTopRightRadius: 4 }} /><View style={{ width: 20, height: 88 * m.series_minutes / peak, backgroundColor: c.accentInk }} /></View>
-                  <Text style={[styles.detail, { color: c.textSecondary }]}>{m.label.slice(0, 3)}</Text>
-                </PressableScale>)}
-              </ScrollView>
-              {selectedMonth && <View style={styles.monthDetail}>
+              <View style={styles.keys}>
+                {([['Series', c.accentInk], ['Movies', c.textSecondary]] as const).map(([name, color]) => <View key={name} style={styles.keyItem}>
+                  <View style={[styles.keyDot, { backgroundColor: color }]} /><Text style={[styles.detail, { color: c.textSecondary }]}>{name}</Text>
+                </View>)}
+              </View>
+              <BarRow selected={String(month)} onSelect={(key) => setMonth(Number(key))} bars={review.months.map((m) => ({
+                key: String(m.month), label: m.label[0], said: `${m.label}: ${m.episodes} episodes, ${m.movies} movie watches`,
+                value: m.series_minutes, extra: m.movie_minutes,
+              }))} />
+              {selectedMonth && <View style={[styles.monthDetail, { borderTopColor: c.hairline }]}>
+                {!!monthTitle?.poster_path && <Image source={{ uri: `${TMDB_IMAGE}${monthTitle.poster_path}` }} style={styles.poster} contentFit="cover" />}
+                <View style={styles.titleMeta}>
                 <Text style={[styles.titleName, { color: c.textPrimary }]}>{selectedMonth.label} · {Math.round((selectedMonth.series_minutes + selectedMonth.movie_minutes) / 60 * 10) / 10}h</Text>
                 <Text style={[styles.body, { color: c.textSecondary }]}>{selectedMonth.episodes} episodes · {selectedMonth.movies} movie watches · {selectedMonth.rewatches} repeats</Text>
                 {selectedMonth.top_show && <Text style={[styles.body, { color: c.textPrimary }]}>Series highlight: {selectedMonth.top_show.title}</Text>}
                 {selectedMonth.top_movie && <Text style={[styles.body, { color: c.textPrimary }]}>Movie highlight: {selectedMonth.top_movie.title}</Text>}
+                </View>
               </View>}
             </View>}
             {([['tv', 'The series that stayed with you', review.watched_shows], ['movie', 'Your movie highlights', review.watched_movies]] as const).map(([kind, title, items]) => !!items?.length &&
@@ -229,6 +239,6 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 76, paddingVertical: 8 }, rank: { fontSize: 15, fontWeight: '800', width: 22, textAlign: 'center' },
   poster: { width: 40, height: 60, borderRadius: 6 }, titleMeta: { flex: 1, gap: 3 }, titleName: { fontSize: 14, fontWeight: '700' },
   libraryButton: { minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, justifyContent: 'center', alignItems: 'center' }, genreRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
-  chart: { gap: 4 }, monthColumn: { minWidth: 48, paddingVertical: 6, alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 8 }, barSpace: { height: 88, justifyContent: 'flex-end' },
-  monthDetail: { gap: 6 }, modalHeader: { marginHorizontal: 20, marginBottom: 16 }, libraryContent: { paddingHorizontal: 20, paddingBottom: 32 },
+  keys: { flexDirection: 'row', gap: 16 }, keyItem: { flexDirection: 'row', alignItems: 'center', gap: 6 }, keyDot: { width: 10, height: 10, borderRadius: 3 },
+  monthDetail: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth }, modalHeader: { marginHorizontal: 20, marginBottom: 16 }, libraryContent: { paddingHorizontal: 20, paddingBottom: 32 },
 });

@@ -7,16 +7,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOVIE_GENRES, TV_GENRES } from '../lib/genres';
 import { usePrefersReducedMotion } from '../lib/motion';
 import { useAppTheme } from '../lib/theme';
-import { type ActiveSegment, type DiscoverFilters, type Monetization, type SortOrder, useDiscoverStore } from '../store/discoverStore';
+import { type ActiveSegment, type DiscoverFilters, type Monetization, type SortOrder, getDiscoverSort, useDiscoverStore } from '../store/discoverStore';
 import { LANGUAGE_NAMES, languageDisplayName } from './LanguageFilterModal';
 import PressableScale from './PressableScale';
 
 const DEFAULT_FILTERS: DiscoverFilters = { selectedGenreId: null, sortOrder: 'trending', selectedLanguage: null, animeOnly: false, selectedProviderIds: [], monetization: 'flatrate|free|ads', recentReleases: false };
-const SORTS: { key: SortOrder; label: string }[] = [
+export const SORTS: { key: SortOrder; label: string }[] = [
   { key: 'trending', label: 'Trending' }, { key: 'popular', label: 'Popular' },
   { key: 'top_rated', label: 'Top Rated' }, { key: 'critically_acclaimed', label: 'Critically Acclaimed' },
 ];
-const ACCESS: { key: Monetization; label: string }[] = [
+export const ACCESS: { key: Monetization; label: string }[] = [
   { key: 'flatrate|free|ads', label: 'Streaming' }, { key: 'flatrate', label: 'Subscription' },
   { key: 'free|ads', label: 'Free / Ads' }, { key: 'rent|buy', label: 'Rent / Buy' },
   { key: 'flatrate|free|ads|rent|buy', label: 'Any access' },
@@ -93,11 +93,11 @@ export default function DiscoverFilterSheet({ activeSegment }: { activeSegment: 
   const platformItems = useMemo(() => providers.map((provider) => ({ key: String(provider.provider_id), label: provider.provider_name, logo: provider.logo_path })), [providers]);
   const regionItems = useMemo(() => regions.map((item) => ({ key: item.code, label: item.name })), [regions]);
   const selectedNames = providers.filter((provider) => draft.selectedProviderIds.includes(provider.provider_id)).map((provider) => provider.provider_name);
-  const update = (value: Partial<DiscoverFilters>) => setDraft((current) => {
-    const next = { ...current, ...value };
-    if ((next.selectedProviderIds.length || next.monetization !== 'flatrate|free|ads' || next.recentReleases) && next.sortOrder === 'trending') next.sortOrder = 'popular';
-    return next;
-  });
+  const update = (value: Partial<DiscoverFilters>) => setDraft((current) => ({ ...current, ...value }));
+  const selectedSort = getDiscoverSort(draft);
+  const sortOptions = getDiscoverSort({ ...draft, sortOrder: 'trending' }) === 'trending'
+    ? SORTS
+    : SORTS.filter((item) => item.key !== 'trending');
   const labelStyle = [styles.label, { color: c.textSecondary }];
 
   return (
@@ -127,7 +127,7 @@ export default function DiscoverFilterSheet({ activeSegment }: { activeSegment: 
             <View style={styles.pills}><Pill label="Any time" selected={!draft.recentReleases} onPress={() => update({ recentReleases: false })} /><Pill label="New releases" selected={draft.recentReleases} onPress={() => update({ recentReleases: true })} /></View>
             {draft.recentReleases && <Text style={[styles.note, { color: c.textSecondary }]}>{activeSegment === 'movie' ? 'Digital releases in the last 30 days.' : 'Series with episodes released in the last 30 days.'}</Text>}
             <Text style={labelStyle}>Sort by</Text>
-            <View style={styles.pills}>{SORTS.filter((item) => item.key !== 'trending' || (!draft.selectedProviderIds.length && draft.monetization === 'flatrate|free|ads' && !draft.recentReleases)).map((item) => <Pill key={item.key} label={item.label} selected={draft.sortOrder === item.key} onPress={() => update({ sortOrder: item.key })} />)}</View>
+            <View style={styles.pills}>{sortOptions.map((item) => <Pill key={item.key} label={item.label} selected={selectedSort === item.key} onPress={() => update({ sortOrder: item.key })} />)}</View>
             <Text style={labelStyle}>Genre</Text>
             <View style={styles.pills}><Pill label="Any genre" selected={draft.selectedGenreId === null} onPress={() => update({ selectedGenreId: null })} />{genres.map((genre) => <Pill key={genre.id} label={genre.name} selected={draft.selectedGenreId === genre.id} onPress={() => update({ selectedGenreId: draft.selectedGenreId === genre.id ? null : genre.id })} />)}</View>
             <Text style={labelStyle}>Language</Text>

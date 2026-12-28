@@ -15,7 +15,7 @@ from core.auth_views import (
     PasswordResetVerifyView,
     RegisterView,
 )
-from core.profile_views import AvatarOptionsView, ProfileStatsResyncView, ProfileView
+from core.profile_views import AvatarOptionsView, LibraryPostersView, ProfileBackdropsView, ProfileTrendingView, ProfileStatsResyncView, ProfileView
 from core.search_views import (
     EpisodeCreditsView,
     EpisodeDetailView,
@@ -89,6 +89,9 @@ urlpatterns = [
     path("episode/interaction/", EpisodeInteractionView.as_view(), name="episode-interaction"),
     path("continue-watching/", ContinueWatchingView.as_view(), name="continue-watching"),
     # Profile & Settings
+    path("library/<str:kind>/<int:tmdb_id>/posters/", LibraryPostersView.as_view(), name="library-posters"),
+    path("profile/backdrops/trending/", ProfileTrendingView.as_view(), name="profile-trending"),
+    path("profile/backdrops/<str:kind>/<int:tmdb_id>/", ProfileBackdropsView.as_view(), name="profile-backdrops"),
     path("profile/", ProfileView.as_view(), name="profile"),
     path("profile/avatar-options/", AvatarOptionsView.as_view(), name="profile-avatar-options"),
     path("profile/resync-stats/", ProfileStatsResyncView.as_view(), name="profile-resync-stats"),

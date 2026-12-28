@@ -39,6 +39,9 @@ function EmotionPickerComponent({ value, onSelect, disabled = false }: EmotionPi
             key={option.value}
             onPress={() => onSelect(option.value)}
             disabled={disabled}
+            accessibilityRole="button"
+            accessibilityLabel={option.label}
+            accessibilityState={{ selected: isSelected }}
             style={[
               styles.chip,
               { backgroundColor: c.glassFill, borderColor: c.hairline },
@@ -46,8 +49,8 @@ function EmotionPickerComponent({ value, onSelect, disabled = false }: EmotionPi
               disabled && styles.chipDisabled,
             ]}
           >
-            <Text style={styles.emoji}>{option.emoji}</Text>
-            <Text style={[styles.label, { color: c.textSecondary }, isSelected && { color: c.accentInk }]}>
+            <Text maxFontSizeMultiplier={1.2} style={styles.emoji}>{option.emoji}</Text>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.label, { color: c.textSecondary }, isSelected && { color: c.accentInk }]}>
               {option.label}
             </Text>
           </PressableScale>
@@ -62,23 +65,21 @@ export const EmotionPicker = memo(EmotionPickerComponent);
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
   },
   chip: {
-    flexDirection: 'row',
+    flex: 1,
     alignItems: 'center',
-    gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 18,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 10,
   },
   chipDisabled: {
     opacity: 0.5,
   },
   emoji: {
-    fontSize: 16,
+    fontSize: 24,
   },
   label: {
     fontSize: 12,

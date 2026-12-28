@@ -440,7 +440,7 @@ export default function EndCreditsStory({ review: r, theater, onClose, onBreakdo
 
   useEffect(() => {
     if (!auto) return;
-    if (paused) cancelAnimation(progress); else if (progress.value > 0 && progress.value < 1) run(progress.value);
+    if (paused) cancelAnimation(progress); else if (progress.value < 1) run(progress.value);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paused]);
 

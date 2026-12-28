@@ -15,7 +15,7 @@ interface UserRowProps {
   username: string;
   profilePicture: string | null;
   isFollowing: boolean;
-  /** e.g. "Follows you" — omitted when there's nothing worth saying. */
+  /** e.g. "6 shows in common" — omitted when there's nothing worth saying. */
   subtitle?: string;
   /** Hides the FollowButton entirely — used when the row represents the
    *  viewer's own account (search already excludes self, but connections
@@ -30,7 +30,7 @@ function UserRow({ username, profilePicture, isFollowing, subtitle, isSelf }: Us
 
   return (
     <PressableScale
-      style={[styles.row, { borderColor: c.hairline }]}
+      style={[styles.row, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
       onPress={() => router.push(`/user/${username}` as any)}
     >
       {profilePicture ? (
@@ -47,7 +47,7 @@ function UserRow({ username, profilePicture, isFollowing, subtitle, isSelf }: Us
           {username}
         </Text>
         {subtitle ? (
-          <Text style={[styles.subtitle, { color: c.textTertiary }]} numberOfLines={1}>
+          <Text style={[styles.subtitle, { color: c.textSecondary }]} numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
@@ -62,19 +62,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    minHeight: 70,
+    padding: 12,
+    marginBottom: 10,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
   },
   avatarFallback: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -86,11 +88,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   username: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
   subtitle: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 1,
   },
 });

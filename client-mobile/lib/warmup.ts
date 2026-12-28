@@ -15,15 +15,15 @@ import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from './api';
 
-const HEALTH_URL = `${API_BASE_URL}/health/`;
-
 /** One bare health ping — deliberately not the shared `api` instance, so it
  *  never attaches an auth header or engages the 401-refresh interceptor. A
  *  sleeping dyno has nothing to authenticate against yet; this only needs
  *  to know "is anything answering". */
 export async function pingHealth(timeoutMs = 5000, signal?: AbortSignal): Promise<boolean> {
   try {
-    await axios.get(HEALTH_URL, { timeout: timeoutMs, signal });
+    // Built per call: api.ts imports this file, so API_BASE_URL may not be set
+    // yet while the modules load.
+    await axios.get(`${API_BASE_URL}/health/`, { timeout: timeoutMs, signal });
     return true;
   } catch {
     return false;

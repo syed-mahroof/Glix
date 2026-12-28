@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glix · Watch List ticket card, round 3</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--lime:#E4FA1A;--on:#000}
+  body{background:#17181a;color:#e9e9e9;font-family:-apple-system,"SF Pro Text","Segoe UI",Roboto,sans-serif;padding:28px 24px 60px;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  button:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+  .top{max-width:1240px;margin:0 auto 26px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .top h1{font-size:20px;letter-spacing:-.3px;margin-right:auto}
+  .top button{height:40px;padding:0 16px;border-radius:20px;background:#2a2c2f;font-size:13px;font-weight:600}
+  .top p{flex-basis:100%;font-size:13px;color:#a9abae;line-height:1.5}
+  .board{display:flex;flex-wrap:wrap;gap:36px 28px;justify-content:center;max-width:1240px;margin:0 auto}
+  .opt{width:380px}
+  .opt h2{font-size:17px;letter-spacing:-.2px;margin-bottom:4px}
+  .opt>p{font-size:13px;line-height:1.45;color:#a9abae;min-height:40px;margin-bottom:12px}
+
+  /* phone: real Glix tokens from lib/theme.ts */
+  .ph{--bg:#000;--card:#161616;--line:rgba(255,255,255,.12);--t1:#fff;--t2:rgba(255,255,255,.75);--t3:rgba(255,255,255,.62);--ink:#E4FA1A;--dim:rgba(228,250,26,.14);--track:rgba(255,255,255,.18);--glass:rgba(30,30,30,.65);--glow:rgba(120,135,10,.62);--ring:rgba(255,255,255,.2);--wash:rgba(12,12,12,.66);
+    position:relative;width:380px;height:780px;border-radius:44px;border:8px solid #303236;overflow:hidden;background:radial-gradient(120% 210px at 45% 0,var(--glow),transparent),var(--bg);color:var(--t1)}
+  .light .ph{--bg:#EDEEEA;--card:#FBFBF8;--line:rgba(17,19,8,.1);--t1:#111308;--t2:rgba(17,19,8,.72);--t3:rgba(17,19,8,.66);--ink:#434F08;--dim:rgba(150,175,0,.16);--track:rgba(17,19,8,.16);--glass:rgba(251,251,248,.88);--glow:rgba(215,235,60,.45);--ring:rgba(17,19,8,.24);--wash:rgba(251,251,248,.76)}
+  .st{display:flex;justify-content:space-between;padding:14px 24px 0;font-size:13px;font-weight:600}
+  .hd{padding:18px 20px 12px;font-size:28px;font-weight:700;letter-spacing:-1px;display:flex;gap:14px}.hd i{font-style:normal;color:var(--t3)}
+  .sg{margin:0 20px;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--glass);display:flex;padding:3px;font-size:12px;font-weight:500}
+  .sg span{flex:1;display:grid;place-items:center;border-radius:11px;color:var(--t2)}.sg .a,.pl .a{background:var(--lime);color:#000}
+  .pl{display:flex;gap:8px;padding:12px 0 14px 16px;overflow:hidden}
+  .pl span{white-space:nowrap;font-size:11px;font-weight:600;letter-spacing:.4px;padding:8px 14px;border-radius:16px;background:var(--glass);border:1px solid var(--line);color:var(--t2)}
+  .ls{padding:0 14px}
+  .nv{position:absolute;left:20px;right:20px;bottom:18px;height:62px;border-radius:31px;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-around;color:var(--t3)}
+  .nv b{width:46px;height:46px;border-radius:50%;background:var(--lime);color:#000;display:grid;place-items:center}
+  svg{display:block}
+  .cd{position:relative;overflow:hidden}
+  .el{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.14;text-wrap:balance}
+  .tx{flex:1;min-width:0}
+  .code{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+  .seg{display:flex;gap:3px}.seg i{flex:1;height:3px;border-radius:2px;background:var(--track);transition:background-color calc(.2s*var(--s,1)) calc(.1s*var(--s,1))}
+  .seg .d{background:var(--ink)}.seg .n{background:var(--t2)}
+
+  /* the tick, shared by every design: ghost tick at rest, disc + drawn tick on tap */
+  .go{flex:none;position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;transition:transform .1s cubic-bezier(.23,1,.32,1);-webkit-tap-highlight-color:transparent}
+  .go:active{transform:scale(.94)}
+  .go:disabled{cursor:default}
+  .go:disabled .ghost,.go:disabled .rest{opacity:.25}
+  .tk{position:relative;width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
+  .tk>*{position:absolute;pointer-events:none}
+  .rest{inset:0;border-radius:50%;box-shadow:inset 0 0 0 1.75px var(--ring)}
+  .disc,.rip{inset:0;border-radius:50%;background:var(--lime);opacity:0}
+  .rip{background:none;box-shadow:inset 0 0 0 2px var(--ink)}
+  .tk path{fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  .ghost{stroke:var(--t1);opacity:.42}
+  .draw{stroke:#000;stroke-dasharray:1;opacity:0}
+  .full .disc,.full .draw{opacity:1}.full .ghost{opacity:0!important}
+
+  /* C · Ticket */
+  .c3{display:flex;height:92px;margin-bottom:8px;overflow:visible}
+  .c3 .main,.c3 .go{background:var(--card);-webkit-mask:var(--m);-webkit-mask-composite:source-in;mask:var(--m);mask-composite:intersect}
+  .c3 .main{flex:1;min-width:0;display:flex;align-items:center;gap:11px;padding:8px 13px 8px 8px;border-radius:16px 0 0 16px;--m:radial-gradient(circle 8px at 100% 0,#0000 96%,#000),radial-gradient(circle 8px at 100% 100%,#0000 96%,#000)}
+  .c3 .main img{width:51px;height:76px;border-radius:9px;object-fit:cover}
+  .c3 .t{font-size:15px;font-weight:700;letter-spacing:-.25px}.c3 .e{font-size:12px;color:var(--t2);margin:2px 0 7px}.c3 .m{font-size:11.5px;color:var(--t3);margin-top:5px}
+  .c3 .go{width:64px;height:92px;align-content:center;gap:5px;border-radius:0 16px 16px 0;--m:radial-gradient(circle 8px at 0 0,#0000 96%,#000),radial-gradient(circle 8px at 0 100%,#0000 96%,#000)}
+  .c3 .go:before{content:"";position:absolute;left:-1px;top:12px;bottom:12px;border-left:2px dashed var(--ring)}
+  .c3 .go:active{transform:none}.c3 .go:active .tk{transform:scale(.92)}
+  .c3 .no{font-size:19px;font-weight:800;letter-spacing:-.5px;font-variant-numeric:tabular-nums;line-height:1}
+  .c3 .tk{width:30px;height:30px;transition:transform .1s}.c3 .tk svg{width:16px;height:16px}
+  .c3 .torn{position:absolute;right:0;top:0;pointer-events:none;transform-origin:0 100%;z-index:2}
+
+
+  /* round 3 tickets: one outline, cut and stroked from the same path (react-native-svg can draw it as is) */
+  .k{position:relative;margin-bottom:8px;height:var(--h);color:var(--t1)}
+  .k .bd,.k .go{position:absolute;top:0;height:var(--h);clip-path:var(--cp);background:var(--card);overflow:hidden;border-radius:0}
+  .k .bd{left:0;width:268px;display:flex;align-items:center}
+  .k .go{left:268px;width:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;transform-origin:0 100%;transition:transform .14s cubic-bezier(.23,1,.32,1)}
+  .k .go:active{transform:rotate(2.5deg)}
+  .k .ol{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--edge,var(--line));stroke-width:2;pointer-events:none}
+  .k .tx{position:relative;padding-right:14px}
+  .k .t{font-size:15.5px;font-weight:700;letter-spacing:-.3px}
+  .k .e{font-size:12.5px;color:var(--t2);margin:1px 0 6px}
+  .k .m{font-size:11.5px;color:var(--t2);margin-top:4px}
+  .k .new{color:var(--ink);font-weight:700}
+  .k .sn{position:relative;font-size:11px;font-weight:600;color:var(--t2);line-height:1}
+  .k .no{position:relative;font-size:21px;font-weight:800;letter-spacing:-.7px;line-height:1;margin:3px 0 7px;font-variant-numeric:tabular-nums}
+  .k .tk{width:30px;height:30px;transition:transform .1s}.k .tk svg{width:16px;height:16px}
+  .k .go:active .tk{transform:scale(.92)}
+  .k .wt{position:relative;font-size:11px;font-weight:600;height:30px;display:grid;place-items:center;color:var(--t2)}
+  .k .wt:empty,.k .go:disabled .tk{display:none}
+  .k .torn{z-index:5;pointer-events:none}
+  .k .w{position:absolute;left:-34px;top:-40px;width:336px;height:calc(100% + 80px);object-fit:cover;filter:blur(26px) saturate(1.5)}
+  .k .veil{position:absolute;inset:0;background:var(--wash)}
+  .k .p{position:relative;height:100%;object-fit:cover;flex:none}
+  .k .stamp{position:absolute;width:54px;height:54px;border-radius:50%;border:2px solid var(--lime);color:var(--lime);background:rgba(0,0,0,.72);display:grid;place-content:center;text-align:center;font-size:11px;font-weight:800;line-height:1.15;transform:rotate(-12deg);opacity:0;box-shadow:inset 0 0 0 2px rgba(0,0,0,.72),inset 0 0 0 3px var(--lime)}
+  .k .stamp b{font-size:15px}
+  .k.used .stamp{opacity:1}.k.used .go:not(.torn){visibility:hidden}
+
+  /* C1 tinted stock */
+  .k1 .p{width:72px;margin-right:6px;-webkit-mask:linear-gradient(90deg,#000 72%,#0000);mask:linear-gradient(90deg,#000 72%,#0000)}
+  .k1 .go .veil{background:var(--stub)}.k1 .go .w{left:-268px}
+  .k1 .stamp{left:7px;top:19px}
+  /* C2 box office */
+  .k2 .p{width:62px;margin-right:13px}.k2 .stamp{left:4px;top:19px}
+  .k2 .go{background:var(--card2)}
+  .k2 .bars{display:flex;align-items:flex-end;gap:3px;height:13px}.k2 .bars i{width:4px;height:13px;border-radius:1px;background:var(--track);transition:background-color calc(.2s*var(--s,1)) calc(.1s*var(--s,1))}
+  .k2 .bars .d{background:var(--ink)}.k2 .bars .n{background:var(--t2)}
+  .k2 .bars i{flex:none}.k2 .bars>span{white-space:nowrap;font-size:11.5px;color:var(--t2);margin-left:7px;line-height:13px;font-variant-numeric:tabular-nums}
+  .k2.first .go:not(:disabled){background:var(--lime);--t1:#000;--t2:rgba(0,0,0,.72);--ring:rgba(0,0,0,.6);--edge:rgba(0,0,0,.12);color:#000}
+  .k2.first .disc{background:#000}.k2.first .draw{stroke:var(--lime)}.k2.first .rip{box-shadow:inset 0 0 0 2px #000}.k2.first .ghost{opacity:.75}
+  /* C3 premiere: art tickets stay dark in both themes */
+  .k3{--ink:#E4FA1A;--t1:#fff;--t2:rgba(255,255,255,.86);--track:rgba(255,255,255,.3);--ring:rgba(255,255,255,.5);--edge:rgba(255,255,255,.2)}
+  .k3 .bg{position:absolute;inset:0;width:336px;height:100%;object-fit:cover;object-position:50% 24%;max-width:none}
+  .k3 .bd .veil{background:linear-gradient(90deg,rgba(0,0,0,.84),rgba(0,0,0,.56) 50%,rgba(0,0,0,.06) 92%)}
+  .k3 .go .bg{left:-268px;filter:blur(9px);transform:scale(1.12)}.k3 .go .veil{background:rgba(14,14,14,.6)}
+  .k3 .tx{padding-left:15px}.k3 .t{font-size:17px;font-weight:800;max-width:180px}.k3 .stamp{right:14px;top:24px}
+  .k3 .seg{width:172px}
+  .ph{--card2:#262626;--stub:rgba(12,12,12,.42)}.light .ph{--card2:#EFF0E8;--stub:rgba(251,251,248,.52)}
+</style>
+</head>
+<body>
+<div class="top"><h1>The ticket, round 3</h1><button id="pl">Tear a stub</button><button id="fi">Finish a season</button><button id="sl" aria-pressed="false">Slow motion</button><button id="th">Show light theme</button><button id="rs">Reset episodes</button>
+<p>Tap any stub, or press and hold to feel it start to tear. Artwork: TMDB. Stick's episode count and dates after E07 are sample data.</p></div>
+<div class="board" id="bd"></div>
+<script>
+const I='https://image.tmdb.org/t/p/';
+const S0=[
+ {t:'Stick',p:'3zkHz1s4PpukMJRs3npzbGK10iV',b:'ohdPzbMNCzg2T1iWPamedyP3oyi',s:2,n:10,e:7,min:33,old:'14 DAYS AGO',eps:{7:['Bogey Nights','2 weeks ago'],8:['Episode 8','Last week'],9:['Episode 9','New today'],10:['Episode 10','Airs in 7 days',1]}},
+ {t:"It's Always Sunny in Philadelphia",p:'o0tMMK33JqmtpcWw0H41cEr9xQB',b:'mh3Rj0RDDYVYwu6SPvJjyjGz2s6',s:10,n:10,e:9,min:22,old:'4304 DAYS AGO',eps:{9:['Frank Retires','Mar 2015'],10:['Ass Kickers United: Mac and Charlie Join a Cult','Mar 2015']}},
+ {t:'Severance',p:'pPHpeI2X1qEd1CS1SeyrdhZ4qnT',b:'ixgFmf1X59PUZam2qbAfskx2gQr',s:2,n:10,e:7,min:50,old:'672 DAYS AGO',eps:{7:['Chikhai Bardo','Feb 2025'],8:['Sweet Vitriol','Mar 2025'],9:['The After Hours','Mar 2025'],10:['Cold Harbor','Mar 2025']}}];
+let st;const reset=()=>st=Array.from({length:4},()=>S0.map(x=>({...x})));reset();
+const P=n=>String(n).padStart(2,'0');
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let S=1;const OUT='cubic-bezier(.23,1,.32,1)';
+const tick=(z=21,arcs='')=>`<span class="tk">${arcs}<i class="rest"></i><i class="rip"></i><i class="disc"></i><svg width="${z}" height="${z}" viewBox="0 0 24 24" aria-hidden="true"><path class="ghost" d="M4.5 12.5l5 5L19.5 7"/><path class="draw" pathLength="1" d="M4.5 12.5l5 5L19.5 7"/></svg></span>`;
+const cls=(x,i)=>i<x.e-1?'d':i==x.e-1?'n':'';
+const seg=x=>`<div class="seg" role="img" aria-label="${x.e-1} of ${x.n} episodes watched">${Array.from({length:x.n},(_,i)=>`<i data-s class="${cls(x,i)}"></i>`).join('')}</div>`;
+const arcs=x=>`<svg class="arcs" width="44" height="44" aria-hidden="true">${Array.from({length:x.n},(_,i)=>`<circle data-s class="${cls(x,i)}" cx="22" cy="22" r="20.5" pathLength="${x.n}" stroke-dasharray=".72 ${x.n}" stroke-dashoffset="${-i-.14}"/>`).join('')}</svg>`;
+const over=x=>x.e>x.n;
+const left=x=>over(x)?`All ${x.n} watched`:x.n==x.e?'Season finale':`${x.n-x.e+1} left`;
+const ep=x=>x.eps[x.e]||['Season complete','',1];
+const when=x=>ep(x)[1];
+const meta=x=>left(x)+(when(x)?' · '+when(x):'');
+const code=x=>`<span class="code">S${P(x.s)}${over(x)?'':' · E'+P(x.e)}</span>`;
+const go=(x,h)=>`<button class="go ${over(x)?'full':''}" ${ep(x)[2]?'disabled':''} aria-label="Mark ${x.t} episode ${x.e} watched">${h}</button>`;
+const im=(k,s,c='')=>`<img class="${c}" src="${I}${s}/${k}.jpg" alt="">`;
+const line=x=>`<div class="e el" data-f>${code(x)}&ensp;${ep(x)[0]}</div>`;
+
+// ticket outline: corner notches + half-punched holes on the seam, so a torn stub keeps a real perforated edge
+const holes=(H,x,up)=>{const n=Math.round((H-16)/7.6),g=(H-16)/n,o=[];for(let i=0;i<n;i++){const c=8+g*(up?n-i-.5:i+.5),a=up?1.9:-1.9;o.push(`V${(c+a).toFixed(2)}A1.9 1.9 0 0 0 ${x} ${(c-a).toFixed(2)}`)}return o.join('')};
+const body=H=>`M16 0H260A8 8 0 0 0 268 8${holes(H,268)}V${H-8}A8 8 0 0 0 260 ${H}H16A16 16 0 0 1 0 ${H-16}V16A16 16 0 0 1 16 0Z`;
+const stub=H=>`M8 0H52A16 16 0 0 1 68 16V${H-16}A16 16 0 0 1 52 ${H}H8A8 8 0 0 0 0 ${H-8}${holes(H,0,1)}V8A8 8 0 0 0 8 0Z`;
+const ol=d=>`<svg class="ol" aria-hidden="true"><path d="${d}"/></svg>`;
+const mt=x=>left(x)+(when(x)&&!ep(x)[2]?` · <span class="${when(x)=='New today'?'new':''}">${when(x)}</span>`:'');
+const K=(c,H,art,sart,mid)=>(x,i)=>`<div class="k ${c} ${i?'':'first'} ${over(x)?'used':''}" style="--h:${H}px"><div class="bd" style="--cp:path('${body(H)}')">${art(x)}<div class="tx"><div class="t tt">${x.t}</div><div class="e el" data-f>${ep(x)[0]}</div>${mid(x)}</div>${ol(body(H))}<div class="stamp" aria-hidden="true"><b>S${P(x.s)}</b>SEEN</div></div><button class="go" style="--cp:path('${stub(H)}')" ${ep(x)[2]?'disabled':''} aria-label="Mark ${x.t} season ${x.s} episode ${x.e} watched">${sart(x)}<span class="sn">S${P(x.s)}</span><span class="no" data-n>E${P(Math.min(x.e,x.n))}</span>${tick()}<span class="wt" data-w>${ep(x)[2]&&!over(x)?'7 days':''}</span>${ol(stub(H))}</button></div>`;
+const wash=x=>im(x.p,'w185','w')+'<div class="veil"></div>';
+const m=x=>`<div class="m el" data-f>${mt(x)}</div>`;
+const V=[
+ x=>`<div class="cd c3"><div class="main">${im(x.p,'w342')}<div class="tx"><div class="t tt">${x.t}</div><div class="e el" data-f>${ep(x)[0]}</div>${seg(x)}<div class="m el" data-f>S${P(x.s)} · ${meta(x)}</div></div></div>${go(x,`<span class="no" data-n>${over(x)?'Done':'E'+P(x.e)}</span>${tick()}`)}</div>`,
+ K('k1',92,x=>wash(x)+im(x.p,'w342','p'),wash,x=>seg(x)+m(x)),
+ K('k2',92,x=>im(x.p,'w342','p'),()=>'',x=>`<div class="bars" role="img" aria-label="${x.e-1} of ${x.n} episodes watched">${Array.from({length:x.n},(_,i)=>`<i data-s class="${cls(x,i)}"></i>`).join('')}<span data-f>${mt(x)}</span></div>`),
+ K('k3',104,x=>im(x.b,'w780','bg')+'<div class="veil"></div>',x=>im(x.b,'w780','bg')+'<div class="veil"></div>',x=>seg(x)+m(x))];
+const N=[['C · round 2','The ticket you saw last time, for comparison.'],
+ ['C1 · Tinted stock','Ticket paper takes the poster\'s colour, and the poster fades into it. 92 px.'],
+ ['C2 · Box office','Your next show gets a yellow stub, the rest stay quiet. Episodes show as printed bars. 92 px.'],
+ ['C3 · Premiere','The show\'s backdrop is printed across the ticket, with a frosted stub. 104 px.']];
+const ic=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const nav=`<div class="nv"><b>${ic('<path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/>')}</b>${ic('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 12h18"/>')}${ic('<circle cx="12" cy="12" r="10"/><path d="m16 8-2 6-6 2 2-6z"/>')}${ic('<circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/>')}</div>`;
+bd.innerHTML=N.map((n,k)=>`<section class="opt"><h2>${n[0]}</h2><p>${n[1]}</p><div class="ph"><div class="st"><span>7:34</span><span>26%</span></div><div class="hd">Shows <i>Anime</i></div><div class="sg"><span class="a">WATCH LIST</span><span>UPCOMING</span></div><div class="pl"><span class="a">WATCH NEXT</span><span>HAVEN'T WATCHED FOR A WHILE</span></div><div class="ls" data-k="${k}"></div>${nav}</div></section>`).join('');
+const list=k=>document.querySelector(`[data-k="${k}"]`);
+const all=()=>V.forEach((v,k)=>list(k).innerHTML=st[k].map(v).join(''));all();
+const an=(el,f,ms,o={})=>el&&el.animate(f,{duration:ms*S,delay:(o.d||0)*S,easing:o.e||'linear',fill:o.fill||'none'});
+const stop=el=>el.getAnimations({subtree:true}).forEach(a=>a instanceof CSSTransition||a.cancel());
+
+// text: old line lifts out, new one rises in
+function roll(el,html){el._n=html;if(RM){el.innerHTML=html;return}
+  clearTimeout(el._t);an(el,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-5px)'}],80,{e:OUT,fill:'forwards'});
+  el._t=setTimeout(()=>{el.innerHTML=el._n;el.getAnimations().forEach(a=>a.cancel());an(el,[{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],170,{e:OUT})},80*S)}
+
+// 420 ms: disc 0-130, tick draws 40-190, ripple 70-400, disc clears 290-420 (stays when the season is done)
+function tap(tk,stay){
+  const q=c=>tk.querySelector(c),T=420,m=t=>t/T;
+  if(RM){an(q('.disc'),[{opacity:0},{opacity:1,offset:.3},{opacity:1,offset:.7},{opacity:stay?1:0}],T);an(q('.draw'),[{opacity:0},{opacity:1,offset:.3},{opacity:1,offset:.7},{opacity:stay?1:0}],T);return}
+  an(q('.disc'),[{opacity:0,transform:'scale(.6)',easing:OUT},{opacity:1,transform:'scale(1)',offset:m(130)},{opacity:1,transform:'scale(1)',offset:m(290),easing:'ease-out'},{opacity:stay?1:0,transform:stay?'none':'scale(.94)'}],T);
+  an(q('.draw'),[{opacity:0,strokeDashoffset:1},{opacity:0,strokeDashoffset:1,offset:m(39)},{opacity:1,strokeDashoffset:.92,offset:m(40),easing:OUT},{opacity:1,strokeDashoffset:0,offset:m(190)},{opacity:1,strokeDashoffset:0,offset:m(290)},{opacity:stay?1:0,strokeDashoffset:0}],T);
+  an(q('.ghost'),[{opacity:0},{opacity:0,offset:m(300)},{}],T);
+  an(q('.rip'),[{opacity:.55,transform:'scale(1)'},{opacity:0,transform:'scale(1.38)'}],330,{d:70,e:OUT});
+  an(tk.querySelector('svg:not(.arcs)'),[{transform:'scale(.86) rotate(-6deg)',easing:OUT},{transform:'scale(1.07) rotate(0)',offset:.45,easing:'ease-out'},{transform:'none'}],T)}
+
+
+function mark(k,i){
+  const x=st[k][i],card=list(k).children[i],g=card.querySelector('.go:not(.torn)');if(g.disabled||over(x))return;
+  x.e++; // committed at tap time, the animation never blocks the next tap
+  const tmp=document.createElement('div');tmp.innerHTML=V[k](x,i);const nx=tmp.firstElementChild,ng=nx.querySelector('.go'),done=over(x);
+  const torn=RM?null:g.cloneNode(true);if(torn){torn.classList.add('torn');torn.setAttribute('aria-hidden','true');torn.tabIndex=-1}
+  stop(g);
+  const b=nx.querySelectorAll('[data-f]');card.querySelectorAll('[data-f]').forEach((el,j)=>{if((el._n??el.innerHTML)!=b[j].innerHTML)roll(el,b[j].innerHTML)});
+  const d=nx.querySelectorAll('[data-s]');card.querySelectorAll('[data-s]').forEach((el,j)=>el.setAttribute('class',d[j].getAttribute('class')));
+  card.querySelector('[role=img]')?.setAttribute('aria-label',nx.querySelector('[role=img]').getAttribute('aria-label'));
+  g.querySelector('[data-n]').textContent=ng.querySelector('[data-n]').textContent;const w=g.querySelector('[data-w]');if(w)w.textContent=ng.querySelector('[data-w]').textContent;
+  g.disabled=ng.disabled;g.setAttribute('aria-label',ng.getAttribute('aria-label'));
+  if(k==0)g.classList.toggle('full',done);
+  if(k&&done){card.classList.add('used');const s=card.querySelector('.stamp');
+    RM||an(s,[{opacity:0,transform:'rotate(-20deg) scale(1.7)',easing:'cubic-bezier(.5,0,.9,.6)'},{opacity:1,transform:'rotate(-12deg) scale(.94)',offset:.55,easing:OUT},{opacity:1,transform:'rotate(-12deg) scale(1)'}],300,{d:360,fill:'backwards'})}
+  if(!torn)return;
+  card.append(torn);tap(torn.querySelector('.tk'),true);
+  if(k==0){an(torn,[{transform:'none',opacity:1},{transform:'none',opacity:1,offset:.42,easing:'cubic-bezier(.4,0,.7,.6)'},{transform:'rotate(5deg)',opacity:1,offset:.6,easing:'cubic-bezier(.4,.2,.8,.8)'},{transform:'translate(26px,34px) rotate(20deg)',opacity:0}],460,{fill:'forwards'}).onfinish=()=>torn.remove();an(g,[{opacity:.4},{opacity:.4,offset:.45},{opacity:1}],460);return}
+  // 0-190 tick draws, 190-300 seam opens from the top, 300-520 stub drops; the next stub feeds out of the ticket at 250
+  an(torn,[{transform:'none',opacity:1},{transform:'none',opacity:1,offset:.36,easing:'cubic-bezier(.3,0,.4,1)'},{transform:'translateX(3px) rotate(7deg)',opacity:1,offset:.58,easing:'cubic-bezier(.45,.05,.8,.6)'},{transform:'translate(16px,58px) rotate(19deg)',opacity:0}],520,{fill:'forwards'}).onfinish=()=>torn.remove();
+  an(g,[{opacity:0,transform:'translateX(-12px)',easing:OUT},{opacity:1,transform:'none'}],240,{d:250,fill:'backwards'})}
+bd.onclick=e=>{const g=e.target.closest('.go');if(!g)return;const c=g.closest('.cd,.k'),l=c.parentNode;mark(+l.dataset.k,[...l.children].indexOf(c))};
+const put=(k,i,x)=>{st[k][i]=x;list(k).children[i].outerHTML=V[k](x,i)};
+pl.onclick=()=>{for(let k=0;k<4;k++){if(ep(st[k][0])[2])put(k,0,{...S0[0]});mark(k,0)}};
+fi.onclick=()=>{for(let k=0;k<4;k++){put(k,1,{...S0[1],e:10});mark(k,1)}};
+sl.onclick=()=>{S=S==1?4:1;document.body.style.setProperty('--s',S);sl.setAttribute('aria-pressed',S==4);sl.textContent=S==4?'Normal speed':'Slow motion'};
+rs.onclick=()=>{reset();all()};
+th.onclick=()=>{th.textContent=document.body.classList.toggle('light')?'Show dark theme':'Show light theme'};
+</script>
+</body>
+</html>

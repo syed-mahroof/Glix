@@ -68,86 +68,100 @@ function EpisodeRowComponent({
   // Gated on the real air instant, not the network-local date (see hasAiredAt).
   const isAired = hasAiredAt(episode.air_date, episode.air_datetime, airsTime, airsTimezone);
   const toggleDisabled = isToggling || (!isAired && !episode.is_watched);
+  const title = episode.title || `Episode ${episode.episode_number}`;
+  const episodeName = episode.title ? `episode ${episode.episode_number}, ${title}` : `episode ${episode.episode_number}`;
+  const overview = episode.overview || 'No description available.';
+  const revealSynopsis = () => {
+    setIsRevealed(true);
+    setDecrypt(true);
+  };
 
   return (
-    <PressableScale
-      style={[styles.row, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
-      onPress={() => onPress(episode.tmdb_id)}
-    >
-      <Image
-        source={episode.still_path ? { uri: `${STILL_BASE_URL}${episode.still_path}` } : undefined}
-        style={[styles.still, { backgroundColor: c.bgElevated }]}
-        contentFit="cover"
-        transition={150}
-        // FlashList recycles this row: without a key the previous episode's
-        // still shows until the new one loads.
-        recyclingKey={String(episode.tmdb_id)}
-        cachePolicy="memory-disk"
-      />
-
-      <View style={styles.textColumn}>
-        <Text style={[styles.episodeLabel, { color: c.accentInk }]}>
-          E{pad(episode.episode_number)} · {episode.runtime_minutes || '—'} min
-        </Text>
-        <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={1}>
-          {episode.title || `Episode ${episode.episode_number}`}
-        </Text>
-
-        {showOverview ? (
-          decrypt ? (
-            <ScrambleText text={episode.overview || 'No description available.'} style={[styles.overview, { color: c.textSecondary }]} numberOfLines={2} />
-          ) : (
-            <Text style={[styles.overview, { color: c.textSecondary }]} numberOfLines={2}>
-              {episode.overview || 'No description available.'}
-            </Text>
-          )
-        ) : (
-          <PressableScale
-            onPress={(event) => {
-              event.stopPropagation();
-              setIsRevealed(true);
-              setDecrypt(true);
-            }}
-            style={styles.spoilerRow}
-            hitSlop={4}
-          >
-            <Eye color={c.textTertiary} size={12} />
-            <Text style={[styles.spoilerText, { color: c.textTertiary }]}>Tap to reveal synopsis</Text>
-          </PressableScale>
-        )}
-
-        {episode.air_date ? (
-          <Text style={[styles.airDate, { color: c.textTertiary }]}>{episode.air_date}</Text>
-        ) : null}
-      </View>
-
+    <View style={[styles.row, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
       <PressableScale
-        onPress={(event) => {
-          event.stopPropagation();
-          onToggleWatched(episode.tmdb_id);
+        style={styles.details}
+        onPress={() => onPress(episode.tmdb_id)}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${episodeName}`}
+        accessibilityValue={showOverview ? { text: overview } : undefined}
+        accessibilityActions={showOverview ? undefined : [{ name: 'revealSynopsis', label: 'Reveal synopsis' }]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'revealSynopsis') revealSynopsis();
         }}
+      >
+        <Image
+          source={episode.still_path ? { uri: `${STILL_BASE_URL}${episode.still_path}` } : undefined}
+          style={[styles.still, { backgroundColor: c.bgElevated }]}
+          contentFit="cover"
+          transition={150}
+          // FlashList recycles this row: without a key the previous episode's
+          // still shows until the new one loads.
+          recyclingKey={String(episode.tmdb_id)}
+          cachePolicy="memory-disk"
+        />
+
+        <View style={styles.textColumn}>
+          <Text style={[styles.episodeLabel, { color: c.accentInk }]}>
+            E{pad(episode.episode_number)} · {episode.runtime_minutes || '—'} min
+          </Text>
+          <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={2}>
+            {title}
+          </Text>
+
+          {showOverview ? (
+            decrypt ? (
+              <ScrambleText text={overview} style={[styles.overview, { color: c.textSecondary }]} numberOfLines={2} />
+            ) : (
+              <Text style={[styles.overview, { color: c.textSecondary }]} numberOfLines={2}>
+                {overview}
+              </Text>
+            )
+          ) : (
+            <PressableScale
+              onPress={(event) => {
+                event.stopPropagation();
+                revealSynopsis();
+              }}
+              accessible={false}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={styles.spoilerRow}
+              hitSlop={4}
+            >
+              <Eye color={c.textTertiary} size={12} />
+              <Text style={[styles.spoilerText, { color: c.textTertiary }]}>Tap to reveal synopsis</Text>
+            </PressableScale>
+          )}
+
+          {episode.air_date ? (
+            <Text style={[styles.airDate, { color: c.textTertiary }]}>{episode.air_date}</Text>
+          ) : null}
+        </View>
+      </PressableScale>
+      <PressableScale
+        onPress={() => onToggleWatched(episode.tmdb_id)}
         disabled={toggleDisabled}
-        hitSlop={8}
-        style={[
+        style={styles.watchTarget}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: episode.is_watched, disabled: toggleDisabled }}
+        accessibilityLabel={`Mark ${episodeName} as ${episode.is_watched ? 'unwatched' : 'watched'}`}
+        accessibilityHint={!isAired && !episode.is_watched ? "Hasn't aired yet" : undefined}
+      >
+        <View style={[
           styles.watchToggle,
           { borderColor: c.hairline },
           episode.is_watched && { backgroundColor: c.accentFill, borderColor: c.accentFill },
           !isAired && !episode.is_watched && styles.watchToggleDisabled,
-        ]}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: episode.is_watched, disabled: toggleDisabled }}
-        accessibilityLabel={
-          !isAired && !episode.is_watched ? "Hasn't aired yet" : episode.is_watched ? 'Mark as unwatched' : 'Mark as watched'
-        }
-      >
-        {isToggling ? (
-          <ActivityIndicator size="small" color={episode.is_watched ? c.onAccent : c.accentInk} />
-        ) : episode.is_watched ? (
-          <Check color={c.onAccent} size={16} strokeWidth={3} />
-        ) : null}
-        <SparkBurst trigger={spark} color={c.accentFill} />
+        ]}>
+          {isToggling ? (
+            <ActivityIndicator size="small" color={episode.is_watched ? c.onAccent : c.accentInk} />
+          ) : episode.is_watched ? (
+            <Check color={c.onAccent} size={16} strokeWidth={3} />
+          ) : null}
+          <SparkBurst trigger={spark} color={c.accentFill} />
+        </View>
       </PressableScale>
-    </PressableScale>
+    </View>
   );
 }
 
@@ -156,11 +170,17 @@ export const EpisodeRow = memo(EpisodeRowComponent);
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    gap: 10,
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 14,
-    padding: 8,
+    paddingLeft: 8,
+  },
+  details: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'center',
+    paddingVertical: 8,
   },
   still: {
     width: 92,
@@ -198,6 +218,12 @@ const styles = StyleSheet.create({
   airDate: {
     fontSize: 10,
     marginTop: 1,
+  },
+  watchTarget: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   watchToggle: {
     width: 28,

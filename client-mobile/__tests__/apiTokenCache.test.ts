@@ -84,6 +84,46 @@ describe('getAccessToken / setTokens / clearTokens', () => {
     expect(mockGetItemAsync).toHaveBeenCalledTimes(1);
   });
 
+  it('logs a 429 correlation ID and source without logging private request data or retrying', async () => {
+    mockGetItemAsync.mockResolvedValue('private-token');
+    const { api } = require('../lib/api');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const adapter = jest.fn(async (config: unknown) => {
+      throw Object.assign(new Error('429'), {
+        config, isAxiosError: true,
+        response: {
+          status: 429, data: 'private-response',
+          headers: { 'x-glix-rate-limit-source': 'tmdb', 'x-glix-request-id': 'glix-reference', 'rndr-id': 'render-reference', 'retry-after': '30' },
+        },
+      });
+    });
+    api.defaults.adapter = adapter;
+    try {
+      await expect(api.get('/users/private-name/?query=private-search')).rejects.toThrow('429');
+      expect(adapter).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('[Glix] HTTP 429', {
+        source: 'tmdb', route: '/users/:username/', method: 'GET',
+        requestId: 'glix-reference', renderId: 'render-reference', retryAfterMs: 30_000,
+      });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('private-');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('still retries a transient 503 on a Discover read', async () => {
+    mockGetItemAsync.mockResolvedValue('token');
+    const { api } = require('../lib/api');
+    api.defaults.adapter = jest.fn()
+      .mockImplementationOnce(async (config: unknown) => {
+        throw Object.assign(new Error('503'), { config, response: { status: 503 } });
+      })
+      .mockImplementationOnce(async (config: unknown) => ({ data: { sections: [] }, status: 200, headers: {}, config }));
+
+    await expect(api.get('/discover/feed/')).resolves.toMatchObject({ status: 200 });
+    expect(api.defaults.adapter).toHaveBeenCalledTimes(2);
+  });
+
   it('a failed refresh-token read never leaves later 401s waiting forever', async () => {
     mockGetItemAsync.mockImplementation((key: string) =>
       key === 'refresh_token' ? Promise.reject(new Error('keystore')) : Promise.resolve('tok')

@@ -124,6 +124,27 @@ class CommentSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
+class CommentFeedSerializer(CommentSerializer):
+    """A comment in the Community feed, where shows are mixed: it also says
+    what it is about. The view must select_related show and episode__show."""
+
+    about = serializers.SerializerMethodField()
+
+    class Meta(CommentSerializer.Meta):
+        fields = [*CommentSerializer.Meta.fields, "about"]
+
+    def get_about(self, obj: Comment) -> dict:
+        episode = obj.episode
+        show = episode.show if episode else obj.show
+        return {
+            "show": show.pk,
+            "title": show.title,
+            "poster_path": show.poster_path,
+            "season": episode.season_number if episode else None,
+            "episode": episode.episode_number if episode else None,
+        }
+
+
 class CommentReportSerializer(serializers.ModelSerializer):
     reporter = serializers.SerializerMethodField()
     comment_body_preview = serializers.SerializerMethodField()

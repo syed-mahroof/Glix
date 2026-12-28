@@ -1,5 +1,21 @@
 // client-mobile/lib/errors.ts
-import axios from 'axios';
+import axios, { AxiosHeaders, type AxiosResponse } from 'axios';
+
+export function responseHeader(headers: AxiosResponse['headers'] | undefined, name: string): unknown {
+  if (!headers) return undefined;
+  if (headers instanceof AxiosHeaders) return headers.get(name);
+  const key = Object.keys(headers).find((entry) => entry.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : headers[key];
+}
+
+export function retryAfterMs(error: unknown): number | null {
+  if (!axios.isAxiosError(error)) return null;
+  const hint = responseHeader(error.response?.headers, 'Retry-After');
+  if (typeof hint !== 'string' && typeof hint !== 'number') return null;
+  const value = String(hint).trim();
+  const wait = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(wait) ? Math.max(0, wait) : null;
+}
 
 // User-reported bug (2026-07-15): intermittent "Network Error" text showing
 // up across the app (Discover, movie/show detail, etc.) whenever a request
@@ -16,6 +32,18 @@ import axios from 'axios';
 export function extractErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const data = error.response?.data as Record<string, unknown> | undefined;
+    if (error.response?.status === 429) {
+      const wait = retryAfterMs(error);
+      if (wait) {
+        const seconds = Math.ceil(wait / 1000);
+        return seconds > 60
+          ? `Too many requests. Try again in ${Math.ceil(seconds / 60)} minutes.`
+          : `Too many requests. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+      }
+      if (!data || typeof data.detail !== 'string' || !data.detail.trim() || data.detail === 'TMDB rate limit exceeded.') {
+        return 'Too many requests. Try again shortly.';
+      }
+    }
     if (data && typeof data.detail === 'string' && data.detail.length > 0) {
       return data.detail;
     }

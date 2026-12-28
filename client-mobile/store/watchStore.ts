@@ -1,5 +1,7 @@
 // client-mobile/store/watchStore.ts
+import type { ProfileAppearance } from '../lib/profileAppearance';
 import React from 'react';
+import { finishedSeason } from '../lib/episodeMilestones';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { api } from '../lib/api';
@@ -34,6 +36,17 @@ const watchStorage = createDebouncedStorage();
 // the LATEST call is ever applied to state. An older response finishing
 // after a newer one already landed is discarded rather than clobbering it.
 let watchlistFetchSeq = 0;
+const WATCHLIST_FOCUS_MAX_AGE_MS = 60_000;
+let lastWatchlistRead: { version: number; at: number } | undefined;
+let pendingWatchlistRead: { version: number; promise: Promise<void> } | undefined;
+
+export function invalidateWatchlistReads(): void {
+  watchlistFetchSeq += 1;
+  lastWatchlistRead = undefined;
+  pendingWatchlistRead = undefined;
+}
+
+let movieWatchlistFetchSeq = 0;
 let historyFetchSeq = 0;
 let watchMutationVersion = 0;
 const pendingEpisodeIds = new Set<number>();
@@ -218,6 +231,8 @@ export interface WatchlistEntry {
    *  only counts episodes actually fetched from TMDB, not every episode the
    *  show really has). */
   seasons_cached: number;
+  /** The user's own stars, 0.5 to 5. Absent from an older server. */
+  my_rating?: number | null;
   added_at: string;
   updated_at: string;
 }
@@ -261,6 +276,8 @@ export interface UserProfile {
   email: string;
   profile_picture: string | null;
   is_private: boolean;
+  share_taste?: boolean;
+  appearance?: ProfileAppearance;
   total_time_watched: number;
   watched_days: number;
   watched_hours: number;
@@ -337,6 +354,7 @@ export interface RemovedMovieSnapshot {
 /** Phase 67 — payload for the series-finished celebration. See
  *  WatchStoreState.completedShow. */
 export interface CompletedShowInfo {
+  season?: { number: number; count: number; minutes: number | null; backdrop: string | null };
   showId: number;
   title: string;
   posterPath: string | null;
@@ -371,6 +389,11 @@ export interface MovieWatchlistItem {
    *  the user has tapped "Watch again" at least once. Independent of
    *  watched_at/is_watched, which only ever reflect the original watch. */
   rewatch_count: number;
+  /** The user's own stars, 0.5 to 5. Absent from an older server. */
+  my_rating?: number | null;
+  /** Latest theater visit: "IMAX 3D", "" when no format was logged, null
+   *  when there was no visit. Absent from an older server. */
+  theater_format?: string | null;
 }
 
 export interface MovieWatchlistBuckets {
@@ -690,6 +713,10 @@ interface WatchStoreState extends AnalyticsSlice {
   history: HistoryPage;
   profile: UserProfile | null;
   isLoadingWatchlist: boolean;
+  /** When the saved watch list was last read from the server (ms), and whether
+   *  the newest try failed: the calendar says how old its dates are. */
+  watchlistSyncedAt: number | null;
+  watchlistReadFailed: boolean;
   isLoadingMovies: boolean;
   isLoadingHistory: boolean;
   isLoadingProfile: boolean;
@@ -710,7 +737,7 @@ interface WatchStoreState extends AnalyticsSlice {
   selectedLanguage: string | null;
   setLanguageFilter: (language: string | null) => void;
 
-  fetchWatchlist: () => Promise<void>;
+  fetchWatchlist: (options?: { reuseRecent?: boolean }) => Promise<void>;
   fetchHistory: (page?: number) => Promise<void>;
   fetchNextHistoryPage: () => Promise<void>;
   fetchProfile: () => Promise<void>;
@@ -734,6 +761,9 @@ interface WatchStoreState extends AnalyticsSlice {
   bulkToggleWatchState: (episodeIds: number[], watched: boolean) => Promise<boolean>;
   setCatchupPreference: (showId: number, ignoreCatchup: boolean) => Promise<void>;
   clearError: () => void;
+  /** Keeps the stars on My Shows / My Movies in step with a review just saved
+   *  or deleted (null), without fetching the whole library again. */
+  setMyRating: (kind: 'show' | 'movie', tmdbId: number, rating: number | null) => void;
 
   // Show actions
   addShowToWatchlist: (showId: number) => Promise<boolean>;
@@ -962,6 +992,8 @@ export const useWatchStore = create<WatchStoreState>()(
       history: EMPTY_HISTORY_PAGE,
   profile: null,
   isLoadingWatchlist: false,
+  watchlistSyncedAt: null,
+  watchlistReadFailed: false,
   isLoadingMovies: false,
   isLoadingHistory: false,
   isLoadingProfile: false,
@@ -996,32 +1028,41 @@ export const useWatchStore = create<WatchStoreState>()(
   popUnlockedBadge: () => set((state) => ({ unlockedBadges: state.unlockedBadges.slice(1) })),
   clearCompletedShow: () => set({ completedShow: null }),
 
-  fetchWatchlist: async () => {
-    const seq = ++watchlistFetchSeq;
+  fetchWatchlist: async ({ reuseRecent } = {}) => {
     const mutationVersion = watchMutationVersion;
-    set({ isLoadingWatchlist: true, error: null });
-    try {
-      // page_size=all: load every entry unpaginated. The whole app derives
-      // from these in-memory buckets (Profile "My Shows" count, Shows Hub,
-      // Home/Upcoming tab, home-screen widget), so a paginated fetch capped
-      // all of them at 20/bucket — a 200-show import read as "My Shows: 40".
-      const response = await api.get<WatchlistBuckets>('/watchlist/?page_size=all');
-      // Discard if a newer fetchWatchlist() call has started since this one
-      // did — see watchlistFetchSeq's own comment. isLoadingWatchlist is
-      // left alone too: the newer call already owns that flag's lifecycle.
-      if (seq !== watchlistFetchSeq) return;
-      if (mutationVersion !== watchMutationVersion || pendingEpisodeIds.size) {
-        set({ isLoadingWatchlist: false });
-        return;
-      }
-      set({ watchlist: reconcileWatchlistBuckets(response.data), isLoadingWatchlist: false });
-      widgetWatchlistConfirmed = true;
-      widgetSignedOut = false;
-      get().syncWidgetData();
-    } catch (error) {
-      if (seq !== watchlistFetchSeq) return;
-      set({ error: extractErrorMessage(error), isLoadingWatchlist: false });
+    if (reuseRecent && !pendingEpisodeIds.size) {
+      if (pendingWatchlistRead?.version === mutationVersion) return pendingWatchlistRead.promise;
+      if (lastWatchlistRead?.version === mutationVersion &&
+          Date.now() - lastWatchlistRead.at < WATCHLIST_FOCUS_MAX_AGE_MS) return;
     }
+
+    const seq = ++watchlistFetchSeq;
+    const promise = (async () => {
+      set({ isLoadingWatchlist: true, error: null });
+      try {
+        // The app derives totals, Upcoming and widgets from the full buckets.
+        const response = await api.get<WatchlistBuckets>('/watchlist/?page_size=all');
+        if (seq !== watchlistFetchSeq) return;
+        if (mutationVersion !== watchMutationVersion || pendingEpisodeIds.size) {
+          set({ isLoadingWatchlist: false });
+          return;
+        }
+        const watchlist = reconcileWatchlistBuckets(response.data);
+        lastWatchlistRead = { version: mutationVersion, at: Date.now() };
+        set({ watchlist, isLoadingWatchlist: false, watchlistSyncedAt: Date.now(), watchlistReadFailed: false });
+        widgetWatchlistConfirmed = true;
+        widgetSignedOut = false;
+        get().syncWidgetData();
+      } catch (error) {
+        if (seq !== watchlistFetchSeq) return;
+        lastWatchlistRead = undefined;
+        set({ error: extractErrorMessage(error), isLoadingWatchlist: false, watchlistReadFailed: true });
+      }
+    })().finally(() => {
+      if (seq === watchlistFetchSeq) pendingWatchlistRead = undefined;
+    });
+    pendingWatchlistRead = { version: mutationVersion, promise };
+    return promise;
   },
 
   fetchHistory: async (page = 1) => {
@@ -1292,7 +1333,9 @@ export const useWatchStore = create<WatchStoreState>()(
         }
         return {
           profile: nextProfile,
-          completedShow: response.data.watched && currentEntry && isShowComplete(currentEntry) ? completionCandidate ?? state.completedShow : state.completedShow,
+          completedShow: response.data.watched && currentEntry
+            ? (isShowComplete(currentEntry) ? completionCandidate : finishedSeason(entrySnapshot, currentEntry, new Set([episodeId]))) ?? state.completedShow
+            : state.completedShow,
           unlockedBadges: response.data.newly_earned_badges?.length
             ? [...new Set([...state.unlockedBadges, ...response.data.newly_earned_badges])]
             : state.unlockedBadges,
@@ -1324,12 +1367,25 @@ export const useWatchStore = create<WatchStoreState>()(
 
   clearError: () => set({ error: null }),
 
+  setMyRating: (kind, tmdbId, rating) => set((state) => {
+    if (kind === 'movie') {
+      const rate = (items: MovieWatchlistItem[]) => items.map((i) => (i.movie.tmdb_id === tmdbId ? { ...i, my_rating: rating } : i));
+      return { movieWatchlist: { watch_next: rate(state.movieWatchlist.watch_next), watched: rate(state.movieWatchlist.watched) } };
+    }
+    const rate = (page: WatchlistPage) => ({ ...page, results: page.results.map((e) => (e.show.tmdb_id === tmdbId ? { ...e, my_rating: rating } : e)) });
+    const { to_watch, up_to_date, archived } = state.watchlist;
+    return { watchlist: { to_watch: rate(to_watch), up_to_date: rate(up_to_date), archived: rate(archived) } };
+  }),
+
   fetchMovieWatchlist: async () => {
+    const seq = ++movieWatchlistFetchSeq;
     set({ isLoadingMovies: true, error: null });
     try {
       const response = await api.get<MovieWatchlistBuckets>('/movies/watchlist/');
+      if (seq !== movieWatchlistFetchSeq || !get().isLoadingMovies) return;
       set({ movieWatchlist: response.data, isLoadingMovies: false });
     } catch (error) {
+      if (seq !== movieWatchlistFetchSeq || !get().isLoadingMovies) return;
       set({ error: extractErrorMessage(error), isLoadingMovies: false });
     }
   },
@@ -1360,6 +1416,7 @@ export const useWatchStore = create<WatchStoreState>()(
       const updatedEntry = {
         ...entry,
         updated_at: !wasWatched ? watchedAtIso : entry.updated_at,
+        watched_at: !wasWatched ? watchedAtIso : null,
         movie: { ...entry.movie, is_watched: !wasWatched },
       };
       const nextWatchNext = wasWatched
@@ -1919,6 +1976,20 @@ export const useWatchStore = create<WatchStoreState>()(
           const entry = bucket.results.find((item) => item.show.tmdb_id === bulkCompletedShow?.showId);
           if (entry && isShowComplete(entry)) { confirmedCompletion = bulkCompletedShow; break; }
         }
+        if (watched && !confirmedCompletion) {
+          const changed = new Set(idsToSend);
+          const keys = ['to_watch', 'up_to_date', 'archived'] as const;
+          const previous = new Map(keys.flatMap(key =>
+            previousWatchlist[key].results.map(item => [item.show.tmdb_id, item] as const)));
+          for (const key of keys) {
+            for (const entry of state.watchlist[key].results) {
+              if (!entry.show.episodes.some(ep => changed.has(ep.tmdb_id))) continue;
+              confirmedCompletion = finishedSeason(previous.get(entry.show.tmdb_id), entry, changed);
+              if (confirmedCompletion) break;
+            }
+            if (confirmedCompletion) break;
+          }
+        }
         return {
           completedShow: confirmedCompletion ?? state.completedShow,
           profile: state.profile && !concurrentWatchMutations ? {
@@ -2195,6 +2266,7 @@ export const useWatchStore = create<WatchStoreState>()(
       },
       partialize: (state) => ({
         watchlist: state.watchlist,
+        watchlistSyncedAt: state.watchlistSyncedAt,
         // Without this, movieWatchlist never survived an app restart (unlike
         // watchlist, right above) — a cold launch always started it back at
         // the empty default until whatever screen first fetches it (Movies

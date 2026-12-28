@@ -77,6 +77,7 @@ from core.models import (
     RewatchEpisodeState,
     ShowRewatch,
     ShowReview,
+    TheaterVisit,
     UserProfile,
     Watchlist,
     WatchState,
@@ -393,12 +394,20 @@ def _bust_followers_activity_feed_cache(user_id):
 @receiver(post_save, sender=ShowReview)
 @receiver(post_delete, sender=ShowReview)
 def invalidate_followers_feed_on_show_review(sender, instance, **kwargs):
+    _bust_watchlist_cache(instance.user_id)  # library rows carry the rating
     _bust_followers_activity_feed_cache(instance.user_id)
+
+
+@receiver(post_save, sender=TheaterVisit)
+@receiver(post_delete, sender=TheaterVisit)
+def invalidate_movie_watchlist_cache_on_theater_visit(sender, instance, **kwargs):
+    _bust_movie_watchlist_cache(instance.user_id)
 
 
 @receiver(post_save, sender=MovieReview)
 @receiver(post_delete, sender=MovieReview)
 def invalidate_followers_feed_on_movie_review(sender, instance, **kwargs):
+    _bust_movie_watchlist_cache(instance.user_id)
     _bust_followers_activity_feed_cache(instance.user_id)
 
 

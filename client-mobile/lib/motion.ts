@@ -17,9 +17,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { FadeInUp, ReduceMotion } from 'react-native-reanimated';
 
-/** Phones that get the "lite" tier of heavy one-off motion (the cold-start
- *  hand-off): under 3 GB of RAM, or Android older than 9 (API 28). Unknown
- *  memory counts as capable. */
+/** Slow phones: under 3 GB of RAM (2.5 GB on iOS, where a 3 GB phone is still
+ *  a fast one), or Android older than 9 (API 28). Unknown memory counts as
+ *  capable. They get the still version of decorative motion, see prefersStill. */
 // ponytail: RAM + OS version only; add a measured frame-time check if lite
 // misses real devices in the field.
 export function isLowEndDevice(
@@ -27,7 +27,7 @@ export function isLowEndDevice(
   version: string | number = Platform.Version,
   totalMemory: number | null = Device.totalMemory,
 ): boolean {
-  if (totalMemory != null && totalMemory < 3 * 1024 ** 3) return true;
+  if (totalMemory != null && totalMemory < (os === 'ios' ? 2.5 : 3) * 1024 ** 3) return true;
   return os === 'android' && Number(version) < 28;
 }
 
@@ -36,6 +36,7 @@ export function isLowEndDevice(
  *  Slightly under-damped, short enough to never feel slow. */
 export const SNAP_SPRING = { duration: 420, dampingRatio: 0.78, reduceMotion: ReduceMotion.System } as const;
 
+const LOW_END = isLowEndDevice();
 let reduceMotionEnabled = false;
 const listeners = new Set<() => void>();
 
@@ -52,11 +53,18 @@ AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
   notify();
 });
 
-/** Synchronous read of the current value — for plain JS-thread callbacks
- *  (e.g. PressableScale's onPressIn/onPressOut) that don't need a
- *  subscription, just today's answer. */
+/** Synchronous read of the OS setting alone — for short feedback to a touch
+ *  (e.g. PressableScale's onPressIn/onPressOut, the watched tick) that stays
+ *  on slow phones too. Decoration asks prefersStill() instead. */
 export function isReduceMotionEnabled(): boolean {
   return reduceMotionEnabled;
+}
+
+/** True when decoration should be drawn finished instead of moving: Reduce
+ *  Motion is on, or the phone is too slow to move it smoothly. For loops,
+ *  entrances, big blurs and anything that animates layout. */
+export function prefersStill(): boolean {
+  return reduceMotionEnabled || LOW_END;
 }
 
 function subscribe(onStoreChange: () => void): () => void {
@@ -64,16 +72,10 @@ function subscribe(onStoreChange: () => void): () => void {
   return () => listeners.delete(onStoreChange);
 }
 
-function getSnapshot(): boolean {
-  return reduceMotionEnabled;
-}
-
-/** Re-renders the caller when the OS setting changes — for the handful of
- *  real consumers (achievements.tsx, analytics.tsx, year-review.tsx) that
- *  actually branch their render output on this, unlike PressableScale which
- *  only needs isReduceMotionEnabled() inside an event handler. */
+/** prefersStill() as a hook: re-renders the caller when the OS setting
+ *  changes, for components that branch their render output on it. */
 export function usePrefersReducedMotion(): boolean {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribe, prefersStill, prefersStill);
 }
 
 /** `entering` prop for the Nth item in a staggered list. */

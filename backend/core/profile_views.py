@@ -17,7 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.cache_keys import movie_watchlist_cache_key, watchlist_cache_key
+from core.cache_keys import movie_watchlist_cache_key, public_profile_cache_key, watchlist_cache_key
 from core.cache_utils import safe_cache_delete, safe_cache_get, safe_cache_set
 from core.models import (
     MovieRewatch,
@@ -29,7 +29,52 @@ from core.models import (
     WatchState,
 )
 from core.serializers import UserProfileSerializer
-from core.services import TMDBService, TMDBServiceError
+from core.services import TMDBRateLimitError, TMDBService, TMDBServiceError
+
+
+class LibraryPostersView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, kind, tmdb_id):
+        from core.models import MovieWatchlist, Watchlist
+
+        if kind == "movie":
+            saved = MovieWatchlist.objects.filter(user=request.user, movie_id=tmdb_id)
+        elif kind == "tv":
+            saved = Watchlist.objects.filter(user=request.user, show_id=tmdb_id)
+        else:
+            return Response(status=404)
+        if not saved.exists():
+            return Response(status=404)
+        try:
+            paths = TMDBService().get_library_posters(kind, tmdb_id)
+        except TMDBServiceError:
+            return Response(status=503)
+        return Response({"posters": paths})
+
+
+class ProfileTrendingView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            result = TMDBService().get_trending(media_type="all", time_window="week")
+        except TMDBServiceError:
+            return Response({"detail": "Could not load trending titles."}, status=503)
+        titles = [title for title in result["results"] if title["media_type"] in ("tv", "movie")]
+        return Response({"results": titles[:12]})
+
+
+class ProfileBackdropsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, kind, tmdb_id):
+        if kind not in ("movie", "tv") or not 0 < tmdb_id <= 2147483647:
+            return Response(status=404)
+        try:
+            return Response({"backdrops": TMDBService().get_profile_backdrops(kind, tmdb_id)})
+        except TMDBServiceError:
+            return Response({"detail": "Could not load backdrops."}, status=503)
 
 
 class ProfileView(APIView):
@@ -51,6 +96,7 @@ class ProfileView(APIView):
         serializer = UserProfileSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        safe_cache_delete(public_profile_cache_key(request.user.pk))
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
@@ -130,6 +176,8 @@ class AvatarOptionsView(APIView):
             return Response(cached)
         try:
             data = TMDBService().get_popular_characters(limit=48, collection=collection)
+        except TMDBRateLimitError:
+            raise
         except TMDBServiceError:
             return Response({"detail": "Cast portraits are temporarily unavailable. Please retry or choose an illustrated avatar."}, status=status.HTTP_502_BAD_GATEWAY)
         payload = {"cast": data.get("results", [])}

@@ -13,16 +13,28 @@ jest.mock('../lib/theme', () => ({
   }),
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('lucide-react-native', () => ({ Eye: require('react-native').View }));
 jest.mock('../lib/useScreenActive', () => ({ useScreenActive: () => false }));
 jest.mock('../components/PressableScale', () => require('react-native').Pressable);
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import HeroCarousel, { type HeroMedia } from '../components/HeroCarousel';
 
 const items: HeroMedia[] = [1, 2, 3, 4].map((n) => ({
   tmdb_id: n, media_type: 'tv', title: `Show ${n}`, backdrop_path: `/b${n}.jpg`, overview: '',
 }));
+
+it('can open Quick Peek for a featured title alongside its details action', async () => {
+  const onQuickPeek = jest.fn();
+  await render(<HeroCarousel items={items} onQuickPeek={onQuickPeek} />);
+  const peek = screen.getByRole('button', { name: 'Quick Peek for Show 1' });
+  expect(peek).toHaveStyle({ width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(255, 255, 255, 0.1)' });
+  expect(screen.queryAllByText('Quick Peek')).toHaveLength(0);
+  await fireEvent.press(peek);
+  expect(onQuickPeek).toHaveBeenCalledWith(items[0], expect.any(Function));
+  expect(screen.getByRole('button', { name: 'View Show 1' })).toBeTruthy();
+});
 
 function blurredSources(): string[] {
   const found = new Set<string>();

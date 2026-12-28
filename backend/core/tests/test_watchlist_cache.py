@@ -5,6 +5,8 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 
 from core.models import (
+    TheaterVisit,
+    ShowReview,
     CachedEpisode,
     CachedShow,
     MovieCache,
@@ -241,3 +243,73 @@ def test_analytics_genres_reflects_new_watch_after_cache_bust(api_client, create
     assert len(response.data) == 1
     assert response.data[0]["genre"] == "Drama"
     assert response.data[0]["episodes_watched"] == 1
+
+
+# ── The user's own rating and theater format on library rows (2026-12-28) ──
+
+@pytest.mark.django_db(transaction=True)
+def test_library_rows_carry_only_the_users_own_rating(api_client, create_user):
+    user, other = create_user(), create_user("other")
+    show = CachedShow.objects.create(tmdb_id=5101, title="Rated", status=CachedShow.Status.ENDED)
+    movie = MovieCache.objects.create(tmdb_id=5102, title="Rated film", release_date="2020-01-01")
+    Watchlist.objects.create(user=user, show=show)
+    MovieWatchlist.objects.create(user=user, movie=movie)
+    ShowReview.objects.create(user=other, show=show, rating="1.0")
+    MovieReview.objects.create(user=other, movie=movie, rating="1.0")
+    api_client.force_authenticate(user=user)
+
+    def rows():
+        shows = api_client.get(reverse("watchlist") + "?page_size=all").json()["to_watch"]["results"]
+        movies = api_client.get(reverse("movies-watchlist")).json()["watch_next"]
+        return shows[0], movies[0]
+
+    show_row, movie_row = rows()
+    assert show_row["my_rating"] is None and movie_row["my_rating"] is None
+    assert movie_row["theater_format"] is None
+
+    # Each write must reach the next read, not wait out the cache.
+    ShowReview.objects.create(user=user, show=show, rating="4.5")
+    MovieReview.objects.create(user=user, movie=movie, rating="3.0")
+    TheaterVisit.objects.create(user=other, movie=movie, screen="dolby")
+    TheaterVisit.objects.create(user=user, movie=movie, watched_on="2026-01-01")
+    show_row, movie_row = rows()
+    assert show_row["my_rating"] == 4.5 and movie_row["my_rating"] == 3.0
+    assert movie_row["theater_format"] == ""  # seen in a theater, format unknown
+
+    TheaterVisit.objects.create(user=user, movie=movie, watched_on="2026-02-01", screen="imax", is_3d=True)
+    TheaterVisit.objects.create(user=user, movie=movie, watched_on="2025-02-01", screen="pxl")
+    assert rows()[1]["theater_format"] == "IMAX 3D"  # the latest visit, not the last one typed in
+
+
+@pytest.mark.django_db
+def test_library_query_count_does_not_grow_with_ratings(api_client, create_user):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    user = create_user()
+    api_client.force_authenticate(user=user)
+
+    def add(n):
+        show = CachedShow.objects.create(tmdb_id=5200 + n, title=str(n))
+        movie = MovieCache.objects.create(tmdb_id=5300 + n, title=str(n))
+        Watchlist.objects.create(user=user, show=show)
+        MovieWatchlist.objects.create(user=user, movie=movie)
+        # Watched once: a never-started show has lookups of its own.
+        episode = CachedEpisode.objects.create(tmdb_id=5400 + n, show=show, season_number=1, episode_number=1, title="1")
+        WatchState.objects.create(user=user, episode=episode)
+        ShowReview.objects.create(user=user, show=show, rating="4.0")
+        MovieReview.objects.create(user=user, movie=movie, rating="4.0")
+        TheaterVisit.objects.create(user=user, movie=movie)
+
+    def count():
+        cache.clear()
+        with CaptureQueriesContext(connection) as seen:
+            api_client.get(reverse("watchlist") + "?page_size=all")
+            api_client.get(reverse("movies-watchlist"))
+        return len(seen)
+
+    add(1)
+    one = count()
+    for n in range(2, 8):
+        add(n)
+    assert count() == one

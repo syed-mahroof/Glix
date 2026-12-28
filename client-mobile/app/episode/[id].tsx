@@ -1,35 +1,43 @@
 // client-mobile/app/episode/[id].tsx
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { ArrowLeft, Check, Clapperboard, Eye, PenTool, Star, WifiOff } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ArrowLeft, Check, ChevronRight, Clapperboard, Eye, MessageCircle, PenTool, Share2, WifiOff } from 'lucide-react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { CastCard } from '../../components/CastCard';
+import ArtworkWash from '../../components/ArtworkWash';
 import CascadeModal from '../../components/CascadeModal';
+import CastFaces, { CastPerson } from '../../components/CastFaces';
 import { EmotionPicker } from '../../components/EmotionPicker';
+import EpisodeRail, { RAIL_HEIGHT } from '../../components/EpisodeRail';
 import GlassSurface from '../../components/GlassSurface';
-import { MVPVotingSheet } from '../../components/MVPVotingSheet';
 import PressableScale from '../../components/PressableScale';
 import { ProviderBadge } from '../../components/ProviderBadge';
 import Snackbar from '../../components/Snackbar';
 import { api } from '../../lib/api';
-import { hasAiredAt, pad } from '../../lib/dateFormat';
+import { comingDay, hasAiredAt, monthDay, pad, resolveDisplayDateIso, watchedLabel } from '../../lib/dateFormat';
 import { extractErrorMessage } from '../../lib/errors';
+import { SNAP_SPRING, usePrefersReducedMotion } from '../../lib/motion';
 import { goBack } from '../../lib/navigation';
-import { useAppTheme } from '../../lib/theme';
+import { useAppTheme, withAlpha } from '../../lib/theme';
 import { useCatchupCascade } from '../../lib/useCatchupCascade';
 import { useDiscoverStore } from '../../store/discoverStore';
-import { Emotion, rewatchDetailPending, useWatchStore } from '../../store/watchStore';
+import { Emotion, Episode, rewatchDetailPending, useWatchStore } from '../../store/watchStore';
 
 const STILL_BASE_URL = 'https://image.tmdb.org/t/p/w780';
+const NEXT_STILL_BASE_URL = 'https://image.tmdb.org/t/p/w300';
+const STILL_HEIGHT = 262;
 
 interface EpisodeShowSummary {
   tmdb_id: number;
@@ -39,18 +47,13 @@ interface EpisodeShowSummary {
   // Broadcast slot, for the mark-watched gate (hasAiredAt).
   airs_time?: string | null;
   airs_timezone?: string | null;
-}
-
-interface EpisodeCastMember {
-  person_id: number;
-  name: string;
-  character: string;
-  profile_path: string | null;
+  /** Absent on an older server: the next season is then looked up blind. */
+  total_seasons?: number;
 }
 
 interface EpisodeCredits {
-  cast: EpisodeCastMember[];
-  guest_stars: EpisodeCastMember[];
+  cast: CastPerson[];
+  guest_stars: CastPerson[];
   directors: string[];
   writers: string[];
 }
@@ -72,10 +75,15 @@ interface EpisodeDetail {
   runtime_minutes: number;
   still_path: string | null;
   is_watched: boolean;
+  /** When it was watched. Absent on an older server. */
+  watched_at?: string | null;
+  comment_count?: number;
   show: EpisodeShowSummary;
   credits: EpisodeCredits;
   interaction: EpisodeInteractionState | null;
 }
+
+const NO_CREDITS: EpisodeCredits = { cast: [], guest_stars: [], directors: [], writers: [] };
 
 interface ProviderItem {
   provider_id: number;
@@ -88,7 +96,14 @@ export default function EpisodeDetailScreen() {
   const { theme } = useAppTheme();
   const c = theme.colors;
   const { id } = useLocalSearchParams<{ id: string }>();
-  const episodeId = Number(id);
+  // The strip, the swipe and the Next card change the episode in place, so
+  // Back always leaves for the page that opened this one.
+  const [episodeId, setEpisodeId] = useState(Number(id));
+  const wantedId = useRef(episodeId);
+  const providersFor = useRef<number | null>(null);
+  /** Ticks made on this page. A detail answer that left the server before the
+   *  tick must not undo it. */
+  const ticks = useRef(new Map<number, string | null>());
 
   const fetchProfile = useWatchStore((state) => state.fetchProfile);
   const fetchWatchlist = useWatchStore((state) => state.fetchWatchlist);
@@ -97,6 +112,9 @@ export default function EpisodeDetailScreen() {
   const toggleRewatchEpisode = useWatchStore((state) => state.toggleRewatchEpisode);
 
   const [episode, setEpisode] = useState<EpisodeDetail | null>(null);
+  /** Seasons of this show by number: null when one could not be read. */
+  const [seasons, setSeasons] = useState<Record<number, Episode[] | null>>({});
+  const askedSeasons = useRef(new Set<number>());
   const [providers, setProviders] = useState<ProviderItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +126,7 @@ export default function EpisodeDetailScreen() {
   const [mvpCharacterId, setMvpCharacterId] = useState<number | null>(null);
   const [mvpCharacterName, setMvpCharacterName] = useState<string>('');
   const [isSavingEmotion, setIsSavingEmotion] = useState(false);
-  const [isMvpSheetVisible, setIsMvpSheetVisible] = useState(false);
+  const [isSavingMvp, setIsSavingMvp] = useState(false);
 
   // Rewatch (Phase 75.7) — this episode's watched checkmark switches to
   // reflecting the active round's tick instead of the original
@@ -130,39 +148,37 @@ export default function EpisodeDetailScreen() {
     setError(null);
     try {
       const response = await api.get<EpisodeDetail>(`/episodes/${episodeId}/`);
+      // Another episode was opened meanwhile.
+      if (wantedId.current !== episodeId) return;
       const data = response.data;
-      setEpisode(data);
-      setIsRevealed(data.is_watched);
-      if (data.interaction) {
-        setEmotion(data.interaction.emotion_emoji || null);
-        setMvpCharacterId(data.interaction.mvp_character_id);
-        setMvpCharacterName(data.interaction.mvp_character_name);
+      const tick = ticks.current.get(episodeId);
+      setEpisode(tick === undefined ? data : { ...data, is_watched: tick !== null, watched_at: tick });
+      setIsRevealed((shown) => shown || data.is_watched);
+      const saved = data.interaction;
+      if (saved) {
+        // A choice made while this was loading is newer.
+        setEmotion((picked) => picked ?? (saved.emotion_emoji || null));
+        setMvpCharacterId((picked) => picked ?? saved.mvp_character_id);
+        setMvpCharacterName((picked) => picked || saved.mvp_character_name);
       }
 
-      try {
-        const providersRes = await api.get<ProviderItem[]>(
+      if (providersFor.current !== data.show.tmdb_id) {
+        providersFor.current = data.show.tmdb_id;
+        api.get<ProviderItem[]>(
           `/shows/${data.show.tmdb_id}/watch-providers/`,
           { params: { region: useDiscoverStore.getState().watchRegion } }
-        );
-        setProviders(providersRes.data);
-      } catch {
-        // Non-critical — providers section just stays empty for this region/show.
+        )
+          .then((res) => setProviders(res.data))
+          // Non-critical: the section stays empty for this region or show.
+          .catch(() => {});
+        // Keeps the store (Shows pills, widgets) in step with this episode
+        // after going back. Not awaited: this page draws from its own state.
+        fetchWatchlist();
       }
-
-      // The Catch-Up modal's check (below) is a server-authoritative call
-      // (CatchupCheckView) that no longer depends on the Zustand watchlist
-      // being fresh. Still kicked off so the store (Shows Hub pills, widget
-      // data) reflects this episode's watched state after navigating back.
-      // Not awaited — this screen renders from its own local `episode`
-      // state, never from the Zustand watchlist, so blocking the spinner on
-      // a full unpaginated `/watchlist/?page_size=all` refetch (fetchWatchlist
-      // already swallows its own errors into store state) was pure added
-      // latency on every episode-detail open.
-      fetchWatchlist();
     } catch (err) {
-      setError(extractErrorMessage(err));
+      if (wantedId.current === episodeId) setError(extractErrorMessage(err));
     } finally {
-      setIsLoading(false);
+      if (wantedId.current === episodeId) setIsLoading(false);
     }
   }, [episodeId, fetchWatchlist]);
 
@@ -178,28 +194,105 @@ export default function EpisodeDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [episode?.show.tmdb_id]);
 
+  const showId = episode?.show.tmdb_id;
+  const seasonNumber = episode?.season_number;
+  const season = seasonNumber === undefined ? undefined : seasons[seasonNumber];
+  const totalSeasons = episode?.show.total_seasons;
+  const askSeason = useCallback((show: number, number: number) => {
+    if (askedSeasons.current.has(number)) return;
+    askedSeasons.current.add(number);
+    api.get<Episode[]>(`/shows/${show}/season/${number}/`)
+      .then((res) => {
+        setSeasons((all) => ({
+          ...all,
+          [number]: res.data.map((ep) => (ticks.current.has(ep.tmdb_id) ? { ...ep, is_watched: ticks.current.get(ep.tmdb_id) !== null } : ep)),
+        }));
+      })
+      // The page works without the strip and the Next card.
+      .catch(() => setSeasons((all) => ({ ...all, [number]: null })));
+  }, []);
+
+  const place = season?.findIndex((ep) => ep.tmdb_id === episode?.tmdb_id) ?? -1;
+  const isLast = !!season && place === season.length - 1;
+  // Specials (season 0) lead nowhere.
+  const nextSeason = isLast && seasonNumber && (totalSeasons === undefined || seasonNumber < totalSeasons) ? seasonNumber + 1 : null;
+  useEffect(() => {
+    if (showId === undefined || seasonNumber === undefined) return;
+    askSeason(showId, seasonNumber);
+    if (nextSeason !== null) askSeason(showId, nextSeason);
+  }, [askSeason, showId, seasonNumber, nextSeason]);
+
+  const previous = place > 0 ? season![place - 1] : undefined;
+  const next = nextSeason !== null ? seasons[nextSeason]?.[0] : place >= 0 ? season![place + 1] : undefined;
+
+  /** Shows another episode at once from what the season list already holds;
+   *  its cast and reactions follow. */
+  const openEpisode = (to: Episode) => {
+    if (!episode) return;
+    const tick = ticks.current.get(to.tmdb_id);
+    wantedId.current = to.tmdb_id;
+    setEpisodeId(to.tmdb_id);
+    setEpisode({
+      ...to, overview: to.overview ?? '', still_path: to.still_path ?? null, watched_at: tick,
+      show: episode.show, credits: NO_CREDITS, interaction: null,
+    });
+    setIsRevealed(to.is_watched);
+    setEmotion(null);
+    setMvpCharacterId(null);
+    setMvpCharacterName('');
+    setSectionError(null);
+  };
+
+  // A swipe on the title moves one episode. Only the title takes it: the rows
+  // below scroll sideways, and the left edge belongs to the Back gesture.
+  const still = usePrefersReducedMotion();
+  const drag = useSharedValue(0);
+  const stepBy = (forward: boolean) => {
+    const to = forward ? next : previous;
+    if (to) openEpisode(to);
+  };
+  const swipe = Gesture.Pan()
+    .activeOffsetX([-20, 20])
+    .failOffsetY([-12, 12])
+    .hitSlop({ left: -30 })
+    .onUpdate((e) => { if (!still) drag.value = e.translationX * 0.3; })
+    .onEnd((e) => {
+      if (Math.abs(e.translationX) > 60 || Math.abs(e.velocityX) > 600) runOnJS(stepBy)(e.translationX < 0);
+    })
+    .onFinalize(() => { drag.value = still ? 0 : withSpring(0, SNAP_SPRING); });
+  const dragStyle = useAnimatedStyle(() => ({ transform: [{ translateX: drag.value }] }));
+
+  /** One place that changes a tick, for the page and for the strip. */
+  const markLocal = useCallback((ids: number[], watched: boolean) => {
+    const at = watched ? new Date().toISOString() : null;
+    ids.forEach((one) => ticks.current.set(one, at));
+    setEpisode((prev) => (prev && ids.includes(prev.tmdb_id) ? { ...prev, is_watched: watched, watched_at: at } : prev));
+    setSeasons((all) => Object.fromEntries(Object.entries(all).map(([number, list]) => [
+      number, list && list.map((ep) => (ids.includes(ep.tmdb_id) ? { ...ep, is_watched: watched } : ep)),
+    ])));
+  }, []);
+
   /** Marks the given episode ids watched via the batched endpoint —
    *  shared `onFinalize` for the Catch-Up modal's three outcomes. This
-   *  screen only ever renders one episode, so it optimistically flips
-   *  just that one locally; any prior-episode ids from a "confirm" are
-   *  updated in the Zustand store by bulkToggleWatchState itself. */
+   *  page flips its own copies at once (the episode and the strip); the
+   *  Zustand store is updated by bulkToggleWatchState itself. */
   const finalizeEpisodeWatch = useCallback(
     async (ids: number[], watched: boolean) => {
       setIsTogglingWatched(true);
-      setEpisode((prev) => (prev ? { ...prev, is_watched: watched } : prev));
-      if (watched) setIsRevealed(true);
+      markLocal(ids, watched);
+      if (watched && ids.includes(wantedId.current)) setIsRevealed(true);
       setSectionError(null);
       const ok = await bulkToggleWatchState(ids, watched);
       setIsTogglingWatched(false);
       if (!ok) {
         // The store rolled back; this screen's own copy must too.
-        setEpisode((prev) => (prev ? { ...prev, is_watched: !watched } : prev));
+        markLocal(ids, !watched);
         setSectionError(useWatchStore.getState().error ?? "Couldn't save. Check your connection and try again.");
       }
       fetchProfile();
       fetchWatchlist();
     },
-    [bulkToggleWatchState, fetchProfile, fetchWatchlist]
+    [bulkToggleWatchState, fetchProfile, fetchWatchlist, markLocal]
   );
 
   const catchup = useCatchupCascade(finalizeEpisodeWatch);
@@ -227,13 +320,13 @@ export default function EpisodeDetailScreen() {
     if (episode.is_watched) {
       // Un-watching: no catch-up concern, immediate single toggle.
       setIsTogglingWatched(true);
-      setEpisode({ ...episode, is_watched: false });
+      markLocal([episode.tmdb_id], false);
       try {
         await api.post('/watch-state/toggle/', { episode_id: episode.tmdb_id });
         fetchProfile();
         fetchWatchlist();
       } catch (err) {
-        setEpisode((prev) => (prev ? { ...prev, is_watched: true } : prev));
+        markLocal([episode.tmdb_id], true);
         setSectionError(extractErrorMessage(err));
       } finally {
         setIsTogglingWatched(false);
@@ -270,28 +363,43 @@ export default function EpisodeDetailScreen() {
   const handleSelectEmotion = async (selected: Emotion) => {
     if (isSavingEmotion) return;
     const previous = emotion;
+    const forId = episodeId;
     setEmotion(selected);
     setIsSavingEmotion(true);
     try {
       await persistInteraction({ emotion_emoji: selected });
     } catch (err) {
-      setEmotion(previous);
-      setSectionError(extractErrorMessage(err));
+      if (wantedId.current === forId) {
+        setEmotion(previous);
+        setSectionError(extractErrorMessage(err));
+      }
     } finally {
       setIsSavingEmotion(false);
     }
   };
 
-  const handleMvpVote = async (characterId: number, characterName: string) => {
-    await persistInteraction({
-      mvp_character_id: characterId,
-      mvp_character_name: characterName,
-    });
-    setMvpCharacterId(characterId);
-    setMvpCharacterName(characterName);
+  const handleMvpVote = async (person: CastPerson) => {
+    if (isSavingMvp) return;
+    const previousPick = { id: mvpCharacterId, name: mvpCharacterName };
+    const forId = episodeId;
+    const name = person.character || person.name;
+    setMvpCharacterId(person.person_id);
+    setMvpCharacterName(name);
+    setIsSavingMvp(true);
+    try {
+      await persistInteraction({ mvp_character_id: person.person_id, mvp_character_name: name });
+    } catch (err) {
+      if (wantedId.current === forId) {
+        setMvpCharacterId(previousPick.id);
+        setMvpCharacterName(previousPick.name);
+        setSectionError(extractErrorMessage(err));
+      }
+    } finally {
+      setIsSavingMvp(false);
+    }
   };
 
-  if (isLoading) {
+  if (isLoading && !episode) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]}>
         <View style={styles.centered}>
@@ -301,7 +409,7 @@ export default function EpisodeDetailScreen() {
     );
   }
 
-  if (error || !episode) {
+  if (!episode) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]}>
         <View style={styles.header}>
@@ -329,104 +437,152 @@ export default function EpisodeDetailScreen() {
     ? (showRewatchDetail?.watched_episode_ids.includes(episode.tmdb_id) ?? false)
     : episode.is_watched;
   const showOverview = effectiveIsWatched || isRevealed;
+  const { airs_time: airsTime, airs_timezone: airsTimezone } = episode.show;
+  const hasAired = (ep: Episode) => hasAiredAt(ep.air_date, ep.air_datetime, airsTime, airsTimezone);
+  const isAired = hasAiredAt(episode.air_date, episode.air_datetime, airsTime, airsTimezone);
+  // Un-watching stays possible regardless of the air date; only marking
+  // waits for the episode to air.
+  const lockedUnaired = !isRewatchActive && !isAired && !effectiveIsWatched;
+  const day = (ep: { air_date: string | null; air_datetime?: string | null }) =>
+    ep.air_date ? resolveDisplayDateIso(ep.air_date, ep.air_datetime, airsTime, airsTimezone) : null;
+  const airDay = day(episode);
+  const code = `S${pad(episode.season_number)}E${pad(episode.episode_number)}`;
+  const title = episode.title || `Episode ${episode.episode_number}`;
+  const meta = [
+    `Episode ${episode.episode_number}${season ? ` of ${season.length}` : ''}`,
+    airDay && `${monthDay(new Date(`${airDay}T00:00:00`))}, ${airDay.slice(0, 4)}`,
+    episode.runtime_minutes ? `${episode.runtime_minutes} min` : null,
+  ].filter(Boolean).join(' · ');
+  const watchedOn = watchedLabel(episode.watched_at);
+  const watchText = effectiveIsWatched
+    ? isRewatchActive || !episode.watched_at ? 'Watched' : `Watched ${watchedOn === 'Today' ? 'today' : watchedOn}`
+    : lockedUnaired ? "Hasn't aired yet" : 'Mark watched';
+  const nextAired = !!next && hasAired(next);
+  // Once this one is watched, the lime moves on to the next step.
+  const nextLit = effectiveIsWatched && nextAired;
+  const nextInk = nextLit ? c.onAccent : c.textPrimary;
+  const nextCode = next && (nextSeason !== null ? `S${pad(next.season_number)}E${pad(next.episode_number)}` : `E${pad(next.episode_number)}`);
+  const nextDay = next && day(next);
+  const nextNote = !next ? '' : nextAired ? (next.runtime_minutes ? `${next.runtime_minutes} min` : '') : nextDay ? comingDay(nextDay) : 'Date to come';
+  const nextKicker = nextSeason !== null ? 'Next season' : 'Next episode';
+  const photo = episode.still_path ?? episode.show.backdrop_path;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: c.bg }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Still frame + floating back button + show/episode caption sit on
-            top of a photo, not the app's own background — kept a fixed dark
-            scrim/white text in both themes, same precedent as
-            show/[id].tsx's backdrop. Accent-colored label still pulls from
-            the token (accentFill is identical in both themes). */}
         <View style={styles.stillWrap}>
           <Image
-            source={episode.still_path ? { uri: `${STILL_BASE_URL}${episode.still_path}` } : undefined}
-            style={[styles.still, { backgroundColor: c.bgElevated }]}
+            source={photo ? { uri: `${STILL_BASE_URL}${photo}` } : undefined}
+            style={[StyleSheet.absoluteFill, { backgroundColor: c.bgElevated }]}
             contentFit="cover"
-            transition={200}
+            transition={still ? 0 : 200}
           />
-          <View style={styles.stillOverlay} />
-          <View style={styles.headerFloating}>
-            <PressableScale accessibilityLabel="Go back" onPress={() => goBack(router)} hitSlop={8} style={styles.iconButton}>
-              <ArrowLeft color="#FFFFFF" size={22} />
-            </PressableScale>
-          </View>
-          <View style={styles.stillTextBlock}>
-            <Text style={styles.showTitle} numberOfLines={1}>
-              {episode.show.title}
-            </Text>
-            <Text style={[styles.episodeLabel, { color: c.accentFill }]}>
-              S{pad(episode.season_number)}E{pad(episode.episode_number)}
-            </Text>
-          </View>
+          {/* Dark at the top only, for the white buttons, in both themes. */}
+          <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.1)', 'rgba(0,0,0,0)']} locations={[0, 0.45, 0.8]} style={StyleSheet.absoluteFill} />
+        </View>
+        {/* The photo melts into the page (after the photo, before the text). */}
+        <ArtworkWash path={photo} artHeight={STILL_HEIGHT} washHeight={420} />
+        <View style={styles.headerFloating}>
+          <PressableScale accessibilityLabel="Go back" onPress={() => goBack(router)} hitSlop={4} style={styles.iconButton}>
+            <ArrowLeft color="#FFFFFF" size={22} />
+          </PressableScale>
+          <PressableScale
+            accessibilityLabel="Share"
+            onPress={() => { Share.share({ message: `Check out ${episode.show.title} ${code} on Glix!` }).catch(() => {}); }}
+            hitSlop={4}
+            style={styles.iconButton}
+          >
+            <Share2 color="#FFFFFF" size={20} />
+          </PressableScale>
         </View>
 
+        <GestureDetector gesture={swipe}>
+          <Animated.View style={[styles.titleBlock, dragStyle]}>
+            {/* Page colour behind the words, so they read on any photo. */}
+            <LinearGradient
+              pointerEvents="none"
+              colors={[withAlpha(c.bg, 0), withAlpha(c.bg, 0.5), withAlpha(c.bg, 0.5), withAlpha(c.bg, 0)]}
+              locations={[0, 0.4, 0.75, 1]}
+              style={styles.titleShade}
+            />
+            <PressableScale onPress={() => router.push(`/show/${episode.show.tmdb_id}`)} accessibilityLabel={`Open ${episode.show.title}`} hitSlop={{ top: 14, bottom: 6 }}>
+              <Text numberOfLines={1} style={[styles.kicker, { color: c.accentInk }]}>
+                {episode.show.title} · {episode.season_number === 0 ? 'Specials' : `Season ${episode.season_number}`}
+              </Text>
+            </PressableScale>
+            <Text accessibilityRole="header" style={[styles.title, { color: c.textPrimary }]}>{title}</Text>
+            <Text style={[styles.metaText, { color: c.textSecondary }]}>{meta}</Text>
+          </Animated.View>
+        </GestureDetector>
+
         <View style={styles.content}>
-          <Text style={[styles.title, { color: c.textPrimary }]}>{episode.title || `Episode ${episode.episode_number}`}</Text>
-
-          <View style={styles.metaRow}>
-            {episode.air_date ? <Text style={[styles.metaText, { color: c.textSecondary }]}>{episode.air_date}</Text> : null}
-            {episode.runtime_minutes ? (
-              <>
-                <Text style={[styles.metaDot, { color: c.textTertiary }]}>·</Text>
-                <Text style={[styles.metaText, { color: c.textSecondary }]}>{episode.runtime_minutes} min</Text>
-              </>
-            ) : null}
-          </View>
-
           {isRewatchActive && (
-            <Text style={[styles.metaText, { color: c.accentInk, marginBottom: 8 }]}>
+            <Text style={[styles.metaText, { color: c.accentInk }]}>
               Rewatching · Round {showRewatchDetail!.round_number}
             </Text>
           )}
 
-          {(() => {
-            const isAired = hasAiredAt(episode.air_date, episode.air_datetime, episode.show.airs_time, episode.show.airs_timezone);
-            // Un-watching stays possible in rewatch mode too regardless of
-            // air date, same rule as the normal path — only the "mark
-            // watched" direction is gated on having aired.
-            const lockedUnaired = !isRewatchActive && !isAired && !effectiveIsWatched;
-            return (
-              <PressableScale
-                onPress={handleToggleWatched}
-                disabled={isTogglingWatched || lockedUnaired}
-                style={[
-                  styles.watchButton,
-                  { borderColor: c.hairline },
-                  effectiveIsWatched && { backgroundColor: c.accentFill, borderColor: c.accentFill },
-                  lockedUnaired && styles.watchButtonDisabled,
-                ]}
-              >
-                {isTogglingWatched ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={effectiveIsWatched ? c.onAccent : c.accentInk}
-                  />
-                ) : (
-                  <>
-                    {effectiveIsWatched && <Check color={c.onAccent} size={16} strokeWidth={3} />}
-                    <Text
-                      style={[
-                        styles.watchButtonText,
-                        { color: c.textPrimary },
-                        effectiveIsWatched && { color: c.onAccent },
-                      ]}
-                    >
-                      {effectiveIsWatched
-                        ? 'Watched'
-                        : lockedUnaired
-                        ? "Hasn't Aired Yet"
-                        : 'Mark as Watched'}
-                    </Text>
-                  </>
-                )}
-              </PressableScale>
-            );
-          })()}
+          {season === undefined ? <View style={{ height: RAIL_HEIGHT }} /> : season && season.length > 1 ? (
+            <EpisodeRail
+              episodes={season}
+              currentId={episode.tmdb_id}
+              isWatched={(ep) => (isRewatchActive ? showRewatchDetail!.watched_episode_ids.includes(ep.tmdb_id) : ep.is_watched)}
+              hasAired={hasAired}
+              onOpen={openEpisode}
+            />
+          ) : null}
 
-          {sectionError && (
+          <PressableScale
+            onPress={handleToggleWatched}
+            disabled={isTogglingWatched || lockedUnaired}
+            accessibilityRole="button"
+            accessibilityLabel={watchText}
+            accessibilityState={{ selected: effectiveIsWatched, busy: isTogglingWatched, disabled: lockedUnaired }}
+            style={[
+              styles.watchButton,
+              effectiveIsWatched || lockedUnaired
+                ? { backgroundColor: c.glassFill, borderColor: c.hairline }
+                : { backgroundColor: c.accentFill, borderColor: c.accentFill },
+            ]}
+          >
+            {isTogglingWatched ? (
+              <ActivityIndicator size="small" color={effectiveIsWatched ? c.accentInk : c.onAccent} />
+            ) : (
+              <>
+                {!lockedUnaired && <Check color={effectiveIsWatched ? c.accentInk : c.onAccent} size={18} strokeWidth={2.8} />}
+                <Text style={[styles.watchButtonText, { color: lockedUnaired ? c.textTertiary : effectiveIsWatched ? c.textPrimary : c.onAccent }]}>
+                  {watchText}
+                </Text>
+              </>
+            )}
+          </PressableScale>
+
+          {next && (
+            <PressableScale
+              onPress={() => openEpisode(next)}
+              accessibilityRole="button"
+              accessibilityLabel={`${nextKicker}, ${nextCode}, ${next.title || `Episode ${next.episode_number}`}${nextNote ? `, ${nextNote}` : ''}`}
+              style={[styles.nextCard, nextLit
+                ? { backgroundColor: c.accentFill, borderColor: c.accentFill }
+                : { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+            >
+              <Image
+                source={next.still_path ?? episode.show.backdrop_path ? { uri: `${NEXT_STILL_BASE_URL}${next.still_path ?? episode.show.backdrop_path}` } : undefined}
+                style={[styles.nextImage, { backgroundColor: c.bgElevated }]}
+                contentFit="cover"
+              />
+              <View style={styles.nextText}>
+                <Text numberOfLines={1} style={[styles.nextKicker, { color: nextLit ? c.onAccent : c.accentInk }]}>{nextKicker}</Text>
+                <Text numberOfLines={2} style={[styles.nextTitle, { color: nextInk }]}>{next.title || `Episode ${next.episode_number}`}</Text>
+                <Text numberOfLines={1} style={[styles.metaText, { color: nextLit ? c.onAccent : c.textSecondary }]}>{[nextCode, nextNote].filter(Boolean).join(' · ')}</Text>
+              </View>
+              <ChevronRight color={nextInk} size={20} />
+            </PressableScale>
+          )}
+
+          {(sectionError ?? error) && (
             <View style={[styles.errorBanner, { backgroundColor: c.negativeDim, borderColor: c.negativeBorder }]}>
-              <Text style={[styles.errorBannerText, { color: c.negative }]}>{sectionError}</Text>
+              <Text style={[styles.errorBannerText, { color: c.negative }]}>{sectionError ?? error}</Text>
             </View>
           )}
 
@@ -460,6 +616,31 @@ export default function EpisodeDetailScreen() {
             </View>
           )}
 
+          <View style={styles.section}>
+            <View style={styles.reactionHeaderRow}>
+              <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>How did it feel?</Text>
+              {isSavingEmotion && <ActivityIndicator size="small" color={c.accentInk} />}
+            </View>
+            <EmotionPicker value={emotion} onSelect={handleSelectEmotion} disabled={isSavingEmotion} />
+          </View>
+
+          {(episode.credits.cast.length > 0 || !!mvpCharacterName) && (
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Episode MVP</Text>
+              <Text style={[styles.metaText, { color: c.textSecondary }]}>
+                {mvpCharacterName ? `Your pick: ${mvpCharacterName}` : 'Tap a face to vote'}
+              </Text>
+              <CastFaces people={episode.credits.cast} chosenId={mvpCharacterId} onChoose={handleMvpVote} disabled={isSavingMvp} />
+            </View>
+          )}
+
+          {episode.credits.guest_stars.length > 0 && (
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Guest Stars</Text>
+              <CastFaces people={episode.credits.guest_stars} chosenId={mvpCharacterId} onChoose={handleMvpVote} disabled={isSavingMvp} />
+            </View>
+          )}
+
           {providers.length > 0 && (
             <View style={styles.section}>
               <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Where to Watch</Text>
@@ -479,76 +660,19 @@ export default function EpisodeDetailScreen() {
             </View>
           )}
 
-          <View style={styles.section}>
-            <View style={styles.reactionHeaderRow}>
-              <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Your Reaction</Text>
-              {isSavingEmotion && <ActivityIndicator size="small" color={c.accentInk} />}
-            </View>
-            <EmotionPicker value={emotion} onSelect={handleSelectEmotion} disabled={isSavingEmotion} />
-          </View>
-
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Episode MVP</Text>
-            <PressableScale
-              style={[styles.mvpButton, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
-              onPress={() => setIsMvpSheetVisible(true)}
-            >
-              <Star color={c.accentInk} size={16} fill={mvpCharacterId ? c.accentInk : 'transparent'} />
-              <Text style={[styles.mvpButtonText, { color: c.textPrimary }]}>
-                {mvpCharacterName ? `MVP: ${mvpCharacterName}` : 'Vote for MVP'}
-              </Text>
-            </PressableScale>
-          </View>
-
-          {episode.credits.cast.length > 0 && (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Cast</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.horizontalListInset}
-              >
-                {episode.credits.cast.map((member) => (
-                  <CastCard
-                    key={member.person_id}
-                    name={member.name}
-                    role={member.character}
-                    profilePath={member.profile_path}
-                  />
-                ))}
-              </ScrollView>
-            </View>
-          )}
-
-          {episode.credits.guest_stars.length > 0 && (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: c.textPrimary }]}>Guest Stars</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.horizontalListInset}
-              >
-                {episode.credits.guest_stars.map((member) => (
-                  <CastCard
-                    key={member.person_id}
-                    name={member.name}
-                    role={member.character}
-                    profilePath={member.profile_path}
-                  />
-                ))}
-              </ScrollView>
-            </View>
-          )}
+          <PressableScale
+            onPress={() => router.push({ pathname: '/show/[id]/comments', params: { id: String(episode.show.tmdb_id), episode: String(episode.tmdb_id), label: code, title: episode.show.title, ...(episode.show.poster_path && { art: episode.show.poster_path }) } })}
+            accessibilityRole="button"
+            accessibilityLabel={`Comments${episode.comment_count ? `, ${episode.comment_count}` : ''}`}
+            style={[styles.commentsRow, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
+          >
+            <MessageCircle color={c.accentInk} size={19} />
+            <Text style={[styles.commentsText, { color: c.textPrimary }]}>Comments</Text>
+            {!!episode.comment_count && <Text style={[styles.metaText, { color: c.textSecondary }]}>{episode.comment_count}</Text>}
+            <ChevronRight color={c.textTertiary} size={17} />
+          </PressableScale>
         </View>
       </ScrollView>
-
-      <MVPVotingSheet
-        visible={isMvpSheetVisible}
-        episodeId={episode.tmdb_id}
-        currentMvpCharacterId={mvpCharacterId}
-        onClose={() => setIsMvpSheetVisible(false)}
-        onVote={handleMvpVote}
-      />
 
       <CascadeModal
         visible={catchup.visible}
@@ -588,92 +712,97 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   stillWrap: {
-    height: 210,
-    width: '100%',
-  },
-  still: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  // Photo-caption overlay — fixed dark scrim over the still photo,
-  // theme-invariant by design (see comment at the call site).
-  stillOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    height: STILL_HEIGHT,
   },
   headerFloating: {
-    paddingHorizontal: 12,
-    paddingTop: 8,
+    position: 'absolute',
+    top: 8,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
   },
-  // Floating icon button over the still photo — fixed dark circle + white
-  // icon for legibility against an arbitrary photo, theme-invariant.
+  // White on a dark disc, for reading on any photo in both themes.
   iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stillTextBlock: {
+  titleBlock: {
+    marginTop: -22,
+    paddingHorizontal: 20,
+    gap: 3,
+  },
+  titleShade: {
     position: 'absolute',
-    bottom: 14,
-    left: 20,
-    right: 20,
-    gap: 2,
+    top: -60,
+    bottom: -40,
+    left: -60,
+    right: -60,
   },
-  // Photo-caption text — fixed translucent white, theme-invariant.
-  showTitle: {
-    color: 'rgba(255,255,255,0.8)',
+  kicker: {
     fontSize: 13,
-    fontWeight: '600',
-  },
-  episodeLabel: {
-    fontSize: 12,
     fontWeight: '700',
-    letterSpacing: 0.5,
   },
   content: {
     paddingHorizontal: 20,
-    paddingTop: 18,
-    gap: 12,
+    paddingTop: 12,
+    gap: 11,
   },
   title: {
-    fontSize: 22,
+    fontSize: 28,
+    lineHeight: 33,
     fontWeight: '800',
-    letterSpacing: -0.3,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    letterSpacing: -0.6,
   },
   metaText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
-  },
-  metaDot: {
-    fontSize: 12,
   },
   watchButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    borderWidth: 1.5,
-    borderRadius: 14,
-    height: 46,
-    marginTop: 4,
-  },
-  watchButtonDisabled: {
-    opacity: 0.4,
+    gap: 9,
+    borderWidth: 1,
+    borderRadius: 16,
+    minHeight: 50,
   },
   watchButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 15.5,
+    fontWeight: '800',
   },
+  nextCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    borderWidth: 1,
+    borderRadius: 17,
+    paddingVertical: 9,
+    paddingLeft: 9,
+    paddingRight: 13,
+  },
+  nextImage: { width: 106, height: 66, borderRadius: 11 },
+  nextText: { flex: 1, gap: 2 },
+  nextKicker: { fontSize: 12, fontWeight: '700' },
+  nextTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  commentsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 16,
+    minHeight: 52,
+    paddingHorizontal: 15,
+    marginTop: 12,
+  },
+  commentsText: { flex: 1, fontSize: 15, fontWeight: '700' },
   overview: {
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 14,
+    lineHeight: 21,
   },
   spoilerRow: {
     flexDirection: 'row',
@@ -701,7 +830,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
   reactionHeaderRow: {
@@ -712,19 +841,6 @@ const styles = StyleSheet.create({
   horizontalListInset: {
     gap: 10,
     paddingRight: 4,
-  },
-  mvpButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-  },
-  mvpButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
   },
   errorText: {
     fontSize: 14,

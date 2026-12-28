@@ -19,6 +19,7 @@ import { api } from '../lib/api';
 import { createDebouncedStorage, markStorageHydrated } from '../lib/persistStorage';
 import { extractErrorMessage } from '../lib/errors';
 import type { TheaterVisit, TheaterVisitFields } from '../lib/theater';
+import { useWatchStore } from './watchStore';
 
 // Named so `onRehydrateStorage` below can pass the exact same instance
 // handed to `storage:` into markStorageHydrated() — see watchStore.ts's
@@ -372,4 +373,6 @@ function refreshLoadedTheaterYears() {
   for (const key of Object.keys(theaterByYear)) {
     void fetchTheater(key === 'all' ? 'all' : Number(key));
   }
+  // The tickets on My Movies carry the format of the latest visit.
+  void useWatchStore.getState().fetchMovieWatchlist();
 }
