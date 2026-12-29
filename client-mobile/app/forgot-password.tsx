@@ -1,5 +1,4 @@
 // client-mobile/app/forgot-password.tsx
-import axios from 'axios';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, Lock, Mail, ShieldCheck } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
@@ -15,28 +14,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { API_BASE_URL, setTokens } from '../lib/api';
+import { postAuth, setTokens } from '../lib/api';
+import { extractErrorMessage } from '../lib/errors';
 import AuthHead from '../components/AuthHead';
 import PressableScale from '../components/PressableScale';
 import { useAppTheme } from '../lib/theme';
 
 const RESEND_COOLDOWN_SECONDS = 60;
-
-function extractErrorMessage(error: unknown): string {
-  if (axios.isAxiosError(error)) {
-    const detail = error.response?.data?.detail;
-    if (typeof detail === 'string') return detail;
-    const data = error.response?.data;
-    if (data && typeof data === 'object') {
-      const firstKey = Object.keys(data)[0];
-      if (firstKey && Array.isArray(data[firstKey])) {
-        return `${firstKey}: ${data[firstKey][0]}`;
-      }
-    }
-    return error.message ?? 'Network request failed.';
-  }
-  return 'An unexpected error occurred.';
-}
 
 type Step = 'email' | 'code' | 'password';
 
@@ -88,7 +72,7 @@ export default function ForgotPasswordScreen() {
     setInfo(null);
 
     try {
-      await axios.post(`${API_BASE_URL}/auth/password-reset/request/`, {
+      await postAuth('/auth/password-reset/request/', {
         email: email.trim(),
       });
       setInfo('If that email is registered, a 6-digit code has been sent.');
@@ -107,7 +91,7 @@ export default function ForgotPasswordScreen() {
     setError(null);
     setInfo(null);
     try {
-      await axios.post(`${API_BASE_URL}/auth/password-reset/request/`, {
+      await postAuth('/auth/password-reset/request/', {
         email: email.trim(),
       });
       setInfo('New code sent.');
@@ -128,7 +112,7 @@ export default function ForgotPasswordScreen() {
     setError(null);
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/auth/password-reset/verify/`, {
+      const response = await postAuth('/auth/password-reset/verify/', {
         email: email.trim(),
         code: code.trim(),
       });
@@ -154,7 +138,7 @@ export default function ForgotPasswordScreen() {
     setError(null);
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/auth/password-reset/confirm/`, {
+      const response = await postAuth('/auth/password-reset/confirm/', {
         reset_token: resetToken,
         new_password: newPassword,
       });

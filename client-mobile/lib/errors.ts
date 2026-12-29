@@ -69,6 +69,10 @@ export function extractErrorMessage(error: unknown): string {
     if (!error.response) {
       return "Can't reach Glix right now. Check your connection and try again.";
     }
+    // The host's own error page: our server always sends a `detail`.
+    if (error.response.status >= 500) {
+      return "Glix isn't responding right now. Try again in a minute.";
+    }
     return error.message || 'Something went wrong. Please try again.';
   }
   // Non-axios errors (native-module errors — GoogleSignin, file pickers,

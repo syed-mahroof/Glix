@@ -104,6 +104,7 @@ function DiscussionsTab() {
 
   return (
     <FlashList
+      maintainVisibleContentPosition={{ disabled: true }}
       data={feed}
       keyExtractor={(item) => item.id}
       contentContainerStyle={styles.list}
@@ -189,6 +190,7 @@ function ActivityTab() {
 
   return (
     <FlashList
+      maintainVisibleContentPosition={{ disabled: true }}
       data={activityFeed}
       keyExtractor={(item, index) => `${item.media_type}-${item.user_id}-${item.tmdb_id}-${item.updated_at}-${index}`}
       contentContainerStyle={styles.list}
@@ -276,6 +278,7 @@ function PeopleTab() {
         </View>
       ) : (
         <FlashList
+          maintainVisibleContentPosition={{ disabled: true }}
           data={searchResults}
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={styles.list}

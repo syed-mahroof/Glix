@@ -122,6 +122,11 @@ export default function LibraryFrame<T extends { id: number }, F extends string>
       ) : (
         <View style={styles.list}>
           <FlashList
+            // FlashList keeps the first visible row in place when its data
+            // changes, so "Last watched" opened wherever that row landed. A new
+            // tab (or a search) is a new list, from the top, following no row.
+            key={`${noun}-${tab}-${query.trim() ? 'search' : 'all'}`}
+            maintainVisibleContentPosition={{ disabled: true }}
             data={data}
             keyExtractor={(line) => line.key}
             getItemType={(line) => line.kind}

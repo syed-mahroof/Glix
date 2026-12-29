@@ -1,5 +1,31 @@
 # Glix — Roadmap & Feature Checklist
 
+## 2026-12-30 — Taste comparison switch, and a sweep of 429 and 5xx errors
+
+- **"Could not change taste comparison"** (user screenshot): same cause as the covers below. The live API does not know `share_taste`, so its answer lacks it and the app reports a failure. It works against the API in this branch. **Fixed by deploying the API, not by the app.**
+- Every endpoint the app calls was checked on the live server. Missing: `profile/backdrops/...`, `library/.../posters/` and `users/<name>/taste/`. All eight sign-in endpoints answer. Also waiting for the deploy: the Discover length filter, your rating and theater format on library cards, "shows in common" in Followers, what a Community post is about, and the personal tint in End Credits. The app copes without them.
+- App, `lib/errors.ts`: when the host answers with its own 5xx page, every screen now says "Glix isn't responding right now. Try again in a minute." instead of "Request failed with status code 503". Import and export errors on Profile use the same shared text.
+- API: 96 endpoints were called with TMDB down, TMDB limited and bad input (4,800 calls). One 500 can be reached from the app: `discover/genres/` with TMDB down. `custom_exception_handler` now answers 502 with a clear message for any TMDB failure a view does not catch. Five texts written for logs ("Show 777 unavailable from TMDB and not cached.") are now plain words.
+- Known, not changed: malformed requests (a list instead of an object, letters for an id) still answer 500 on about 20 endpoints. The app never sends them.
+- Tests: `test_tmdb_down.py` (API) and one more case in `signInWaking.test.tsx`; each failed before its change.
+- Checks: `pytest`: 391 of 391 passed. `npx jest`: 976 of 976 passed in 125 files. `npm run typecheck`: no errors.
+- App release: EAS update on the `preview` branch for version 1.1.0 (no native change since build 5b5d9b8). `eas update` does not read `env` from `eas.json`, so `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_END_CREDITS_PREVIEW` must be set in the shell. The API is **not** deployed yet.
+
+## 2026-12-29 — Sign-in, lists that open part-way down, blank rows; covers and posters need a server deploy
+
+User-reported after the latest app build, with screenshots.
+
+- **Profile cover and poster choice do nothing: the live server is older than the app.** The build came from `feat/end-credits-editions`; Render runs `main` (d7debbb, 5 December, 63 commits behind). On the live server `profile/backdrops/trending/`, `profile/backdrops/<kind>/<id>/`, `library/<kind>/<id>/posters/` and `users/<name>/taste/` answer 404, and `PATCH /profile/` ignores `appearance`. So covers, frames and bios are not kept, and `EditablePoster` hides its pencil because it gets no choices. No code change fixes this. **Deploy the API from this branch** (migrations 0021 and 0022 run on start). Against the new API on this computer a cover saves and reloads, and the pencil appears.
+- **"Too many requests. Try again shortly." on sign-in.** That text only appears for a 429 without a wait time or a message. Glix's own limits always send both, so the refusal came from in front of our server, most likely Render while it was waking up (an inference; it was not captured live). Reads already waited and tried again; sign-in did not. New `postAuth()` in `lib/api.ts` does the same for username, Google and Apple sign-in, sign-up and password reset: at most two more tries. Real limits, wrong passwords and every other error are reported at once. `login.tsx` and `forgot-password.tsx` now use the shared error text instead of their own copies.
+- **"Last watched" opened part-way down.** FlashList v2 follows its first visible row when the data changes, even at the top. In the browser, My Shows and My Movies stayed at 2600 px and My Anime landed at 1975. Each tab is now a new list that follows no row: `LibraryFrame.tsx` (the three library pages), Movies, Shows with its History, Followers / Following, Reviews and Theater diary.
+- **Same cause, found in the sweep:** new posts above the screen after a refresh in Community, a comment you just wrote, a new Discover search or filter, and a title added to a list. Those lists no longer follow a row either.
+- **Blank gaps in History.** The gaps were one row high and among the first 8 rows, the only ones drawn invisible until `EaseIn` faded them in. This was its third fault (1 and 26 December), so `EaseIn` and `useIntroWindow` are removed. The first rows no longer rise into place. Found by elimination, not reproduced on a phone.
+- **Same cause, found in the sweep:** Achievements badges waited 60 ms times their position before appearing, so far badges were blank while scrolling. They now appear at once.
+- **API, `WatchHistoryView`:** episodes marked together share one time and had no fixed order, so a page could repeat one and drop another. They are now ordered by show, then latest episode first. The response shape is unchanged.
+- Tests: new `signInWaking`, `listStartsAtTop`, `listsFollowNoRow`, `rowsAlwaysVisible` and `achievementRows` (app), `test_history_order.py` (API). Each failed before its change. `easeIn.test.tsx` went with its component.
+- Checks: `npx jest`: 975 of 975 passed in 125 files. `npm run typecheck`: no errors. `pytest`: 387 of 387 passed. In the browser at 390 × 844 with 120 shows, 200 episodes and 80 movies: "Last watched" opens at 0 with the newest first on all three pages; History has no hidden rows and no gaps, and its pages hold all 200 episodes once.
+- Not verified: a real phone, a real refusal from Render, and live TMDB pictures in the two pickers (this computer has no key). The app fixes are JavaScript only, so an EAS update carries them.
+
 ## 2026-12-29 — Discover: no glass strip behind the header (dark)
 
 - Asked for: remove the full-width glass that faded in behind the search bar and the Shows / Movies tabs while scrolling. Light theme lost it on 1 December; dark theme now matches.

@@ -305,7 +305,7 @@ class TMDBService:
             if cached is not None:
                 logger.info("TMDB unreachable, serving stale cache for show %s", tmdb_id)
                 return cached
-            raise TMDBServiceError(f"Show {tmdb_id} unavailable from TMDB and not cached.")
+            raise TMDBServiceError("Couldn't load this show. Please try again.")
 
         status_map = {
             "Returning Series": CachedShow.Status.RETURNING,
@@ -430,7 +430,7 @@ class TMDBService:
             if cached is not None:
                 logger.info("TMDB unreachable, serving stale cache for movie %s", tmdb_id)
                 return cached
-            raise TMDBServiceError(f"Movie {tmdb_id} unavailable from TMDB and not cached.")
+            raise TMDBServiceError("Couldn't load this movie. Please try again.")
 
         genres = ", ".join(g["name"] for g in payload.get("genres", []))
         movie, _ = MovieCache.objects.update_or_create(
@@ -467,7 +467,7 @@ class TMDBService:
         """
         payload = self._request("/search/tv", params={"query": query, "page": page}, use_cache=True)
         if payload is None:
-            raise TMDBServiceError(f"Search for '{query}' failed and has no cache fallback.")
+            raise TMDBServiceError("Search isn't working right now. Please try again.")
 
         results = [
             {
@@ -945,7 +945,7 @@ class TMDBService:
         """
         payload = self._request("/search/multi", params={"query": query, "page": page}, use_cache=True)
         if payload is None:
-            raise TMDBServiceError(f"Universal search for '{query}' failed.")
+            raise TMDBServiceError("Search isn't working right now. Please try again.")
 
         results = []
         for item in payload.get("results", []):
@@ -1025,7 +1025,7 @@ class TMDBService:
                 )
                 return list(cached_qs)
             raise TMDBServiceError(
-                f"Season {season_number} of show {tmdb_show_id} unavailable and not cached."
+                "Couldn't load this season. Please try again."
             )
 
         # One INSERT ... ON CONFLICT DO UPDATE for the whole season instead

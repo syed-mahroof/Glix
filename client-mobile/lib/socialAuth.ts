@@ -1,15 +1,13 @@
 // client-mobile/lib/socialAuth.ts
 // Sign in with Google/Apple: the native SDK gets an ID token on-device
 // (the mobile app is the OAuth client), then we hand that token to the
-// backend for verification + get-or-create (core/social_auth.py). Uses
-// a bare axios.post rather than the shared `api` instance, matching
-// login.tsx/register.tsx's existing convention for pre-authentication
-// calls — there's no token yet for `api`'s request interceptor to attach.
+// backend for verification + get-or-create (core/social_auth.py), through
+// `postAuth` like every other call made before there is a token.
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import axios from 'axios';
 
-import { API_BASE_URL } from './api';
+import { postAuth } from './api';
 
 GoogleSignin.configure({
   webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
@@ -71,7 +69,7 @@ export async function signInWithGoogle(): Promise<SocialAuthResponse | null> {
     if (!idToken) {
       throw new Error('Google did not return an ID token.');
     }
-    const response = await axios.post<SocialAuthResponse>(`${API_BASE_URL}/auth/google/`, {
+    const response = await postAuth<SocialAuthResponse>('/auth/google/', {
       id_token: idToken,
     });
     return response.data;
@@ -104,7 +102,7 @@ export async function signInWithApple(): Promise<SocialAuthResponse | null> {
         AppleAuthentication.AppleAuthenticationScope.EMAIL,
       ],
     });
-    const response = await axios.post<SocialAuthResponse>(`${API_BASE_URL}/auth/apple/`, {
+    const response = await postAuth<SocialAuthResponse>('/auth/apple/', {
       id_token: credential.identityToken,
       first_name: credential.fullName?.givenName ?? '',
       last_name: credential.fullName?.familyName ?? '',

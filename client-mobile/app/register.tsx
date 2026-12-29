@@ -1,5 +1,4 @@
 // client-mobile/app/register.tsx
-import axios from 'axios';
 import { Link, useRouter } from 'expo-router';
 import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react-native';
 import React, { useState } from 'react';
@@ -15,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { API_BASE_URL, setTokens } from '../lib/api';
+import { postAuth, setTokens } from '../lib/api';
 import AuthHead from '../components/AuthHead';
 import PressableScale from '../components/PressableScale';
 import SocialSignInButtons from '../components/SocialSignInButtons';
@@ -53,7 +52,7 @@ export default function RegisterScreen() {
     setError(null);
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/auth/register/`, {
+      const response = await postAuth('/auth/register/', {
         username: username.trim(),
         email: email.trim(),
         password,

@@ -275,6 +275,10 @@ export default function MoviesScreen() {
         </View>
       ) : (
         <FlashList
+          // A new tab opens at the top, and a newly watched movie never pushes
+          // the list down (see components/LibraryFrame.tsx).
+          key={filter}
+          maintainVisibleContentPosition={{ disabled: true }}
           ref={listRef}
           // Perf fix (2026-08-07): see the identical note on (tabs)/index.tsx's
           // watchlist FlashList — FlashList v2 handles a numColumns change on

@@ -1,5 +1,5 @@
 // client-mobile/lib/api.ts
-import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
@@ -418,5 +418,28 @@ api.interceptors.response.use(
     return api(originalRequest);
   }
 );
+
+/**
+ * Sign-in, sign-up and password-reset calls: sent outside `api`, because there
+ * is no token to attach yet. User-reported (2026-12-29): signing in answered
+ * "Too many requests" when the refusal came from the host in front of our
+ * server. Such a request never reached Glix, so repeating it is safe even for
+ * a POST: wait for the server and send it again, at most twice. Real Glix
+ * limits and every other failure are reported at once.
+ */
+export async function postAuth<T = any>(path: string, body: object): Promise<AxiosResponse<T>> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await axios.post<T>(`${API_BASE_URL}${path}`, body);
+    } catch (error) {
+      if (!axios.isAxiosError(error)) throw error;
+      logRateLimit(error, path, 'post');
+      if (attempt >= MAX_NETWORK_RETRIES || !isWakingServer429(error)) throw error;
+      const delay = Math.max(RETRY_DELAYS_MS[attempt], retryAfterMs(error) ?? 0);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      await waitForWake();
+    }
+  }
+}
 
 export default api;

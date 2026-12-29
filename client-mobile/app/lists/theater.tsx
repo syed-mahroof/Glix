@@ -251,6 +251,8 @@ export default function TheaterScreen() {
         <ActivityIndicator color={c.accentInk} style={{ marginTop: 40 }} />
       ) : (
         <FlashList
+          key={String(year)}
+          maintainVisibleContentPosition={{ disabled: true }}
           data={rows}
           keyExtractor={(row) => row.key}
           getItemType={(row) => row.type}

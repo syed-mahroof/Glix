@@ -69,6 +69,8 @@ export default function ConnectionsScreen() {
         <ErrorState message={error} onRetry={() => (tab === 'followers' ? fetchFollowers(username) : fetchFollowing(username))} />
       ) : (
         <FlashList
+          key={tab}
+          maintainVisibleContentPosition={{ disabled: true }}
           data={data ?? []}
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={styles.list}

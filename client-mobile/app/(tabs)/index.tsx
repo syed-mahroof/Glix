@@ -22,7 +22,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import CalendarGrid from '../../components/CalendarGrid';
 import CascadeModal from '../../components/CascadeModal';
-import EaseIn from '../../components/EaseIn';
 import GlassSurface from '../../components/GlassSurface';
 import HaloGlow from '../../components/HaloGlow';
 import EndCreditsBanner from '../../components/EndCreditsBanner';
@@ -51,7 +50,6 @@ import {
 } from '../../lib/dateFormat';
 import { episodeReel } from '../../lib/episodeReel';
 import { clearFlashListLayoutCacheOnChange } from '../../lib/flashListLayout';
-import { useIntroWindow } from '../../lib/motion';
 import { useNow } from '../../lib/useNow';
 import { useScreenActive } from '../../lib/useScreenActive';
 import { useCardHighlight } from '../../lib/useCardHighlight';
@@ -723,18 +721,6 @@ export default function ShowsScreen() {
     [handleCheckPress, filter, swipeEpisode]
   );
 
-  // First-load ease-in (list layouts only): rows rise in a quick wave the
-  // first time each list has data, never on scroll/recycle/refresh.
-  const rowsIntro = useIntroWindow(rows.length > 0);
-  const upcomingIntro = useIntroWindow(activeTab === 'upcoming' && upcomingData.length > 0);
-  const historyIntro = useIntroWindow(filter === 'HISTORY' && historyRows.length > 0);
-  const renderRowEased = useCallback(
-    (args: { item: ShowEpisodeRow; index: number }) => (
-      <EaseIn index={args.index} active={rowsIntro}>{renderRow(args)}</EaseIn>
-    ),
-    [renderRow, rowsIntro]
-  );
-
   const renderGridRow = useCallback(
     ({ item }: { item: ShowEpisodeRow }): React.ReactElement => {
       if (!item.episode) {
@@ -781,7 +767,7 @@ export default function ShowsScreen() {
   );
 
   const renderUpcoming = useCallback(
-    ({ item: row, index }: { item: UpcomingRowEntry | UpcomingGridEntry; index: number }): React.ReactElement => {
+    ({ item: row }: { item: UpcomingRowEntry | UpcomingGridEntry }): React.ReactElement => {
       const shared = { now, live: upcomingLive, onMarkWatched: handleUpcomingMarkWatched };
       switch (row.type) {
         case 'past':
@@ -794,28 +780,22 @@ export default function ShowsScreen() {
           return <GridCells look={row.look} cells={row.cells} {...shared} />;
         case 'group':
           return (
-            <EaseIn index={index} active={upcomingIntro}>
-              <UpcomingGroupCard
-                groupKey={row.key}
-                items={row.items}
-                past={row.past}
-                next={row.next}
-                expanded={expandedGroups.includes(row.key)}
-                onToggle={toggleUpcomingGroup}
-                onMarkAllWatched={handleUpcomingMarkAll}
-                {...shared}
-              />
-            </EaseIn>
+            <UpcomingGroupCard
+              groupKey={row.key}
+              items={row.items}
+              past={row.past}
+              next={row.next}
+              expanded={expandedGroups.includes(row.key)}
+              onToggle={toggleUpcomingGroup}
+              onMarkAllWatched={handleUpcomingMarkAll}
+              {...shared}
+            />
           );
         case 'item':
-          return (
-            <EaseIn index={index} active={upcomingIntro}>
-              <UpcomingRow item={row.data} past={row.past} next={row.next} {...shared} />
-            </EaseIn>
-          );
+          return <UpcomingRow item={row.data} past={row.past} next={row.next} {...shared} />;
       }
     },
-    [now, upcomingLive, layout, upcomingIntro, handleUpcomingMarkWatched, handleUpcomingMarkAll, togglePastSection, expandedGroups, toggleUpcomingGroup]
+    [now, upcomingLive, layout, handleUpcomingMarkWatched, handleUpcomingMarkAll, togglePastSection, expandedGroups, toggleUpcomingGroup]
   );
   const upcomingItemType = useCallback((row: UpcomingRowEntry | UpcomingGridEntry) => (row.type === 'cells' ? row.look : row.type), []);
 
@@ -891,15 +871,19 @@ export default function ShowsScreen() {
                </View>
              ) : (
                <FlashList
+                 // Its own list, so it opens at the top and an episode ticked
+                 // elsewhere appears there instead of above the screen.
+                 key="history"
+                 maintainVisibleContentPosition={{ disabled: true }}
                  data={historyRows}
                  keyExtractor={(item) => item.id}
-                 renderItem={({ item, index }) => (
-                   <EaseIn index={index} active={historyIntro}>
-                     <HistoryRow
-                       item={item}
-                       onUntick={untickableEpisodeIds?.has(item.episode.tmdb_id) ? handleHistoryUntick : undefined}
-                     />
-                   </EaseIn>
+                 // Rows are drawn as they are, with no fade-in: a row that
+                 // starts invisible stays a blank gap if its animation is lost.
+                 renderItem={({ item }) => (
+                   <HistoryRow
+                     item={item}
+                     onUntick={untickableEpisodeIds?.has(item.episode.tmdb_id) ? handleHistoryUntick : undefined}
+                   />
                  )}
                  contentContainerStyle={styles.listContent}
                  onEndReached={fetchNextHistoryPage}
@@ -940,12 +924,14 @@ export default function ShowsScreen() {
               // (verified against RecyclerViewManager.js's updateLayoutParams
               // — only `horizontal` toggling is unsupported without a
               // remount) and renderItem/extraData changing identity already
-              // tells it which cells need to re-render. No key needed.
+              // tells it which cells need to re-render. No key for the layout;
+              // the section and Shows/Anime do get one, so each opens at the top.
+              key={`${hubKind}-${filter}`}
               ref={watchlistListRef}
               data={rows}
               maintainVisibleContentPosition={{ disabled: true }}
               keyExtractor={(item) => item.id}
-              renderItem={layout === 'grid' ? renderGridRow : renderRowEased}
+              renderItem={layout === 'grid' ? renderGridRow : renderRow}
               getItemType={() => layout}
               numColumns={layout === 'grid' ? 3 : 1}
               extraData={layout}

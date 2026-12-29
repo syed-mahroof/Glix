@@ -112,6 +112,7 @@ export default function ShowCommentsScreen() {
         </View>
       ) : (
         <FlashList
+          maintainVisibleContentPosition={{ disabled: true }}
           data={comments}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}

@@ -196,11 +196,9 @@ export default function AchievementsScreen() {
             )}
           </>
         }
-        renderItem={({ item, index }) => (
-          <Animated.View entering={reduceMotion ? undefined : staggerEntering(index)}>
-            {withBadgePreview(item, <AchievementCard item={item} />)}
-          </Animated.View>
-        )}
+        // No delayed entrance: rows are drawn as you scroll, and a row waiting
+        // for its turn is a blank gap.
+        renderItem={({ item }) => <>{withBadgePreview(item, <AchievementCard item={item} />)}</>}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         ListEmptyComponent={
           !isLoading ? (

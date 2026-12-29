@@ -212,6 +212,8 @@ export default function MyReviewsScreen() {
         </View>
       ) : (
         <FlashList
+          key={tab}
+          maintainVisibleContentPosition={{ disabled: true }}
           data={rows}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => <ReviewRowCard tab={tab} item={item} />}

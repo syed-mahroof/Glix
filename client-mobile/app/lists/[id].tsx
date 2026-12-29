@@ -218,6 +218,7 @@ export default function ListDetailScreen() {
         </View>
       ) : (
         <FlashList
+          maintainVisibleContentPosition={{ disabled: true }}
           data={activeListDetail.items}
           keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}

@@ -13,7 +13,7 @@
 // native read, one listener, app-wide.
 
 import * as Device from 'expo-device';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { FadeInUp, ReduceMotion } from 'react-native-reanimated';
 
@@ -81,18 +81,4 @@ export function usePrefersReducedMotion(): boolean {
 /** `entering` prop for the Nth item in a staggered list. */
 export function staggerEntering(index: number, stepMs = 60, durationMs = 300) {
   return FadeInUp.delay(index * stepMs).duration(durationMs);
-}
-
-/** True until a list's first batch of data has had time to ease in, then
- *  false for good — so rows animate on first load only, never on scroll,
- *  recycle or refresh. `ready` = the list has rows to show. */
-export function useIntroWindow(ready: boolean, ms = 900): boolean {
-  const [phase, setPhase] = useState<'wait' | 'on' | 'done'>('wait');
-  useEffect(() => {
-    if (phase === 'wait' && ready) setPhase('on');
-    if (phase !== 'on') return;
-    const t = setTimeout(() => setPhase('done'), ms);
-    return () => clearTimeout(t);
-  }, [phase, ready, ms]);
-  return phase !== 'done';
 }

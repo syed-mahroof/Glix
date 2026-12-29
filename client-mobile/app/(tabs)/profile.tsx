@@ -320,12 +320,12 @@ export default function ProfileScreen() {
       // import actually wrote; profile carries the recomputed
       // total_time_watched and badges.
       await Promise.all([fetchProfile(), fetchWatchlist(), fetchMovieWatchlist()]);
-    } catch (err: any) {
+    } catch (err) {
       setImportModal({
         visible: true,
         type: 'error',
         title: 'Import Failed',
-        message: err?.message ?? 'An unexpected error occurred while reading or processing the file.',
+        message: extractErrorMessage(err),
       });
       // The error above can be purely a dropped poll request — the backend
       // import keeps running/completing on its own regardless of whether
@@ -346,8 +346,8 @@ export default function ProfileScreen() {
     setIsExporting(true);
     try {
       await exportGlixData();
-    } catch (err: any) {
-      Alert.alert('Export Failed', err?.message ?? 'An unexpected error occurred.');
+    } catch (err) {
+      Alert.alert('Export Failed', extractErrorMessage(err));
     } finally {
       setIsExporting(false);
     }

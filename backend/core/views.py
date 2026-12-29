@@ -1640,7 +1640,12 @@ class WatchHistoryView(generics.ListAPIView):
     def get_queryset(self):
         return WatchState.objects.filter(user=self.request.user).select_related(
             "episode", "episode__show"
-        ).order_by("-watched_at")
+        ).order_by(
+            # Episodes marked together share one time. Without a fixed order for
+            # them, a row could be on two pages and another on none.
+            "-watched_at", "episode__show_id",
+            "-episode__season_number", "-episode__episode_number", "-episode_id",
+        )
 
     def paginate_queryset(self, queryset):
         # Every row is one of the user's WatchStates, so each page's episodes

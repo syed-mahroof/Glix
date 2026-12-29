@@ -956,6 +956,7 @@ export default function DiscoverScreen() {
             </View>
           ) : searchResults.length > 0 ? (
             <FlashList
+              maintainVisibleContentPosition={{ disabled: true }}
               // Keep the row list's layout cache separate from the filter grid.
               key="search-rows"
               data={searchResults}
@@ -984,6 +985,7 @@ export default function DiscoverScreen() {
       ) : filterActive ? (
         <View style={[styles.searchResults, { marginTop: headerHeight }]}>
           <FlashList
+            maintainVisibleContentPosition={{ disabled: true }}
             key="filtered-grid"
             data={filteredResults}
             keyExtractor={(item) => `${item.media_type}-${item.tmdb_id}`}

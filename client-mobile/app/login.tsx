@@ -1,5 +1,4 @@
 // client-mobile/app/login.tsx
-import axios from 'axios';
 import { Link, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Eye, EyeOff, Lock, User } from 'lucide-react-native';
@@ -15,20 +14,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { API_BASE_URL, setTokens } from '../lib/api';
+import { postAuth, setTokens } from '../lib/api';
+import { extractErrorMessage } from '../lib/errors';
 import PressableScale from '../components/PressableScale';
 import SocialSignInButtons from '../components/SocialSignInButtons';
 import type { SocialAuthResponse } from '../lib/socialAuth';
 import { useAppTheme } from '../lib/theme';
-
-function extractErrorMessage(error: unknown): string {
-  if (axios.isAxiosError(error)) {
-    const detail = error.response?.data?.detail;
-    if (typeof detail === 'string') return detail;
-    return error.message ?? 'Network request failed.';
-  }
-  return 'An unexpected error occurred.';
-}
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -49,7 +40,7 @@ export default function LoginScreen() {
     setError(null);
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/auth/login/`, {
+      const response = await postAuth('/auth/login/', {
         username: username.trim(),
         password,
       });
