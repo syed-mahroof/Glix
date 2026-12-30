@@ -1,5 +1,13 @@
 # Glix — Roadmap & Feature Checklist
 
+## 2026-12-30 — GitHub's Backend CI prepares the static files
+
+Backend CI had failed on every push to `main` since 4 December (`4153e62`), when `test_admin_login_throttle.py` was added.
+
+- Cause: its three tests open the admin sign-in page, which looks up its styles in the static files manifest. The Dockerfile runs `collectstatic`, and a developer's computer already has the files; CI had neither, so the page raised "Missing staticfiles manifest entry".
+- Fix: the test step in `.github/workflows/backend.yml` runs `python manage.py collectstatic --noinput` before `pytest`. No change in the app or the server.
+- Checks: in a clean copy of the code with CI's settings, the three tests failed without the step and passed with it; the full suite there: 398 of 398 passed.
+
 ## 2026-12-30 — Statistics follow a whole season at once
 
 After a whole season (or a catch-up) was marked as watched, the dashboard, statistics and genres stayed as they were for up to 5 minutes, and the monthly summary for up to 15.
