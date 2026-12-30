@@ -56,6 +56,7 @@ from core.serializers import (
 )
 from core.services import ANIME_GENRE_ID, ANIME_ORIGINAL_LANGUAGE, TMDBRateLimitError, TMDBService, TMDBServiceError
 from core.release_sources import recent_release_items
+from core.signals import _bust_analytics_dashboard_and_statistics_cache
 from core.tasks import (
     cache_next_missing_season,
     recalculate_user_badges,
@@ -954,8 +955,8 @@ class BulkWatchStateToggleView(APIView):
 
     bulk_create is signal-silent (Django never fires post_save for it),
     so the watched=True branch explicitly calls recalculate_user_badges/
-    recalculate_watch_streak and busts the watchlist cache itself after
-    the batch — mirroring how tasks.py's run_tvtime_import works around
+    recalculate_watch_streak and busts the watchlist and statistics caches
+    itself after the batch — mirroring how tasks.py's run_tvtime_import works around
     the exact same gap for its own bulk_create. Without this, a Cascade
     Catch-Up batch would earn no badges, not count toward the day's watch
     streak, and keep serving a stale cached watchlist.
@@ -1066,6 +1067,7 @@ class BulkWatchStateToggleView(APIView):
                     recalculate_user_badges(request.user.id)
                     recalculate_watch_streak(request.user.id)
                     transaction.on_commit(lambda: safe_cache_delete(watchlist_cache_key(request.user.id)))
+                    _bust_analytics_dashboard_and_statistics_cache(request.user.id)
                     _enqueue_season_backfill_if_caught_up(request.user, show_ids)
             else:
                 # Only delete states that currently exist

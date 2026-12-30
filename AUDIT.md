@@ -1,5 +1,16 @@
 > **Current documentation (2026-09-24):** For the live route, feature, architecture, and model inventory, read [CONTEXT.md](CONTEXT.md). For the complete product and visual guide, read [DESIGN.md](DESIGN.md). This file remains the historical audit and verification log.
 
+## 2026-12-30 — Statistics follow a whole season at once
+
+After a whole season (or a catch-up) was marked as watched, the dashboard, statistics and genres stayed as they were for up to 5 minutes, and the monthly summary for up to 15.
+
+- Cause: `BulkWatchStateToggleView` writes the episodes with `bulk_create`, which sends no signals, and it cleared only the watchlist cache itself. Unticking a season was not affected: its delete does send signals.
+- Fix: the view also calls `_bust_analytics_dashboard_and_statistics_cache` from `core/signals.py`, the same call that a single episode uses. No change in the app or in any response.
+- Files: `backend/core/views.py`, `backend/core/tests/test_watchlist_cache.py`.
+- Test: `test_statistics_follow_a_whole_season_ticked_and_unticked`, for the four pages; all four failed before the fix.
+- Checks: `pytest`: 398 of 398 passed.
+- Same gap, not fixed: the TV Time import also uses `bulk_create` and clears only the two watchlist caches, so statistics can lag by the same time after an import.
+
 ## 2026-12-30 — Watch History by day and show
 
 User request: a cleaner, more refined Watch History. Design: `docs/superpowers/specs/2026-12-30-watch-history-by-day-design.md` (direction A, picked from three).
@@ -11,7 +22,7 @@ User request: a cleaner, more refined Watch History. Design: `docs/superpowers/s
 - The history data does not say which shows are anime, so History stays the same under both headings, as before.
 - Tests: `historyDays.test.ts` (also run in three time zones), `historyList.test.tsx`; each failed before its code.
 - Checks: `npx jest`: 997 of 997 passed in 130 files. `npm run typecheck`: no errors. `pytest`: 394 of 394 passed. In the browser with 130 test episodes, at 360 px and 375 px, dark and light: folding, opening, "Show 20 more", untick and Undo, episode and show links, and all 7 pages loading while a 100-episode day stays one card. Not checked on a phone.
-- Known and not fixed: marking a whole season as watched does not clear the saved statistics, so they can be up to 5 minutes behind (15 for the monthly summary).
+- Known here, fixed in the entry above: marking a whole season as watched does not clear the saved statistics, so they can be up to 5 minutes behind (15 for the monthly summary).
 
 ## 2026-12-30 — Lighter stats, icons, list pictures and season cards
 

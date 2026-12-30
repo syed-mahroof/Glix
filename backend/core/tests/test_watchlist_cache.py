@@ -245,6 +245,38 @@ def test_analytics_genres_reflects_new_watch_after_cache_bust(api_client, create
     assert response.data[0]["episodes_watched"] == 1
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "name", ["analytics-dashboard", "analytics-statistics", "analytics-genres", "analytics-monthly-summary"]
+)
+def test_statistics_follow_a_whole_season_ticked_and_unticked(api_client, create_user, name):
+    # bulk_create sends no signals, so the saved statistics used to stay as
+    # they were until they expired (5 minutes, 15 for the monthly summary).
+    api_client.force_authenticate(user=create_user())
+    show = CachedShow.objects.create(
+        tmdb_id=6004, title="Season Show", status=CachedShow.Status.ENDED, genres=["Drama"]
+    )
+    ids = [
+        CachedEpisode.objects.create(
+            show=show, season_number=1, episode_number=n, tmdb_id=60040 + n,
+            air_date="2020-01-01", runtime_minutes=30,
+        ).tmdb_id
+        for n in range(1, 4)
+    ]
+    url = reverse(name)
+    before = api_client.get(url).data
+
+    for watched in (True, False):
+        api_client.post(
+            reverse("watch-state-bulk-toggle"), {"episode_ids": ids, "watched": watched}, format="json"
+        )
+        shown = api_client.get(url).data
+        cache.clear()
+        assert shown == api_client.get(url).data
+        if watched:
+            assert shown != before
+
+
 # ── The user's own rating and theater format on library rows (2026-12-28) ──
 
 @pytest.mark.django_db(transaction=True)
