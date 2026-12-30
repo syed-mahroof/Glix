@@ -235,7 +235,7 @@ function CommentCardComponent({ comment: initialComment, onPress, spoils }: Comm
         hitSlop={4}
       >
         {comment.user.profile_picture ? (
-          <Image source={{ uri: comment.user.profile_picture }} style={[styles.avatar, { backgroundColor: c.bgElevated }]} />
+          <Image source={{ uri: comment.user.profile_picture }} recyclingKey={comment.user.profile_picture} style={[styles.avatar, { backgroundColor: c.bgElevated }]} />
         ) : (
           <View style={[styles.avatarFallback, { backgroundColor: c.accentDim }]}>
             <Text style={[styles.avatarFallbackText, { color: c.accentInk }]}>

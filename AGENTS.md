@@ -43,7 +43,7 @@ State of the project lives in four files at the repo root. They are long (`AUDIT
 
 - **Stack and design system are locked.** No new dependency, library swap or upgrade without the user's yes.
 - **Ask before anything that leaves this computer:** `git push`, pull requests, merges, deployments, EAS builds and `eas update`.
-- **Never work on `main`.** Use a feature branch. Commit only when the user's request includes it.
+- **"Commit and push" means `main`** (the user's rule, 2026-12-30): it is the live branch, and a push deploys the API. Run every check first, never force-push. Commit and push only when the user's request includes it.
 - **Secrets:** never print, copy or commit `.env` files, tokens or keys.
 - **API contracts:** a changed response shape needs every screen that reads it changed in the same pass, and must keep older app builds working.
 

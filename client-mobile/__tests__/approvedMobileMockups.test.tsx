@@ -24,6 +24,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import AchievementsScreen from '../app/achievements';
@@ -57,6 +58,20 @@ it('retries a failed watchlist add in Quick Peek, then opens the full title', as
   expect(onDetails).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('A short synopsis.')).toBeNull();
+});
+
+it('runs the picture to the top edge of Quick Peek, behind the handle and the close button', async () => {
+  await render(<QuickPeekHost />);
+  await act(async () => {
+    openDiscoverPeek({ kind: 'movie', tmdbId: 9, title: 'A title', posterPath: null },
+      { overview: '', backdropPath: '/art.jpg', onDetails: jest.fn(), onClose: jest.fn() });
+  });
+  // A strip in the normal flow pushes the picture down by its own height.
+  let bar = screen.getByRole('button', { name: 'Close quick peek' }).parent;
+  while (bar && StyleSheet.flatten(bar.props.style)?.height !== 48) bar = bar.parent;
+  expect(StyleSheet.flatten(bar!.props.style)).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0 });
+  // The strip covers the picture, so it must let a drag through to the list.
+  expect(bar!.props.pointerEvents).toBe('box-none');
 });
 
 it('opens movie analytics on the current month and reaches any month with bars or arrows', async () => {

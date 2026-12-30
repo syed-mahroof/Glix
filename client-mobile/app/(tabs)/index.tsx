@@ -25,7 +25,7 @@ import CascadeModal from '../../components/CascadeModal';
 import GlassSurface from '../../components/GlassSurface';
 import HaloGlow from '../../components/HaloGlow';
 import EndCreditsBanner from '../../components/EndCreditsBanner';
-import HistoryRow from '../../components/HistoryRow';
+import HistoryList from '../../components/HistoryList';
 import HubHeadingSwitch, { HubKind } from '../../components/HubHeadingSwitch';
 import IconTabs, { IconTab } from '../../components/IconTabs';
 import PressableScale from '../../components/PressableScale';
@@ -870,24 +870,14 @@ export default function ShowsScreen() {
                  </GlassSurface>
                </View>
              ) : (
-               <FlashList
-                 // Its own list, so it opens at the top and an episode ticked
-                 // elsewhere appears there instead of above the screen.
-                 key="history"
-                 maintainVisibleContentPosition={{ disabled: true }}
-                 data={historyRows}
-                 keyExtractor={(item) => item.id}
-                 // Rows are drawn as they are, with no fade-in: a row that
-                 // starts invisible stays a blank gap if its animation is lost.
-                 renderItem={({ item }) => (
-                   <HistoryRow
-                     item={item}
-                     onUntick={untickableEpisodeIds?.has(item.episode.tmdb_id) ? handleHistoryUntick : undefined}
-                   />
-                 )}
+               <HistoryList
+                 entries={historyRows}
+                 complete={history.current_page >= history.total_pages}
+                 untickable={untickableEpisodeIds}
+                 onUntick={handleHistoryUntick}
+                 live={screenActive}
                  contentContainerStyle={styles.listContent}
                  onEndReached={fetchNextHistoryPage}
-                 onEndReachedThreshold={0.5}
                  refreshControl={
                    <RefreshControl
                      refreshing={isRefreshing}
@@ -895,7 +885,6 @@ export default function ShowsScreen() {
                      tintColor={c.accentInk}
                    />
                  }
-                 showsVerticalScrollIndicator={false}
                />
              )
           ) : isLoadingWatchlist && rows.length === 0 ? (

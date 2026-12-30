@@ -3,6 +3,7 @@ jest.mock('../store/watchStore', () => ({
 }));
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
 jest.mock('expo-image', () => ({ Image: require('react-native').View }));
+jest.mock('lucide-react-native', () => ({ Check: () => null }));
 jest.mock('expo-haptics', () => ({
   selectionAsync: jest.fn().mockResolvedValue(undefined),
   impactAsync: jest.fn().mockResolvedValue(undefined),

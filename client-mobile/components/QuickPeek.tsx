@@ -106,10 +106,10 @@ function DiscoverPeekSheet({ data, discover, close }: { data: PeekData; discover
     <View pointerEvents="box-none" style={styles.sheetPosition}>
       <Animated.View entering={still ? undefined : SlideInDown.duration(220)} accessibilityViewIsModal
         style={[styles.sheet, { backgroundColor: c.bgElevated, borderColor: c.hairline, maxHeight: height - insets.top - 12 }]}>
-        <View style={styles.sheetTop}>
-          <View style={[styles.grabber, { backgroundColor: c.trackRing }]} />
+        <View pointerEvents="box-none" style={styles.sheetTop}>
+          <View style={[styles.grabber, { backgroundColor: withAlpha(c.textPrimary, 0.5) }]} />
           <PressableScale accessibilityRole="button" accessibilityLabel="Close quick peek" onPress={close}
-            style={[styles.sheetClose, { backgroundColor: c.glassFill, borderColor: c.hairline }]}>
+            style={[styles.sheetClose, { backgroundColor: c.heroGlassFill, borderColor: c.hairline }]}>
             <X size={20} color={c.textPrimary} />
           </PressableScale>
         </View>
@@ -219,11 +219,11 @@ export default function QuickPeekHost() {
 const styles = StyleSheet.create({
   sheetPosition: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
   sheet: { width: '100%', maxWidth: 560, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  sheetTop: { height: 48, justifyContent: 'flex-start', alignItems: 'center' },
+  sheetTop: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, height: 48, justifyContent: 'flex-start', alignItems: 'center' },
   grabber: { width: 36, height: 4, borderRadius: 2, marginTop: 10 },
   sheetClose: { position: 'absolute', right: 12, top: 3, width: 44, height: 44, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   sheetScroll: { flexGrow: 0 },
-  peekArt: { minHeight: 130, justifyContent: 'flex-end' },
+  peekArt: { minHeight: 178, paddingTop: 48, justifyContent: 'flex-end' },
   peekPoster: { width: 70, height: 105, borderRadius: 10 },
   sheetBody: { gap: 10, paddingHorizontal: 16 },
   synopsis: { fontSize: 14, lineHeight: 21, marginBottom: 4 },

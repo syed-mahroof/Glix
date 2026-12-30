@@ -45,7 +45,7 @@ function ActivityRow({ card }: ActivityRowProps) {
     <GlassSurface radius={14} style={styles.card}>
       <PressableScale onPress={() => router.push(`/user/${card.username}` as any)}>
         {card.profile_picture ? (
-          <Image source={{ uri: card.profile_picture }} style={[styles.avatar, { backgroundColor: c.bgElevated }]} />
+          <Image source={{ uri: card.profile_picture }} recyclingKey={card.profile_picture} style={[styles.avatar, { backgroundColor: c.bgElevated }]} />
         ) : (
           <View style={[styles.avatarFallback, { backgroundColor: c.accentDim }]}>
             <Text style={[styles.avatarFallbackText, { color: c.accentInk }]}>
@@ -75,6 +75,7 @@ function ActivityRow({ card }: ActivityRowProps) {
         {card.poster_path ? (
           <Image
             source={{ uri: `${POSTER_BASE_URL}${card.poster_path}` }}
+            recyclingKey={card.poster_path}
             style={[styles.poster, { backgroundColor: c.bgElevated }]}
           />
         ) : (

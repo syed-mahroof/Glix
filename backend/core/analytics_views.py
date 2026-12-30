@@ -330,15 +330,17 @@ def _genre_stats(user) -> list[dict]:
     genre_episode_counts: Counter = Counter()
     genre_show_sets: dict[str, set] = defaultdict(set)
 
-    qs = (
+    # Two columns, not whole rows: a show's overview came along once per
+    # watched episode (14 times slower on 8,500 of them).
+    rows = (
         WatchState.objects.filter(user=user)
-        .select_related("episode__show")
         .order_by()
+        .values_list("episode__show_id", "episode__show__genres")
     )
-    for ws in qs:
-        for genre in (ws.episode.show.genres or []):
+    for show_id, genres in rows:
+        for genre in (genres or []):
             genre_episode_counts[genre] += 1
-            genre_show_sets[genre].add(ws.episode.show.tmdb_id)
+            genre_show_sets[genre].add(show_id)
 
     total_eps = sum(genre_episode_counts.values()) or 1
     result = []
@@ -371,10 +373,16 @@ def _compute_badge_progress(user, profile: UserProfile, streak: WatchStreak) -> 
     # Genre-based: unique genres across watched shows
     genre_set: set[str] = set()
     show_genre_map: dict[str, set] = defaultdict(set)
-    for ws in WatchState.objects.filter(user=user).select_related("episode__show").order_by():
-        for g in (ws.episode.show.genres or []):
+    watched_shows = (
+        WatchState.objects.filter(user=user)
+        .order_by()
+        .values_list("episode__show_id", "episode__show__genres")
+        .distinct()
+    )
+    for show_id, genres in watched_shows:
+        for g in (genres or []):
             genre_set.add(g)
-            show_genre_map[g].add(ws.episode.show.tmdb_id)
+            show_genre_map[g].add(show_id)
 
     distinct_genres = len(genre_set)
 
@@ -1358,27 +1366,33 @@ class AnalyticsMonthlySummaryView(APIView):
 
         # Was 12 months × ~4 queries each (count/sum/genre-loop/top-show) —
         # one query for the whole year plus a single Python pass instead,
-        # same "select_related + Counter" pattern _genre_stats/
+        # same "values_list + Counter" pattern _genre_stats/
         # _compute_badge_progress already use for ArrayField genre tallying.
         year_qs = (
             WatchState.objects.filter(user=request.user, watched_at__year=year)
-            .select_related("episode__show")
             .order_by()
+            .values_list(
+                "watched_at",
+                "episode__runtime_minutes",
+                "episode__show_id",
+                "episode__show__title",
+                "episode__show__poster_path",
+                "episode__show__genres",
+            )
         )
 
         months: dict[int, dict] = {
             m: {"eps": 0, "mins": 0, "genres": Counter(), "shows": Counter(), "show_meta": {}}
             for m in range(1, 13)
         }
-        for ws in year_qs:
-            bucket = months[timezone.localtime(ws.watched_at).month]
+        for watched_at, minutes, show_id, title, poster_path, genres in year_qs:
+            bucket = months[timezone.localtime(watched_at).month]
             bucket["eps"] += 1
-            bucket["mins"] += ws.episode.runtime_minutes or 0
-            show = ws.episode.show
-            for g in (show.genres or []):
+            bucket["mins"] += minutes or 0
+            for g in (genres or []):
                 bucket["genres"][g] += 1
-            bucket["shows"][show.tmdb_id] += 1
-            bucket["show_meta"][show.tmdb_id] = {"title": show.title, "poster_path": show.poster_path}
+            bucket["shows"][show_id] += 1
+            bucket["show_meta"][show_id] = {"title": title, "poster_path": poster_path}
 
         results = []
         for month_num in range(1, 13):

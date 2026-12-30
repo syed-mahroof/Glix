@@ -34,7 +34,7 @@ function UserRow({ username, profilePicture, isFollowing, subtitle, isSelf }: Us
       onPress={() => router.push(`/user/${username}` as any)}
     >
       {profilePicture ? (
-        <Image source={{ uri: profilePicture }} style={[styles.avatar, { backgroundColor: c.bgElevated }]} />
+        <Image source={{ uri: profilePicture }} recyclingKey={profilePicture} style={[styles.avatar, { backgroundColor: c.bgElevated }]} />
       ) : (
         <View style={[styles.avatarFallback, { backgroundColor: c.accentDim }]}>
           <Text style={[styles.avatarFallbackText, { color: c.accentInk }]}>

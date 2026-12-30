@@ -18,11 +18,13 @@ export interface SeasonCardProps {
   /** Undefined while episode counts haven't been fetched for this season yet. */
   episodeCount?: number;
   watchedCount?: number;
-  onPress: () => void;
+  /** Both get the season number, so the page can pass every card the same
+   *  function and `memo` below skips the cards that did not change. */
+  onPress: (seasonNumber: number) => void;
   /** Marks/unmarks this entire season watched without navigating into the
    *  season screen (Phase D). Omitted — no affordance rendered — when the
    *  show isn't in the user's watchlist yet, since there's nothing to toggle. */
-  onToggleWatched?: () => void;
+  onToggleWatched?: (seasonNumber: number, isFullyWatched: boolean) => void;
   isTogglingWatched?: boolean;
 }
 
@@ -49,7 +51,7 @@ function SeasonCardComponent({
 
   return (
     <PressableScale
-      onPress={onPress}
+      onPress={() => onPress(seasonNumber)}
       style={[styles.card, { backgroundColor: c.glassFill, borderColor: c.hairline }]}
     >
       <Image
@@ -89,7 +91,7 @@ function SeasonCardComponent({
           <PressableScale
             onPress={(event) => {
               event.stopPropagation();
-              onToggleWatched();
+              onToggleWatched(seasonNumber, isFullyWatched);
             }}
             disabled={isTogglingWatched || knownNothingToMark}
             hitSlop={8}

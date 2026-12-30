@@ -370,6 +370,17 @@ export function comingDay(dateIso: string, now: Date = new Date()): string {
   return `${WEEKDAY_LONG_FORMATTER.format(day)}, ${MONTH_DAY_FORMATTER.format(day)}`;
 }
 
+/** A day in the past in words: "Today", "Yesterday", "Monday, Dec 28", and with
+ *  the year when it is not this one. Both are YYYY-MM-DD on the device. */
+export function pastDay(dateIso: string, today: string): string {
+  if (dateIso === today) return 'Today';
+  const day = new Date(`${dateIso}T00:00:00`);
+  const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  if (todayLocalIso(next) === today) return 'Yesterday';
+  const date = dateIso.slice(0, 4) === today.slice(0, 4) ? MONTH_DAY_FORMATTER : HEADER_DATE_FORMATTER;
+  return `${WEEKDAY_LONG_FORMATTER.format(day)}, ${date.format(day)}`;
+}
+
 /** The date in a used movie ticket's gap: "Today", "Dec 12", "Nov 2024". */
 export function watchedLabel(watchedAt: string | null | undefined, now: Date = new Date()): string {
   if (!watchedAt) return 'Seen';

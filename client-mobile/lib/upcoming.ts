@@ -217,7 +217,7 @@ const e2 = (n: number) => String(n).padStart(2, '0');
 /** Compact range label for a group: "S02 · E01–E10", "S02 · E01–E02, E04–E10"
  *  when the user already watched one in the middle, or "S01E09–S02E02" when a
  *  drop spans two seasons. */
-export function formatEpisodeRange(items: UpcomingItem[]): string {
+export function formatEpisodeRange(items: Pick<UpcomingItem, 'seasonNumber' | 'episodeNumber'>[]): string {
   const first = items[0];
   const last = items[items.length - 1];
   if (first.seasonNumber !== last.seasonNumber) {

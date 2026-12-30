@@ -1,5 +1,38 @@
 # Glix — Roadmap & Feature Checklist
 
+## 2026-12-30 — Watch History by day and show
+
+User request: a cleaner, more refined Watch History. Design: `docs/superpowers/specs/2026-12-30-watch-history-by-day-design.md` (direction A, picked from three).
+
+- A heading per day ("Today", "Yesterday", "Monday, Dec 28", with the year for older years) and the number of episodes that day. The oldest loaded day shows no number until all of it is loaded, and its folded card says "20+ episodes" until then.
+- One card per show and day. Two or more episodes fold into one card with the range and the number; it opens to one line per episode, 20 at a time. The poster opens the show, a line opens the episode.
+- The tick is a quiet ring instead of a lime circle. It still marks the episode as unwatched, with Undo. The date on every row and the lime episode code are gone.
+- Files: `lib/historyDays.ts` (grouping), `components/HistoryList.tsx`, `components/HistoryGroupCard.tsx`, `components/HistoryRow.tsx`, `pastDay` in `lib/dateFormat.ts`, `app/(tabs)/index.tsx`. `formatEpisodeRange` accepts any items with a season and episode number. No server change.
+- The history data does not say which shows are anime, so History stays the same under both headings, as before.
+- Tests: `historyDays.test.ts` (also run in three time zones), `historyList.test.tsx`; each failed before its code.
+- Checks: `npx jest`: 997 of 997 passed in 130 files. `npm run typecheck`: no errors. `pytest`: 394 of 394 passed. In the browser with 130 test episodes, at 360 px and 375 px, dark and light: folding, opening, "Show 20 more", untick and Undo, episode and show links, and all 7 pages loading while a 100-episode day stays one card. Not checked on a phone.
+- Known and not fixed: marking a whole season as watched does not clear the saved statistics, so they can be up to 5 minutes behind (15 for the monthly summary).
+
+## 2026-12-30 — Lighter stats, icons, list pictures and season cards
+
+Fixes 2 to 5 of the smoothness audit. Fix 1 (the whole watchlist, about 3 MB, is saved again after every tick) is not done; it needs its own plan. Goes out together with the Watch History change above.
+
+- **Stats** (`backend/core/analytics_views.py`): genres, monthly summary and achievements loaded the whole show and episode once per watched episode. They now read only the columns they use. With 500 shows and 8,500 watched episodes: genres 542 to 38 ms, monthly summary 621 to 124 ms, about 28 MB to 2.5 MB each. All stats endpoints gave the same answer as the old code on the same data.
+- **Icons** (`client-mobile/babel-lucide-icons.js`, `babel.config.js`): `lucide-react-native`'s main file loaded all of its icons, about 1,750 files, at every start. The build now points each import at its own icon file. App code is unchanged: keep importing from `lucide-react-native`. A name that is not an icon keeps the original import. Off in Jest, where the mocks replace the main file.
+- **Lists** (`HistoryRow`, `ActivityRow`, `UserRow`, `CommentCard`): pictures have a `recyclingKey`, so a reused row no longer shows the last picture until the new one loads.
+- **Season cards** (`SeasonCard.tsx`, `app/show/[id].tsx`): the page gave every card new functions on each change, so all of them were drawn again. The cards now get the same functions each time, with the season number as an argument.
+- **Found, not changed:** ticking a whole season (`BulkWatchStateToggleView`) does not clear the saved stats, because `bulk_create` sends no signals. Analytics shows the old totals for up to 5 minutes, the monthly summary for up to 15. A single episode tick does clear them.
+- Tests: `test_analytics_light_queries.py`, `lucideImports.test.ts`, `recycledPictures.test.tsx`, `seasonCardRedraw.test.tsx`; each failed before its change.
+- Checks: `pytest`: 394 of 394 passed. `npx jest`: 985 of 985 passed in 128 files. `npm run typecheck`: no errors. Android `expo export`: 4,018 to 2,364 modules, icon files 1,753 to 99, bundle 5,585 to 4,430 KB. Seen in the browser with 40 test shows: icons on each screen opened, Watch History and People pictures, analytics, a season tick. Not checked on a phone, where the picture flash and the faster start would show.
+
+## 2026-12-30 — Quick Peek picture fills the top of the sheet
+
+- User screenshot: in Discover's Quick Peek the picture started below a plain 48 px strip that held the handle and the close button. In `components/QuickPeek.tsx` that strip now lies over the picture, which runs to the rounded top edge. The poster, the title and the sheet's height are unchanged.
+- The strip lets a drag through to the list. The close button uses `heroGlassFill`, the token for controls over artwork, and the handle is brighter so it shows on a picture.
+- Only Discover's sheet has this strip; the library's own peek (`CinematicLift`) is untouched.
+- Test: one case in `approvedMobileMockups.test.tsx`, failing before the change.
+- Checks: `npx jest`: 977 of 977 passed in 125 files. `npm run typecheck`: no errors. Seen in the browser at 375 x 812 in dark and light, and with no picture. Not checked on a phone.
+
 ## 2026-12-30 — Taste comparison switch, and a sweep of 429 and 5xx errors
 
 - **"Could not change taste comparison"** (user screenshot): same cause as the covers below. The live API does not know `share_taste`, so its answer lacks it and the app reports a failure. It works against the API in this branch. **Fixed by deploying the API, not by the app.**

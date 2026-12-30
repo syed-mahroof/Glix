@@ -16,7 +16,7 @@ import {
   Trash2,
   WifiOff,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -59,7 +59,7 @@ import { api } from '../../lib/api';
 import { hasAired, hasAiredAt } from '../../lib/dateFormat';
 import { extractErrorMessage } from '../../lib/errors';
 import { goBack } from '../../lib/navigation';
-import { isSeasonFullyWatched, planSeasonToggle } from '../../lib/seasonToggle';
+import { planSeasonToggle } from '../../lib/seasonToggle';
 import { useAppTheme } from '../../lib/theme';
 import { useCatchupCascade } from '../../lib/useCatchupCascade';
 import { Episode, RemovedShowSnapshot, Show, useWatchStore } from '../../store/watchStore';
@@ -443,6 +443,19 @@ export default function ShowDetailScreen() {
     [togglingSeasonNumber, tmdbId, catchup, finalizeSeasonWatch, displayShow]
   );
 
+  // The handler above changes with the page's state. The season cards get one
+  // that never changes and calls the latest, so only a changed card redraws.
+  const latestSeasonToggle = useRef(handleToggleSeasonOutside);
+  useEffect(() => { latestSeasonToggle.current = handleToggleSeasonOutside; });
+  const toggleSeason = useCallback(
+    (seasonNumber: number, isFullyWatched: boolean) => { void latestSeasonToggle.current(seasonNumber, isFullyWatched); },
+    []
+  );
+  const openSeason = useCallback(
+    (seasonNumber: number) => router.push(`/show/${tmdbId}/season/${seasonNumber}`),
+    [router, tmdbId]
+  );
+
   // Scroll-linked artwork + frosted title bar (all on the UI thread).
   const scrollY = useSharedValue(0);
   const scrollHandler = useAnimatedScrollHandler({
@@ -809,20 +822,12 @@ export default function ShowDetailScreen() {
                   showPosterPath={displayShow?.poster_path}
                   episodeCount={progress?.episodeCount}
                   watchedCount={progress?.watchedCount}
-                  onPress={() => router.push(`/show/${tmdbId}/season/${seasonNumber}`)}
+                  onPress={openSeason}
                   // Whole-season bulk toggle has no rewatch-aware counterpart
                   // (RewatchEpisodeToggleView is per-episode only) — while a
                   // round is active this is hidden in favor of the season
                   // screen's per-episode rewatch ticks.
-                  onToggleWatched={
-                    watchlistEntry && !watchlistEntry.active_rewatch
-                      ? () =>
-                          handleToggleSeasonOutside(
-                            seasonNumber,
-                            isSeasonFullyWatched(progress?.episodeCount, progress?.watchedCount)
-                          )
-                      : undefined
-                  }
+                  onToggleWatched={watchlistEntry && !watchlistEntry.active_rewatch ? toggleSeason : undefined}
                   isTogglingWatched={togglingSeasonNumber === seasonNumber}
                 />
               );
