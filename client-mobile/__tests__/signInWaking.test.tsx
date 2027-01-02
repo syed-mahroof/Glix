@@ -86,7 +86,7 @@ it('does the same for a password reset code', async () => {
 it('stops after two more tries and says it in plain words', async () => {
   adapter.mockImplementation(refuse(429));
   await signIn(10_000);
-  expect(screen.getByText('Too many requests. Try again shortly.')).toBeTruthy();
+  expect(screen.getByText('Glix is waking up. Try again in a minute.')).toBeTruthy();
   expect(adapter).toHaveBeenCalledTimes(3);
 });
 

@@ -21,20 +21,11 @@ import { BADGE_META } from '../lib/badges';
 import { registerForPushNotificationsAsync } from '../lib/notifications';
 import { flushPersist } from '../lib/persistStorage';
 import { resetAccountStores } from '../lib/sessionReset';
-import { pingHealth } from '../lib/warmup';
+import { wakeIfAsleep } from '../lib/warmup';
 import { AppThemeProvider, useAppTheme, toNavigationTheme } from '../lib/theme';
 import ThemeRevealHost from '../components/ThemeReveal';
 import QuickPeekHost from '../components/QuickPeek';
 import { useWatchStore } from '../store/watchStore';
-import { Platform } from 'react-native';
-import { registerWidgetTaskHandler } from 'react-native-android-widget';
-import { widgetTaskHandler } from '../widgets/android/WidgetProvider';
-
-if (Platform.OS === 'android') {
-  try {
-    registerWidgetTaskHandler(widgetTaskHandler);
-  } catch (e) {}
-}
 
 // Native splash (flat black, see app.json) stays up until the JS tree has
 // painted its first frame -- avoids a blank flash between the native splash
@@ -45,9 +36,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // boot (20-50s) starts the moment any request reaches it, so pinging here
 // (overlapping with font load and the local SecureStore auth check below,
 // both of which take real time on their own) buys back several seconds of
-// wake time before app/loading.tsx's own waitForBackend() starts polling.
-// Fire-and-forget: nothing downstream awaits this specific call.
-pingHealth(4000).catch(() => {});
+// wake time. Every request the app makes meanwhile waits for this same one.
+wakeIfAsleep().catch(() => {});
 
 // Phase 83 perf: these four useWatchStore selectors used to live directly in
 // RootLayoutInner. Two are stable action refs (no re-render on their own),
@@ -277,7 +267,7 @@ function RootLayoutInner() {
       // background->active edge (not every inactive<->active blip, e.g. iOS
       // Control Center) via the tracked previous state above.
       if (wasBackground && nextState === 'active') {
-        pingHealth(4000).catch(() => {});
+        wakeIfAsleep().catch(() => {});
       }
     });
     return () => subscription.remove();

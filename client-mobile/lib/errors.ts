@@ -40,6 +40,11 @@ export function extractErrorMessage(error: unknown): string {
           ? `Too many requests. Try again in ${Math.ceil(seconds / 60)} minutes.`
           : `Too many requests. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
       }
+      // Neither our marker nor a message: it came from the host in front of us,
+      // which refuses requests while the server sleeps (lib/warmup.ts).
+      if (!data?.detail && !responseHeader(error.response.headers, 'X-Glix-Rate-Limit-Source')) {
+        return 'Glix is waking up. Try again in a minute.';
+      }
       if (!data || typeof data.detail !== 'string' || !data.detail.trim() || data.detail === 'TMDB rate limit exceeded.') {
         return 'Too many requests. Try again shortly.';
       }

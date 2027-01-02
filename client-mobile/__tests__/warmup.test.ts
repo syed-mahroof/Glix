@@ -58,7 +58,7 @@ describe('cold-start probe singleton (C5)', () => {
     expect(mockGet).toHaveBeenCalledTimes(callsBeforeLateJoin);
   });
 
-  it('aborts the shared probe once every subscriber has left, so a later mount starts fresh', () => {
+  it('aborts the shared probe once every subscriber has left, and a later mount shares the request still in the air', () => {
     mockGet.mockResolvedValue({ data: {} });
     const { joinSharedProbe } = require('../lib/warmup');
 
@@ -68,9 +68,8 @@ describe('cold-start probe singleton (C5)', () => {
     leave();
     joinSharedProbe(jest.fn());
 
-    // Nobody was left listening to the first probe, so this is a genuinely
-    // new chain for the new mount — not silently getting no hint because a
-    // stale probe object was still sitting there unaborted.
-    expect(mockGet).toHaveBeenCalledTimes(2);
+    // The new mount gets its own probe, but never a second request: two at
+    // once make the host refuse to wake the server (sleepingServer.test.ts).
+    expect(mockGet).toHaveBeenCalledTimes(1);
   });
 });

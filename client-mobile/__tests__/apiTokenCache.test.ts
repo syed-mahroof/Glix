@@ -48,6 +48,7 @@ describe('getAccessToken / setTokens / clearTokens', () => {
       setItemAsync: mockSetItemAsync,
       deleteItemAsync: mockDeleteItemAsync,
     }));
+    require('../lib/warmup').noteServer(true); // awake: see sleepingServer.test.ts
   });
 
   // Streak days are counted in the viewer's zone (backend RequestTimeZoneMiddleware).

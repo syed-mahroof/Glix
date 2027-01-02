@@ -1,5 +1,43 @@
 # Glix — Roadmap & Feature Checklist
 
+## 2027-01-02 — "Too many requests", the grid ticket, and widgets that go blank
+
+Three reports: the "Too many requests. Try again shortly." banner on most opens of Shows and Movies; a black film over the neon of a long-pressed movie in the grid; home screen widgets that turn invisible and come back later.
+
+**Too many requests**
+- Cause, captured live on 2 January: the free server sleeps after about 15 quiet minutes, and Render, the host in front of it, can then refuse requests with a bare 429 (`x-render-routing: hibernate-rate-limited`) before they reach Glix. It goes on refusing while it is asked again. The app sent its health check and every read at once, tried again after seconds and polled `/health/` every 2.5 s. Replayed against the sleeping server, that pattern got 27 refusals out of 27 in 40 s and never woke it. The fixes of 25 and 29 December kept that polling.
+- Fix: after 14 quiet minutes the app sends one request, held open for up to 100 s, and everything else waits for it, writes too. A refusal is followed by 10 s and then 25 s of silence, then reported. Sent to the host while it was still refusing, this pattern was refused once, then held, and the server was up 62 s later. A refusal from the host now reads "Glix is waking up. Try again in a minute."
+- Files: `client-mobile/lib/warmup.ts`, `lib/api.ts`, `lib/errors.ts`, `app/_layout.tsx`.
+- Still open: the server goes on sleeping, so the first open after a quiet spell waits about a minute for new data. Each live pattern was measured once. What makes Render refuse is not known: another burst of six to the sleeping server was held for 62 s and answered.
+
+**Grid ticket** (`client-mobile/components/MoviePosterCard.tsx`)
+- Cause: the card was painted neon and the stub's mostly black glass was drawn over it. Ticking moved the stub 5 px; it never tore off.
+- Fix: a long-pressed stub is solid neon and its punched corners show the page. Ticking swings the stub open from the tick's side, drops it and fades it, then the poster leaves. The movie is still marked after 660 ms, and Reduce Motion still skips the animation.
+- Picture: `docs/prototypes/2027-01-02-grid-ticket.jpg`.
+
+**Widgets**
+- Cause: the code that redraws the widgets was registered in `app/_layout.tsx`. With the app closed Android runs the entry file but draws no screen, so that file never loaded and every scheduled redraw was dropped. When Android resets a widget (a restart or an app update), the library's empty, see-through layout stayed until the app was running again.
+- Fix: a new entry file, `client-mobile/index.js`, registers it, and `main` in `package.json` points there. The closed app now really refreshes the widgets every 30 minutes, which also means requests to the server that were not sent before.
+- Not changed: until the redraw is done a reset widget is still see-through for a moment. A visible placeholder needs a store build.
+
+**Checks**
+- New tests `sleepingServer` (9), `widgetEntry` (1) and two for the ticket; each failed before its fix. Five older test files follow the new wording and the shared wake-up.
+- `npx jest` in two halves: 1009 of 1009 passed. Two earlier runs at full load had timeouts in slow tests ("series complete", and once a guided tour test), which passed alone. `npm run typecheck` clean. An Android bundle was built: its first module registers the widget code.
+- The ticket was compared before and after in the web build, dark at 390 px and light at 360 px, with the clock stopped at four moments of the tear.
+- Not checked: a real phone, for any of the three. No backend change, no new dependency.
+- App release: EAS update on the `preview` branch for version 1.1.0, sent from this commit. No native change since build 5b5d9b8. `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_END_CREDITS_PREVIEW` are set in the shell, as `eas update` does not read `env` from `eas.json`.
+
+## 2026-12-30 — Statistics follow a finished TV Time import
+
+If statistics had been opened shortly before a TV Time import finished, they could stay old for up to 5 minutes afterwards, and the monthly summary for up to 15.
+
+- Cause: `run_tvtime_import` writes episodes with `bulk_create`, which sends no signals, and at the end it cleared only the two watchlist caches. Movies in the import do send signals, so an import with new movies cleared the statistics by chance.
+- Fix: the end of the import also calls `_bust_analytics_dashboard_and_statistics_cache` from `core/signals.py`. No change in the app, which already asks for fresh data after an import.
+- Files: `backend/core/tasks.py`, `backend/core/tests/test_tvtime_import.py`.
+- Test: `test_statistics_follow_a_finished_import`, for the four pages; all four failed before the fix.
+- Checks: `pytest`: 402 of 402 passed.
+- As before, by design: the monthly summary of a past year, and the full-history heatmap, are not cleared and can be up to 15 minutes old.
+
 ## 2026-12-30 — GitHub's Backend CI prepares the static files
 
 Backend CI had failed on every push to `main` since 4 December (`4153e62`), when `test_admin_login_throttle.py` was added.
@@ -17,7 +55,7 @@ After a whole season (or a catch-up) was marked as watched, the dashboard, stati
 - Files: `backend/core/views.py`, `backend/core/tests/test_watchlist_cache.py`.
 - Test: `test_statistics_follow_a_whole_season_ticked_and_unticked`, for the four pages; all four failed before the fix.
 - Checks: `pytest`: 398 of 398 passed.
-- Same gap, not fixed: the TV Time import also uses `bulk_create` and clears only the two watchlist caches, so statistics can lag by the same time after an import.
+- Same gap, fixed in a later entry above: the TV Time import also uses `bulk_create` and clears only the two watchlist caches, so statistics can lag by the same time after an import.
 
 ## 2026-12-30 — Watch History by day and show
 

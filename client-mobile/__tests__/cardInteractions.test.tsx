@@ -17,10 +17,12 @@ jest.mock('../lib/theme', () => ({
   useAppTheme: () => ({ theme: { colors: {
     accentInk: '#E4FA1A', accentFill: '#E4FA1A', onAccent: '#000', accentDim: '#202200',
     textPrimary: '#fff', textSecondary: '#aaa', bgElevated: '#111', glassFill: '#222', hairline: '#333', trackRing: '#444',
+    bg: '#000001', glassGradTop: 'rgba(52, 52, 52, 0.72)', glassGradBot: 'rgba(22, 22, 22, 0.66)',
   } } }),
 }));
 
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, renderHook, screen, userEvent } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { State } from 'react-native-gesture-handler';
@@ -90,6 +92,26 @@ it.each(['show row', 'movie row', 'show grid', 'movie grid'])('%s supports hidde
   expect(button()).not.toBeSelected();
   await fireEvent.press(button());
   expect(mockPush).toHaveBeenCalledWith(kind.startsWith('show') ? '/show/42' : '/movie/42');
+});
+
+it('paints a highlighted grid ticket clean neon: no dark glass on it, and holes that show the page', async () => {
+  await render(<MoviePosterCard movieId={42} title="Title" posterPath={null} runtime="2h" year="2026" checkmark={{ isWatched: false, onPress: jest.fn() }} highlightEnabled />);
+  const painted = () => {
+    const nodes: any[] = [];
+    const walk = (node: any) => {
+      if (!node || typeof node === 'string') return;
+      nodes.push({ colors: node.props.colors, style: StyleSheet.flatten(node.props.style) ?? {} });
+      (node.children ?? []).forEach(walk);
+    };
+    walk(screen.toJSON());
+    return {
+      glass: nodes.filter((n) => n.colors).length,
+      holes: nodes.filter((n) => n.style.width === 12 && n.style.height === 12).map((n) => n.style.backgroundColor),
+    };
+  };
+  expect(painted()).toEqual({ glass: 1, holes: Array(4).fill('#000001') });
+  await fireEvent(screen.getByRole('button', { name: 'Title' }), 'longPress');
+  expect(painted()).toEqual({ glass: 0, holes: Array(4).fill('#000001') });
 });
 
 it('keeps grid highlights across recycling and exposes an accessible toggle', async () => {

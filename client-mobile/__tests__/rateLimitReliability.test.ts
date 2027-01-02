@@ -28,7 +28,9 @@ beforeEach(() => {
 afterEach(() => flushPersist());
 
 it('turns an unstructured 429 into an actionable message and uses the cooldown if present', () => {
-  expect(extractErrorMessage(rateLimited())).toBe('Too many requests. Try again shortly.');
+  expect(extractErrorMessage(rateLimited())).toBe('Glix is waking up. Try again in a minute.');
+  // Our own server, passing on a limit without a wait time.
+  expect(extractErrorMessage(rateLimited(new AxiosHeaders({ 'X-Glix-Rate-Limit-Source': 'tmdb' })))).toBe('Too many requests. Try again shortly.');
   expect(extractErrorMessage(rateLimited(new AxiosHeaders({ 'Retry-After': '60' })))).toBe(
     'Too many requests. Try again in 60 seconds.',
   );
@@ -50,7 +52,7 @@ it.each(['search', 'filtered'] as const)('keeps loaded %s results when the next 
 
   await loadMore();
   expect(useDiscoverStore.getState()[`${list}Results`]).toEqual([title]);
-  expect(useDiscoverStore.getState()[`${list}NextPageError`]).toBe('Too many requests. Try again shortly.');
+  expect(useDiscoverStore.getState()[`${list}NextPageError`]).toBe('Glix is waking up. Try again in a minute.');
   await loadMore();
   expect(get).toHaveBeenCalledTimes(1);
 

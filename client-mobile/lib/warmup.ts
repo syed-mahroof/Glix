@@ -12,21 +12,63 @@
 // dedicated, patient, cheap wake-up probe instead of overloading the normal
 // per-request retry budget to also cover a multi-second cold boot.
 import { useEffect, useState } from 'react';
-import axios from 'axios';
+import axios, { type AxiosError } from 'axios';
 import { API_BASE_URL } from './api';
 
-/** One bare health ping — deliberately not the shared `api` instance, so it
- *  never attaches an auth header or engages the 401-refresh interceptor. A
- *  sleeping dyno has nothing to authenticate against yet; this only needs
- *  to know "is anything answering". */
-export async function pingHealth(timeoutMs = 5000, signal?: AbortSignal): Promise<boolean> {
-  try {
-    // Built per call: api.ts imports this file, so API_BASE_URL may not be set
-    // yet while the modules load.
-    await axios.get(`${API_BASE_URL}/health/`, { timeout: timeoutMs, signal });
-    return true;
-  } catch {
-    return false;
+// The server stops after 15 minutes without a request.
+const QUIET_MS = 14 * 60_000;
+// The host holds the request until the server has started: 62 s and 75 s when measured.
+const WAKE_TIMEOUT_MS = 100_000;
+// How long to leave the host alone each time it refuses to wake the server.
+const REFUSED_WAITS_MS = [10_000, 25_000];
+// Android can freeze the app in the middle of a wake; after this it is stale.
+const WAKE_STALE_MS = 5 * 60_000;
+
+let lastAnswerAt = 0;
+let wake: { promise: Promise<void>; startedAt: number } | null = null;
+
+/** Tell the gate what a response said about the server: it is up, or it sleeps. */
+export function noteServer(up: boolean): void {
+  lastAnswerAt = up ? Date.now() : 0;
+}
+
+/**
+ * User-reported bug (2027-01-02): "Too many requests" on almost every open.
+ * The host in front of our server answers a burst aimed at a sleeping server
+ * with a 429, and goes on refusing while it is asked again. Opening the app
+ * sent its health check and every read at once, gave up on them after seconds
+ * and asked again, which is that burst.
+ *
+ * So a sleeping server gets one request at a time: everyone who needs it
+ * shares this one, which is held open for a whole start. Rejects with the
+ * request's own error when there is no connection or the host keeps refusing.
+ */
+export function wakeServer(): Promise<void> {
+  if (wake && Date.now() - wake.startedAt < WAKE_STALE_MS) return wake.promise;
+  const current = { promise: knock().finally(() => { if (wake === current) wake = null; }), startedAt: Date.now() };
+  wake = current;
+  return current.promise;
+}
+
+/** Resolves at once when the server answered lately, else wakes it first. */
+export function wakeIfAsleep(): Promise<void> {
+  return Math.abs(Date.now() - lastAnswerAt) < QUIET_MS ? Promise.resolve() : wakeServer();
+}
+
+async function knock(): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // Deliberately not the shared `api` instance, which waits for this.
+      // Built per call: api.ts imports this file, so API_BASE_URL may not be
+      // set yet while the modules load.
+      await axios.get(`${API_BASE_URL}/health/`, { timeout: WAKE_TIMEOUT_MS });
+      noteServer(true);
+      return;
+    } catch (error) {
+      const refused = !!(error as AxiosError).response;
+      if (!refused || attempt >= REFUSED_WAITS_MS.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, REFUSED_WAITS_MS[attempt]));
+    }
   }
 }
 
@@ -38,11 +80,11 @@ export interface WarmupResult {
 }
 
 /**
- * Polls /health/ until the backend answers or the budget runs out.
- * `onSlowWake` fires once, the first time the wait crosses a few seconds —
- * the signal a caller uses to switch a spinner into an explanatory message
- * instead of guessing a fixed delay up front (a fast/warm dyno never sees it
- * at all, so the common case stays silent and instant).
+ * Waits for the shared wake above, and starts another until the budget runs out.
+ * `onSlowWake` fires once, when the wait crosses a few seconds: the signal a
+ * caller uses to switch a spinner into an explanatory message instead of
+ * guessing a fixed delay up front (a fast/warm dyno never sees it at all, so
+ * the common case stays silent and instant).
  *
  * `signal` (Phase 83 perf), if given, stops the loop between attempts —
  * used by the shared probe below so an aborted/unsubscribed caller doesn't
@@ -54,23 +96,24 @@ export async function waitForBackend(
   signal?: AbortSignal
 ): Promise<WarmupResult> {
   const start = Date.now();
-  let attempt = 0;
   let wokeSlowly = false;
-  while (Date.now() - start < totalBudgetMs) {
-    if (signal?.aborted) return { awake: false, wokeSlowly };
-    const perAttemptTimeout = attempt === 0 ? 4000 : 6000;
-    if (await pingHealth(perAttemptTimeout, signal)) {
-      return { awake: true, wokeSlowly };
+  const slow = setTimeout(() => {
+    wokeSlowly = true;
+    onSlowWake?.();
+  }, 3000);
+  try {
+    while (Date.now() - start < totalBudgetMs && !signal?.aborted) {
+      try {
+        await wakeServer();
+        return { awake: true, wokeSlowly };
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
     }
-    if (signal?.aborted) return { awake: false, wokeSlowly };
-    if (!wokeSlowly && Date.now() - start > 3000) {
-      wokeSlowly = true;
-      onSlowWake?.();
-    }
-    attempt += 1;
-    await new Promise((resolve) => setTimeout(resolve, 2500));
+    return { awake: false, wokeSlowly };
+  } finally {
+    clearTimeout(slow);
   }
-  return { awake: false, wokeSlowly };
 }
 
 const COLD_START_BUDGET_MS = 20000;

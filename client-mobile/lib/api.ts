@@ -5,7 +5,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { deviceTimeZone } from './dateFormat';
 import { responseHeader, retryAfterMs } from './errors';
-import { waitForBackend } from './warmup';
+import { noteServer, wakeIfAsleep } from './warmup';
 
 // Determine the correct backend host:
 //   - Web (browser):        localhost — same machine
@@ -104,14 +104,6 @@ function isWakingServer429(error: AxiosError): boolean {
   return !responseHeader(error.response.headers, 'X-Glix-Rate-Limit-Source') &&
     !data?.detail &&
     (retryAfterMs(error) ?? 0) <= MAX_QUIET_COOLDOWN_MS;
-}
-
-// Reads that fail together share one health poll instead of one each.
-let serverWake: Promise<unknown> | null = null;
-
-function waitForWake(): Promise<unknown> {
-  serverWake ??= waitForBackend().finally(() => { serverWake = null; });
-  return serverWake;
 }
 
 export const api: AxiosInstance = axios.create({
@@ -316,7 +308,30 @@ async function performRefresh(): Promise<RefreshOutcome> {
   }
 }
 
+// Before anything is sent to a server that may be asleep, one shared request
+// wakes it (lib/warmup.ts). Writes wait too: a refused one was lost.
+async function holdUntilAwake(config: RetryableConfig): Promise<void> {
+  const signOuts = signOutCount;
+  // A caller with its own deadline (a home screen widget) can stop waiting;
+  // axios then drops the request itself.
+  const aborted = new Promise<void>((resolve) => config.signal?.addEventListener?.('abort', () => resolve()));
+  try {
+    await Promise.race([wakeIfAsleep(), aborted]);
+  } catch (error) {
+    const { message, code, response } = error as AxiosError;
+    // Already waited out: trying again would only keep the host refusing.
+    if (response || code === 'ECONNABORTED') config._retryCount = MAX_NETWORK_RETRIES;
+    throw new AxiosError(message, code, config, undefined, response);
+  }
+  // The wait can outlast the session, and this belongs to the old account.
+  if (signOuts !== signOutCount) {
+    config._retryCount = MAX_NETWORK_RETRIES;
+    throw new AxiosError('Signed out', undefined, config);
+  }
+}
+
 api.interceptors.request.use(async (config) => {
+  await holdUntilAwake(config);
   // The backend counts streak days in this zone; older builds send none and
   // keep UTC (see backend core/request_zone.py).
   config.headers['X-Timezone'] = deviceTimeZone();
@@ -335,9 +350,13 @@ api.interceptors.request.use(async (config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    noteServer(true);
+    return response;
+  },
   async (error: AxiosError) => {
     const originalRequest = error.config as RetryableConfig | undefined;
+    if (isWakingServer429(error)) noteServer(false);
     logRateLimit(error, originalRequest?.url ?? '', originalRequest?.method ?? 'get');
 
     if (
@@ -353,12 +372,9 @@ api.interceptors.response.use(
         await new Promise((resolve) =>
           setTimeout(resolve, Math.max(RETRY_DELAYS_MS[retryCount] ?? 1500, waking ? retryAfterMs(error) ?? 0 : 0))
         );
-        if (waking) {
-          await waitForWake();
-          // This wait can outlast the session, and the request still carries
-          // the old account's token.
-          if (signOuts !== signOutCount) return Promise.reject(error);
-        }
+        // This wait can outlast the session, and the request still carries
+        // the old account's token.
+        if (waking && signOuts !== signOutCount) return Promise.reject(error);
         return api(originalRequest);
       }
     }
@@ -425,9 +441,11 @@ api.interceptors.response.use(
  * "Too many requests" when the refusal came from the host in front of our
  * server. Such a request never reached Glix, so repeating it is safe even for
  * a POST: wait for the server and send it again, at most twice. Real Glix
- * limits and every other failure are reported at once.
+ * limits and every other failure are reported at once. A server that may be
+ * asleep is woken first, as in `api`.
  */
 export async function postAuth<T = any>(path: string, body: object): Promise<AxiosResponse<T>> {
+  await wakeIfAsleep();
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await axios.post<T>(`${API_BASE_URL}${path}`, body);
@@ -436,8 +454,9 @@ export async function postAuth<T = any>(path: string, body: object): Promise<Axi
       logRateLimit(error, path, 'post');
       if (attempt >= MAX_NETWORK_RETRIES || !isWakingServer429(error)) throw error;
       const delay = Math.max(RETRY_DELAYS_MS[attempt], retryAfterMs(error) ?? 0);
+      noteServer(false);
       await new Promise((resolve) => setTimeout(resolve, delay));
-      await waitForWake();
+      await wakeIfAsleep();
     }
   }
 }

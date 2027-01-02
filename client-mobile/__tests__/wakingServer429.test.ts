@@ -8,6 +8,7 @@ jest.mock('expo-secure-store', () => ({
 
 import axios, { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { api, clearTokens, setTokens } from '../lib/api';
+import { noteServer } from '../lib/warmup';
 import { flushPersist } from '../lib/persistStorage';
 import { useWatchStore } from '../store/watchStore';
 
@@ -29,6 +30,7 @@ beforeEach(async () => {
   adapter.mockReset();
   api.defaults.adapter = adapter;
   await setTokens('token');
+  noteServer(true); // thought to be awake; sleepingServer.test.ts covers the rest
   useWatchStore.setState(useWatchStore.getInitialState(), true);
 });
 
@@ -40,7 +42,7 @@ afterEach(() => {
 
 it('keeps Shows free of an error banner while the server wakes, then loads the list', async () => {
   const bucket = { count: 0, next: null, previous: null, results: [] };
-  health.mockRejectedValueOnce(new Error('asleep')).mockRejectedValueOnce(new Error('asleep'));
+  health.mockImplementationOnce(() => new Promise((resolve) => { setTimeout(() => resolve({ data: {} }), 8000); }));
   adapter.mockImplementationOnce(tooMany()).mockImplementationOnce(ok({ to_watch: bucket, up_to_date: bucket, archived: bucket }));
 
   const load = useWatchStore.getState().fetchWatchlist();
@@ -55,12 +57,12 @@ it('keeps Shows free of an error banner while the server wakes, then loads the l
 });
 
 it('shares one wake-up check between reads that fail together', async () => {
-  health.mockImplementationOnce(() => new Promise((_, reject) => { setTimeout(() => reject(new Error('asleep')), 1000); }));
+  health.mockImplementationOnce(() => new Promise((resolve) => { setTimeout(() => resolve({ data: {} }), 1000); }));
   adapter.mockImplementationOnce(tooMany()).mockImplementationOnce(tooMany()).mockImplementation(ok('data'));
   const reads = Promise.all([api.get('/watchlist/'), api.get('/watch-history/')]);
   await jest.advanceTimersByTimeAsync(10_000);
   await expect(reads).resolves.toHaveLength(2);
-  expect(health).toHaveBeenCalledTimes(2); // one asleep, one awake; not two each
+  expect(health).toHaveBeenCalledTimes(1);
 });
 
 it('reports the 429 after two retries', async () => {

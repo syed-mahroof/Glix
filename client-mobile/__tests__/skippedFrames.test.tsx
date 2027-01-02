@@ -85,6 +85,17 @@ describe('content is visible after a frozen entrance', () => {
   });
 });
 
+it('tears the stub off a grid ticket before the poster leaves', async () => {
+  await render(<MoviePosterCard movieId={1} title="Orbit" posterPath={null} runtime="2h" checkmark={{ isWatched: false, onPress: jest.fn() }} />);
+  const stub = () => drawn(screen.getByRole('checkbox'));
+  const poster = () => drawn(screen.getByText('Orbit', { includeHiddenElements: true }));
+  await fireEvent.press(screen.getByRole('checkbox'), { stopPropagation() {} });
+  await run(440);
+  expect(stub().offset).toBeGreaterThan(15); // it falls, not a 5 px nudge
+  expect(stub().opacity).toBeLessThan(0.8);
+  expect(poster()).toEqual({ opacity: 1, offset: 0 });
+});
+
 it('brings a poster back when its tick was refused', async () => {
   const refused = jest.fn();
   await render(<MoviePosterCard movieId={1} title="Orbit" posterPath={null} runtime="2h" checkmark={{ isWatched: false, onPress: refused }} />);

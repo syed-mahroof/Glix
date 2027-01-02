@@ -1,8 +1,8 @@
 // client-mobile/components/MoviePosterCard.tsx
 // Grid card of the Movies tab: the poster is the ticket. Running time, year
-// and tick sit on the stub below the seam. Ticking tears the stub, it turns
-// lime, and the ticket leaves for Watched. The name is drawn under the image,
-// so a movie without a poster can still be read.
+// and tick sit on the stub below the seam. Ticking turns the stub lime and
+// tears it off, then the ticket leaves for Watched. The name is drawn under the
+// image, so a movie without a poster can still be read.
 
 import { useLibraryPoster } from '../store/libraryPosters';
 import { flyPoster } from '../lib/posterFlight';
@@ -14,6 +14,7 @@ import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -31,8 +32,11 @@ import WatchTick, { EASE_OUT, useWatchTick } from './WatchTick';
 
 const POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
 
-const EXIT_DELAY = 420;
-const EXIT_DURATION = 240;
+// The list ticket's tear (MovieRow.tsx), turned to a stub that hangs below:
+// the seam opens from the tick's side, the stub drops, then the poster leaves.
+const TEAR_MS = 520;
+const EXIT_DELAY = 470;
+const EXIT_DURATION = 190;
 
 export interface MoviePosterCardProps {
   highlightEnabled?: boolean;
@@ -78,7 +82,9 @@ function MoviePosterCardComponent({
   const watched = !!checkmark?.isWatched;
   const tick = useWatchTick(watched);
   const [torn, setTorn] = useState(watched);
-  const tear = useSharedValue(watched ? 1 : 0);
+  const used = useSharedValue(watched ? 1 : 0);
+  const lime = useSharedValue(watched ? 1 : 0);
+  const tear = useSharedValue(0);
   const cardOpacity = useSharedValue(1);
   const cardScale = useSharedValue(1);
 
@@ -86,8 +92,10 @@ function MoviePosterCardComponent({
     isAnimating.current = false;
     tick.settle(watched);
     setTorn(watched);
-    tear.value = watched ? 1 : 0;
-  }, [watched, tick, tear]);
+    used.value = watched ? 1 : 0;
+    lime.value = watched ? 1 : 0;
+    tear.value = 0;
+  }, [watched, tick, used, lime, tear]);
   useEffect(() => {
     rest();
     cardOpacity.value = 1;
@@ -101,7 +109,8 @@ function MoviePosterCardComponent({
     isAnimating.current = true;
     setTorn(true);
     tick.play(true);
-    tear.value = withTiming(1, { duration: 200, easing: EASE_OUT });
+    lime.value = withTiming(1, { duration: 200, easing: EASE_OUT });
+    tear.value = withTiming(1, { duration: TEAR_MS, easing: Easing.linear });
     cardScale.value = withDelay(EXIT_DELAY,
       withTiming(0.9, { duration: EXIT_DURATION, easing: Easing.out(Easing.cubic) }));
     cardOpacity.value = withDelay(EXIT_DELAY,
@@ -114,29 +123,38 @@ function MoviePosterCardComponent({
       cardOpacity.value = back();
       cardScale.value = back();
     });
-  }, [checkmark, deferCommit, rest, tick, tear, cardOpacity, cardScale]);
+  }, [checkmark, deferCommit, rest, tick, lime, tear, cardOpacity, cardScale]);
 
   const cardStyle = useAnimatedStyle(() => ({
     opacity: cardOpacity.value,
     transform: [{ scale: cardScale.value }],
   }));
 
-  // Transforms only: the stub hangs by one corner instead of taking room.
-  const stubStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: 5 * tear.value }, { rotate: `${-1.5 * tear.value}deg` }],
-  }));
-  const limeStyle = useAnimatedStyle(() => ({ opacity: tear.value }));
+  // Transforms and opacity only, so nothing is laid out again. A watched
+  // movie's stub stays on, hanging a little loose.
+  const stubStyle = useAnimatedStyle(() => {
+    const t = tear.value;
+    const fall = Math.max(0, (t - 0.58) / 0.42);
+    return {
+      opacity: 1 - fall * fall,
+      transform: [
+        { translateY: 5 * used.value + 58 * fall * fall },
+        { rotate: `${interpolate(t, [0, 0.16, 0.58, 1], [0, 0, 7, 16]) - 1.5 * used.value}deg` },
+      ],
+    };
+  });
+  const limeStyle = useAnimatedStyle(() => ({ opacity: lime.value }));
 
   const onLime = highlighted || torn;
   // The punched corners show the page behind the card.
-  const hole = { backgroundColor: highlighted ? c.accentFill : c.bg };
+  const hole = { backgroundColor: c.bg };
 
   return (
     <Animated.View style={[styles.wrap, cardStyle]}>
       <PressableScale
         {...highlightProps}
         {...peekProps}
-        style={[highlightStyles.gridSurface, highlighted && { backgroundColor: c.accentFill }]}
+        style={highlightStyles.gridSurface}
         onPress={(event) => { flyPoster(event, posterPath, true); router.push(`/movie/${movieId}`); }}
         accessibilityRole="button"
         accessibilityLabel={title}
@@ -156,7 +174,10 @@ function MoviePosterCardComponent({
         </View>
 
         <Animated.View style={[styles.stub, stubStyle]}>
-          <LinearGradient colors={[c.glassGradTop, c.glassGradBot]} style={StyleSheet.absoluteFill} />
+          {/* The glass is mostly black: over neon it reads as a dark film. */}
+          {highlighted
+            ? <View style={[StyleSheet.absoluteFill, { backgroundColor: c.accentFill }]} />
+            : <LinearGradient colors={[c.glassGradTop, c.glassGradBot]} style={StyleSheet.absoluteFill} />}
           <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.accentFill }, limeStyle]} />
           <Svg style={styles.seam} width="100%" height={3}>
             <Line x1="8" y1="1.5" x2="100%" y2="1.5" stroke={hole.backgroundColor} strokeWidth={2.4} strokeLinecap="round" strokeDasharray="0.1 5" />
@@ -223,7 +244,7 @@ const styles = StyleSheet.create({
   wrap: { flex: 1, paddingHorizontal: 5, paddingVertical: 6 },
   posterFrame: { width: '100%', aspectRatio: 2 / 3, borderTopLeftRadius: R, borderTopRightRadius: R, overflow: 'hidden', justifyContent: 'center' },
   name: { padding: 8, fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'center' },
-  stub: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingLeft: 10, paddingRight: 7, borderBottomLeftRadius: R, borderBottomRightRadius: R, overflow: 'hidden' },
+  stub: { transformOrigin: 'left top', flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingLeft: 10, paddingRight: 7, borderBottomLeftRadius: R, borderBottomRightRadius: R, overflow: 'hidden' },
   seam: { position: 'absolute', left: 0, right: 0, top: 0 },
   hole: { position: 'absolute', width: HOLE, height: HOLE, borderRadius: HOLE / 2 },
   holeLeft: { left: -HOLE / 2 },
