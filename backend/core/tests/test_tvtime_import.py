@@ -19,10 +19,12 @@ import re
 import pytest
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from core.models import ImportJob, Watchlist, WatchState
+from core.models import CachedShow, ImportJob, Watchlist, WatchState
 from core.services import TMDBService
 from core.tasks import IMPORT_CHUNK_SIZE, run_tvtime_import
 from core.views import _payload_fingerprint, _sorted_import_payload
@@ -156,6 +158,31 @@ def test_fresh_import_success(user):
     assert job.payload == {}
     assert Watchlist.objects.filter(user=user).count() == 2
     assert WatchState.objects.filter(user=user).count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "name", ["analytics-dashboard", "analytics-statistics", "analytics-genres", "analytics-monthly-summary"]
+)
+def test_statistics_follow_a_finished_import(user, name):
+    # Imported episodes send no signals, so statistics opened just before the
+    # import finished used to stay as they were until they expired.
+    cache.clear()
+    client = APIClient()
+    client.force_authenticate(user=user)
+    show = _show_item(1)
+    show["seasons"][0]["episodes"][0]["watched_at"] = timezone.now().isoformat()
+    job = ImportJob.objects.create(user=user, payload={"shows": [show], "movies": []}, total=1)
+    url = reverse(name)
+    before = client.get(url).data
+
+    run_tvtime_import(str(job.id))
+    CachedShow.objects.update(genres=["Drama"])  # the fake TMDB gives none
+
+    shown = client.get(url).data
+    cache.clear()
+    assert shown == client.get(url).data
+    assert shown != before
 
 
 @pytest.mark.django_db

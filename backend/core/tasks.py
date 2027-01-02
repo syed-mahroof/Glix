@@ -84,6 +84,7 @@ from core.models import (
 from core.airtime import sync_show_air_time
 from core.push_notifications import notify_users
 from core.services import TMDBNotFoundError, TMDBService, TMDBServiceError
+from core.signals import _bust_analytics_dashboard_and_statistics_cache
 
 logger = logging.getLogger(__name__)
 
@@ -1147,6 +1148,7 @@ def run_tvtime_import(self, job_id: str):
         # CACHE_TTL_SECONDS after a big import completes.
         cache.delete(watchlist_cache_key(user.id))
         cache.delete(movie_watchlist_cache_key(user.id))
+        _bust_analytics_dashboard_and_statistics_cache(user.id)
 
         job.status = ImportJob.Status.SUCCESS
         job.payload = {}  # staged input is dead weight once the run is truly over
